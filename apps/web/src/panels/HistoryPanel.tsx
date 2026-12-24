@@ -51,6 +51,8 @@ export function HistoryPanel({
     for (const child of [...tree.get(row.id).children].reverse()) pending.push({ id: child, depth: row.depth + 1 });
   }
   const branch = tree.branchPosition();
+  const selected = selectedId ? tree.get(selectedId) : undefined;
+  const beforeReload = selected?.origin === 'external' ? selected.parentId : undefined;
   const focus = (id: string) => host.current?.querySelector<HTMLButtonElement>(`[data-history-id="${id}"]`)?.focus();
   const handleKeys = (event: KeyboardEvent, id: string) => {
     const index = rows.findIndex((row) => row.id === id);
@@ -92,10 +94,23 @@ export function HistoryPanel({
         <div className="history-preview-controls">
           <strong>Read-only comparison</strong>
           <p className="microcopy">
-            {compareId
-              ? `Comparing ${compareId} → ${selectedId}`
-              : 'Selected version compared with your current text. Additions and deletions appear in Source and Rendered.'}
+            {beforeReload && compareId === beforeReload
+              ? 'Comparing the reloaded file with the text in Recto just before reload.'
+              : compareId
+                ? `Comparing ${compareId} → ${selectedId}`
+                : 'Selected version compared with your current text. Additions and deletions appear in Source and Rendered.'}
           </p>
+          {beforeReload && compareId !== beforeReload && (
+            <button
+              className="wide"
+              onClick={() => {
+                setComparing(false);
+                onCompare(beforeReload);
+              }}
+            >
+              Show external changes
+            </button>
+          )}
           <button
             className="primary wide"
             disabled={!ready || selectedId === tree.currentId}

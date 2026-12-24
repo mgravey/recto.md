@@ -276,6 +276,50 @@ it('keeps an unsent draft with its document when selecting passages in another f
   expect(await new CommentStore(workspace).load(path)).toHaveLength(0);
 });
 
+it('compares a reload with its previous version in both panes without changing the saved document', async () => {
+  const { host, click, flush } = await openPaper();
+  const before = source.replace('First', 'Earlier');
+  const after = before.replace('Third', 'Final');
+  for (const text of [before, after]) {
+    await workspace.writeFile(path, text);
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    await flush();
+  }
+  const editor = () => vi.mocked(SourceEditor).mock.lastCall![0];
+  await click(button(element(host, '.reload-notice'), 'Show changes'));
+  await act(async () => void (await import('./panels/HistoryPanel.js')));
+  await flush();
+  expect(host.querySelector('.reload-notice')).toBeNull();
+  expect(element(host, '.history-preview-controls').textContent).toContain('just before reload');
+  expect(editor()).toMatchObject({ readOnly: true, showTrackChanges: true, comparisonBase: before, value: after });
+  expect(vi.mocked(Preview).mock.lastCall![0].trackChangesBaseHtml).toContain('Third paragraph.');
+  expect(button(host, 'Switch to this version').disabled).toBe(true);
+  await click(button(host, 'Close preview'));
+  expect(editor()).toMatchObject({ readOnly: false, showTrackChanges: false, value: after });
+  // The same comparison stays available from History after the notice disappears.
+  await click(element(host, '.history-node.current'));
+  await click(button(host, 'Show external changes'));
+  expect(editor()).toMatchObject({ readOnly: true, comparisonBase: before, value: after });
+  await click(button(host, 'Close preview'));
+  expect(await workspace.readFile(path)).toBe(after);
+});
+
+it('waits for Load disk version before comparing external edits with unsaved text', async () => {
+  const { host, click, flush } = await openPaper();
+  const editor = () => vi.mocked(SourceEditor).mock.lastCall![0];
+  act(() => editor().onChange('Unsaved text'));
+  await workspace.writeFile(path, 'External text');
+  await act(async () => void window.dispatchEvent(new Event('focus')));
+  expect(editor().value).toBe('Unsaved text');
+  expect(host.querySelector('.reload-notice')).toBeNull();
+  await click(button(host, 'Load disk version'));
+  await click(button(element(host, '.reload-notice'), 'Show changes'));
+  await act(async () => void (await import('./panels/HistoryPanel.js')));
+  await flush();
+  expect(editor()).toMatchObject({ readOnly: true, comparisonBase: 'Unsaved text', value: 'External text' });
+  expect(await workspace.readFile(path)).toBe('External text');
+});
+
 it('gives each automatic reload five seconds and leaves later notices alone', async () => {
   const { host, click } = await openPaper();
   const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -295,6 +339,7 @@ it('gives each automatic reload five seconds and leaves later notices alone', as
 
   await reload('Third change');
   act(() => vi.mocked(SourceEditor).mock.lastCall![0].onChange('My edit'));
+  expect(host.querySelector('.reload-notice .notice-action')).toBeNull();
   await click(button(host, 'Save'));
   await advance(5500);
   expect(element(host, '.notice').textContent).toContain('Saved paper.qmd.');

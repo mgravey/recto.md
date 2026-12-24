@@ -19,8 +19,8 @@ export function useHistoryPreview(tree: UndoTree | undefined, snapshot: Document
     base,
     selectedId: node?.id,
     compareId: selected?.compareId,
-    select: (id: string) => {
-      if (tree) setSelection({ tree, id });
+    select: (id: string, compareId?: string) => {
+      if (tree) setSelection({ tree, id, ...(compareId && { compareId }) });
     },
     compare: (id: string) => {
       if (tree && selected) setSelection({ ...selected, compareId: id });

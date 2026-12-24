@@ -1,5 +1,6 @@
 import { invitation, parseInvitation, randomId, seal, ticket, unseal, type Role, type Ticket } from './crypto.js';
 import { parseTurn, Peer, type Route } from './transport-peer.js';
+import { rememberDevice } from './trusted-devices.js';
 
 export interface PairState {
   phase: 'connecting' | 'waiting' | 'approve' | 'manual' | 'verify' | 'connected' | 'failed' | 'reconnecting' | 'ended';
@@ -9,6 +10,8 @@ export interface PairState {
   peer?: string;
   code?: string;
   verified?: boolean;
+  supportsTrust?: boolean;
+  trustedName?: string;
   error?: string;
   relayAvailable?: boolean;
   relayPending?: boolean;
@@ -21,6 +24,7 @@ interface Options {
   name: string;
   onState(state: PairState): void;
   onChannel(channel: RTCDataChannel): void;
+  onNotice?(message: string): void;
 }
 
 export function isManualInvite(fragment: string) {
@@ -120,8 +124,8 @@ export class PairTransport {
   answer(text: string) {
     this.active?.answer(text);
   }
-  verify() {
-    this.active?.verify();
+  verify(remember = false) {
+    this.active?.verify(remember);
   }
   relay() {
     this.active?.relay();
@@ -340,8 +344,8 @@ class Attempt {
     if (this.directFailed && !msg.relay) return; // A late direct answer cannot replace an approved relay.
     if (msg.relay !== Boolean(this.grant) || (msg.relay && !this.remoteGrant)) throw new Error();
     this.setName(msg.name);
-    if (host && msg.type === 'answer' && this.peer) await this.peer.answer(msg.sdp);
-    else if (!host && msg.type === 'offer' && !this.peer) this.connectPeer(msg.sdp);
+    if (host && msg.type === 'answer' && this.peer) await this.peer.answer(msg.sdp, msg.devices === 1);
+    else if (!host && msg.type === 'offer' && !this.peer) this.connectPeer(msg.sdp, msg.devices === 1);
     else throw new Error();
   }
 
@@ -361,7 +365,7 @@ class Attempt {
     void this.receive(text.trim()).catch(() => this.stop(authenticationError));
   }
 
-  private connectPeer(offer?: string) {
+  private connectPeer(offer?: string, supportsTrust = false) {
     if (this.disposed) return;
     this.show(this.o.resume ? 'reconnecting' : 'connecting');
     this.currentRoute = undefined;
@@ -378,13 +382,15 @@ class Attempt {
             sdp,
             name: this.o.name,
             relay: Boolean(this.grant),
+            devices: 1,
           }),
-        code: (code) => this.show('verify', { code }),
+        code: (code, supportsTrust, trustedName) =>
+          this.show('verify', trustedName ? { trustedName } : { code, supportsTrust }),
         route: (route) => {
           this.currentRoute = route;
           if (this.view.phase === 'connected') this.show('connected', { ...this.view, route });
         },
-        verified: (channel, resume) => {
+        verified: (channel, resume, enrollment) => {
           clearTimeout(this.expiry);
           this.disconnectSocket();
           this.o.key = resume;
@@ -398,6 +404,14 @@ class Attempt {
             );
           }
           this.o.connected(channel, resume);
+          if (enrollment === false) {
+            this.o.onNotice?.('Device not remembered. Both writers need to select Trust this device.');
+          } else if (enrollment) {
+            void rememberDevice(enrollment, this.remoteName).catch(() => {
+              if (!this.disposed)
+                this.o.onNotice?.('Could not remember this device. Check browser storage or forget an old device.');
+            });
+          }
         },
         failure: (kind) => {
           if (this.peer !== peer) return;
@@ -412,7 +426,7 @@ class Attempt {
         },
       });
       this.peer = peer;
-      void peer.start(offer).catch(() => {
+      void peer.start(offer, supportsTrust).catch(() => {
         if (this.peer === peer) this.stop('Could not establish a secure WebRTC connection.');
       });
     } catch {
@@ -487,10 +501,10 @@ class Attempt {
     this.checkRelay();
   }
 
-  verify() {
+  verify(remember: boolean) {
     if (this.disposed || this.view.phase !== 'verify' || this.view.verified) return;
     this.show('verify', { ...this.view, verified: true });
-    this.peer?.verify();
+    this.peer?.verify(remember);
   }
 
   private stop(message: string) {

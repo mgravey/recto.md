@@ -9,13 +9,13 @@ const protocol = 'recto-pair-1';
 const encoder = new TextEncoder();
 const maxSignal = 64 * 1024;
 
-function encode(bytes: Uint8Array): string {
+export function encode(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
-function decode(value: string) {
+export function decode(value: string) {
   if (!/^[\w-]+$/.test(value) || value.length > maxSignal) throw new Error('Invalid pairing message.');
   return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
 }

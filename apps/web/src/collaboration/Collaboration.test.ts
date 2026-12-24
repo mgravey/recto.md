@@ -8,6 +8,7 @@ import Collaboration from './Collaboration.js';
 import type { PairState } from './transport.js';
 import type { SharedDraft } from './draft.js';
 import { listDrafts } from './journal.js';
+import { listDevices, newDeviceSecret, rememberDevice } from './trusted-devices.js';
 
 const { peers, editors } = vi.hoisted(() => ({
   peers: [] as {
@@ -27,7 +28,7 @@ vi.mock('./transport.js', () => ({
     host(manual: boolean) {
       this.options.onState({
         phase: manual ? 'manual' : 'waiting',
-        invite: 'https://recto.md/join.html#hidden',
+        invite: 'https://recto.md/join.html#hidden' + (manual ? '.offer' : ''),
         manual,
       });
     }
@@ -55,10 +56,13 @@ vi.mock('./transport.js', () => ({
 }));
 
 vi.mock('./SharedEditor.js', () => ({
-  SharedEditor: ({ draft, locked }: { draft: SharedDraft; locked: boolean }) => {
+  SharedEditor: ({ draft, locked, visual }: { draft: SharedDraft; locked: boolean; visual: boolean }) => {
     editors.set(draft.awareness.getLocalState()?.user.name, draft);
-    return locked ? 'Read only' : 'Editing';
+    return locked ? 'Read only' : visual ? 'Editing both panes' : 'Editing';
   },
+}));
+
+vi.mock('./SharedPreview.js', () => ({
   SharedPreview: () => 'Text preview',
 }));
 
@@ -96,6 +100,7 @@ afterEach(() => {
   peers.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 const project = { path: 'secret/paper.qmd', workspaceId: 'local', source: 'First\r\n🌱' };
@@ -143,13 +148,93 @@ async function pair() {
   return { host, guest, edit, save, onClose, synced };
 }
 
+it('remembers the submitted display name across hosting, joining and manual pairing', () => {
+  const openHost = () => mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  const openGuest = () => mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
+  const host = openHost();
+  changeValue(field(host, 'Display name'), '  An\u202ea  ');
+  expect(field(openGuest(), 'Display name').value).toBe('');
+  click(button(host, 'Create invitation'));
+  expect(peers[0]!.name).toBe('Ana');
+
+  const guest = openGuest();
+  expect(field(guest, 'Display name').value).toBe('Ana');
+  changeValue(field(guest, 'Display name'), 'Jules');
+  click(button(guest, 'Join'));
+  const next = openHost();
+  expect(field(next, 'Display name').value).toBe('Jules');
+  changeValue(field(next, 'Display name'), 'Lou');
+  click(button(next, 'Pair manually'));
+  click(button(next, 'Cancel'));
+  expect(field(next, 'Display name').value).toBe('Lou');
+
+  changeValue(field(next, 'Display name'), '   ');
+  click(button(next, 'Create invitation'));
+  expect(peers.at(-1)!.name).toBe('Host');
+  const fresh = openGuest();
+  expect(field(fresh, 'Display name').value).toBe('');
+  click(button(fresh, 'Join'));
+  expect(peers.at(-1)!.name).toBe('Guest');
+  expect(field(openHost(), 'Display name').value).toBe('');
+});
+
+it('manages device trust independently of the display name and defaults to no enrollment', async () => {
+  await rememberDevice(newDeviceSecret(), 'Ana');
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Trusted devices'));
+  await settle(() => Boolean(host.querySelector('[aria-label="Forget Ana"]')));
+  click(host.querySelector<HTMLButtonElement>('[aria-label="Forget Ana"]')!);
+  await settle(() => host.textContent.includes('No trusted devices'));
+  expect(await listDevices()).toEqual([]);
+  click(button(host, 'Done'));
+  click(button(host, 'Create invitation'));
+  const showCode = (code: string) =>
+    act(() => peers[0]!.onState({ phase: 'verify', manual: false, code, supportsTrust: true }));
+  showCode('123');
+  const box = () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  expect(box().checked).toBe(false);
+  click(box());
+  expect(box().checked).toBe(true);
+  showCode('345');
+  expect(box().checked).toBe(false);
+  act(() => peers[0]!.onState({ phase: 'verify', manual: false, peer: 'Nick', trustedName: 'Ana' }));
+  expect(host.textContent).toContain('Trusted device · Ana');
+  expect(host.textContent).toContain('using the name Nick');
+  expect(host.querySelector('.together-code')).toBeNull();
+  click(button(host, 'Share draft'));
+  expect(host.textContent).toContain('Waiting for the other writer');
+});
+
+it('still uses the chosen name when browser storage is blocked', () => {
+  const blocked = () => {
+    throw new DOMException('Storage blocked', 'SecurityError');
+  };
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+  const guest = mountUi(createElement(Collaboration, { invitation: '#manual' })).host;
+  changeValue(field(guest, 'Display name'), 'Sam');
+  click(button(guest, 'Join'));
+  expect(peers[0]!.name).toBe('Sam');
+  expect(field(guest, 'Response').value).toBe('response');
+});
+
 it('keeps the review immutable and saves the final acknowledged text after pausing both replicas', async () => {
   const { host, guest, edit, save, onClose, synced } = await pair();
   expect(guest.textContent).not.toContain(project.path);
   expect(guest.textContent).not.toContain('Review & save');
+  expect(guest.textContent).toContain('Editing both panes');
+  click(button(host, 'Others’ edits'));
+  expect(button(guest, 'Others’ edits').getAttribute('aria-pressed')).toBe('false');
+  click(button(guest, 'Visual'));
+  expect(guest.textContent).not.toContain('Editing both panes');
+  expect(guest.querySelector('.together-panes.split')).toBeNull();
   click(button(guest, 'Preview'));
   expect(guest.textContent).toContain('Text preview');
+  click(button(guest, 'Visual'));
+  expect(guest.textContent).toContain('Editing both panes');
   await edit(' reviewed');
+  expect(editors.get('Host')!.changes.marks).toHaveLength(1);
+  click(button(host, 'Clear marks'));
+  expect(editors.get('Host')!.changes.marks).toEqual([]);
   click(button(host, 'Review & save'));
   await edit(' later');
   expect(host.textContent).toContain('More edits have arrived');
@@ -196,6 +281,67 @@ it('retains the local recovery copy when a guarded write fails, and refuses to r
   click(next.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!);
   expect(button(next, 'Create invitation').disabled).toBe(true);
   expect(next.textContent).toContain('Download and compare');
+});
+
+it('shares only the complete private invitation on request and the manual answer as text', async () => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  const canShare = vi.fn().mockReturnValue(true);
+  vi.stubGlobal('navigator', { share, canShare });
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  changeValue(field(host, 'Display name'), 'Ana');
+  click(button(host, 'Create invitation'));
+  expect(share).not.toHaveBeenCalled();
+  await act(async () => button(host, 'Share invitation').click());
+  expect(share).toHaveBeenNthCalledWith(1, { url: 'https://recto.md/join.html#hidden' });
+  click(button(host, 'Cancel'));
+  click(button(host, 'Pair manually'));
+  await act(async () => button(host, 'Share invitation').click());
+  expect(share).toHaveBeenNthCalledWith(2, { url: 'https://recto.md/join.html#hidden.offer' });
+  const guest = mountUi(createElement(Collaboration, { invitation: '#manual' })).host;
+  click(button(guest, 'Join'));
+  await act(async () => button(guest, 'Share response').click());
+  expect(share).toHaveBeenNthCalledWith(3, { text: 'response' });
+  expect(canShare).toHaveBeenCalledWith({ text: 'response' });
+});
+
+it('cancels the native menu quietly and keeps copying available after a share error', async () => {
+  const share = vi
+    .fn()
+    .mockRejectedValueOnce({ name: 'AbortError' })
+    .mockRejectedValueOnce({ name: 'NotAllowedError' });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { share, clipboard: { writeText } });
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Create invitation'));
+  await act(async () => button(host, 'Share invitation').click());
+  expect(host.textContent).not.toContain('Sharing failed');
+  await act(async () => button(host, 'Share invitation').click());
+  expect(host.textContent).toContain('Sharing failed');
+  expect(writeText).not.toHaveBeenCalled();
+  await act(async () => button(host, 'Copy invitation').click());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(field(host, 'Invitation').value);
+  expect(host.textContent).toContain('Copied');
+});
+
+it('keeps the copy control when the system has no compatible share target', () => {
+  const share = vi.fn();
+  for (const navigator of [
+    {},
+    { share, canShare: () => false },
+    {
+      share,
+      canShare: () => {
+        throw new Error();
+      },
+    },
+  ]) {
+    vi.stubGlobal('navigator', navigator);
+    const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+    click(button(host, 'Pair manually'));
+    expect(host.querySelector('[aria-label="Share invitation"]')).toBeNull();
+    expect(button(host, 'Copy invitation').disabled).toBe(false);
+  }
+  expect(share).not.toHaveBeenCalled();
 });
 
 it('provides manual copy and paste plus explicit relay consent on a failed automatic attempt', () => {

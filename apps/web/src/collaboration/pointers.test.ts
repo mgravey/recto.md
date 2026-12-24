@@ -85,6 +85,20 @@ it('stops sharing on hide, toggle, lock, and editor teardown without replacing t
   expect(point()).toBeNull();
 });
 
+it('keeps the active pane’s pointer when the opposite editor scrolls', () => {
+  const { host, render } = mountUi(createElement(SharedEditor, { draft, locked: false, visual: true }));
+  const source = EditorView.findFromDOM(element(host, '.shared-source .cm-editor'))!;
+  const visual = EditorView.findFromDOM(element(host, '.shared-visual .cm-editor'))!;
+  vi.spyOn(visual, 'posAndSideAtCoords').mockReturnValue({ pos: 4, assoc: 1 });
+  visual.contentDOM.dispatchEvent(new PointerEvent('pointermove'));
+  vi.advanceTimersByTime(50);
+  source.scrollDOM.dispatchEvent(new Event('scroll'));
+  expect(draft.awareness.getLocalState()?.pointer).toEqual(Y.createRelativePositionFromTypeIndex(draft.text, 4, 1));
+  render(createElement(SharedEditor, { draft, locked: false, visual: true, pointers: false }));
+  expect(draft.awareness.getLocalState()?.pointer).toBeNull();
+  expect(host.querySelectorAll('.cm-writerPointers')).toHaveLength(0);
+});
+
 it('draws labeled remote pointers at local coordinates and follows edits and departures', () => {
   const { view } = editor();
   Object.defineProperty(view.scrollDOM, 'clientWidth', { value: 300 });

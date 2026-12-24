@@ -440,6 +440,40 @@ describe('host-mediated group editing', () => {
     expect(presence(late, 1)!.cursor).toBeTruthy();
   });
 
+  it('attributes live changes to the sending writer on every other browser and keeps clearing local', async () => {
+    const [host, guest] = writers();
+    const third = make({ alias: 'Cam' });
+    const [, fromGuest] = connect(host, guest);
+    connect(host, third, 2);
+    await synced(host, guest, third);
+    for (const draft of [host, guest, third]) expect(draft.changes.marks).toEqual([]);
+    guest.text.insert(0, 'Ben ');
+    await synced(host, guest, third);
+    third.text.delete(4, 5);
+    await synced(host, guest, third);
+    const ben = { from: 0, to: 4, author: { name: 'Ben', id: 1 } };
+    const cam = { from: 4, to: 4, deleted: 'first', author: { name: 'Cam', id: 2 } };
+    expect(host.changes.marks).toMatchObject([ben, cam]);
+    expect(guest.changes.marks).toMatchObject([cam]);
+    expect(third.changes.marks).toMatchObject([ben]);
+    third.changes.reset();
+    host.text.insert(0, 'Ada ');
+    await synced(host, guest, third);
+    expect(third.changes.marks).toMatchObject([{ from: 0, to: 4, author: { name: 'Ada' } }]);
+    expect(host.changes.marks).toMatchObject([
+      { ...ben, from: 4, to: 8 },
+      { ...cam, from: 8, to: 8 },
+    ]);
+    for (const draft of [host, guest, third]) expect(draft.source()).toBe('Ada Ben \r\nsecond\r\n');
+    const late = make({ alias: 'Dan' });
+    connect(host, late, 3);
+    await synced(host, guest, third, late);
+    expect(late.changes.marks).toEqual([]);
+    fromGuest.send(JSON.stringify({ type: 'author', update: 3, id: 2 }));
+    await vi.waitFor(() => expect(guest.getSnapshot().connected).toBe(false));
+    expect(host.getSnapshot().writers).toHaveLength(3);
+  });
+
   it('keeps other guests editing during a disconnect and merges the offline edits on return', async () => {
     const [host, guest] = writers();
     const other = make({ alias: 'Cam' });
@@ -458,6 +492,8 @@ describe('host-mediated group editing', () => {
     expect(host.source()).toBe('irst\r\nsecond\r\n');
     connect(host, guest);
     await synced(host, guest, other);
+    expect(guest.changes.marks).toMatchObject([{ author: 'unknown', deleted: 'f' }]);
+    expect(other.changes.marks).toMatchObject([{ author: 'unknown' }]);
     for (const writer of [host, guest, other]) {
       expect(writer.source()).toBe('irst\r\nsecond\r\noffline');
       expect(writer.getSnapshot().writers).toHaveLength(3);

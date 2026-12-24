@@ -602,6 +602,17 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
 
   const visible = usePageVisible();
   const isReload = typeof notice === 'object';
+  const reloadedNode =
+    isReload &&
+    notice.reloaded === snapshot?.path &&
+    notice.version === fileVersion &&
+    !snapshot.dirty &&
+    !historyPreview.active &&
+    !review &&
+    documentHistory.ready &&
+    documentHistory.tree?.current.origin === 'external'
+      ? documentHistory.tree.current
+      : undefined;
   useEffect(() => {
     if (!isReload || !visible) return;
     const timer = window.setTimeout(() => {
@@ -1194,9 +1205,10 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const trackChangesToggle = (
     <TrackChangesToggle
       reviewing={Boolean(review)}
+      history={historyPreview.active}
       open={trackChangesOpen}
       visible={trackedChangesVisible}
-      disabled={trackChangesUnavailable}
+      disabled={trackChangesUnavailable || historyPreview.active}
       onToggle={toggleTrackChanges}
     />
   );
@@ -1725,6 +1737,18 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 ? `Reloaded ${notice.reloaded} after an external change. Undo restores the previous text.`
                 : notice}
             </span>
+            {reloadedNode?.parentId && (
+              <button
+                className="notice-action"
+                onClick={() => {
+                  historyPreview.select(reloadedNode.id, reloadedNode.parentId!);
+                  setInspector('history');
+                  setNotice(undefined);
+                }}
+              >
+                Show changes
+              </button>
+            )}
             {unavailableProject && (
               <>
                 <button
@@ -2392,22 +2416,26 @@ function ScrollBound({ store, render }: { store: ScrollStore; render(position: S
 
 function TrackChangesToggle({
   reviewing,
+  history,
   open,
   visible,
   disabled,
   onToggle,
 }: {
   reviewing: boolean;
+  history: boolean;
   open: boolean;
   visible: boolean;
   disabled: boolean;
   onToggle(): void;
 }) {
-  const label = reviewing
-    ? 'Branch changes are shown inline during review'
-    : open
-      ? 'Hide tracked changes in both panes'
-      : 'Show tracked changes in both panes';
+  const label = history
+    ? 'History changes shown in both panes'
+    : reviewing
+      ? 'Branch changes are shown inline during review'
+      : open
+        ? 'Hide tracked changes in both panes'
+        : 'Show tracked changes in both panes';
   return (
     <button
       className={visible ? 'viewer-option active' : 'viewer-option'}

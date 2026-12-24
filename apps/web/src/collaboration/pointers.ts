@@ -11,11 +11,14 @@ function trackPointer(view: EditorView, draft: SharedDraft) {
   let pending: number | undefined;
   let idle: number | undefined;
   let coords: { x: number; y: number };
+  let published: Y.RelativePosition | undefined;
   function clear() {
     window.clearTimeout(pending);
     window.clearTimeout(idle);
     pending = idle = undefined;
-    if (awareness.getLocalState()?.pointer) awareness.setLocalStateField('pointer', null);
+    // Scrolling or closing the other pane must not erase the active pointer.
+    if (published && awareness.getLocalState()?.pointer === published) awareness.setLocalStateField('pointer', null);
+    published = undefined;
   }
   function publish() {
     pending = undefined;
@@ -24,8 +27,10 @@ function trackPointer(view: EditorView, draft: SharedDraft) {
     const hit = view.posAndSideAtCoords(coords);
     if (!hit) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
-    if (!Y.compareRelativePositions(awareness.getLocalState()?.pointer ?? null, next))
+    if (!published || !Y.compareRelativePositions(awareness.getLocalState()?.pointer ?? null, next)) {
+      published = next;
       awareness.setLocalStateField('pointer', next);
+    }
     window.clearTimeout(idle);
     idle = window.setTimeout(clear, 3000);
   }

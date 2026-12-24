@@ -74,7 +74,7 @@
   display: block;
   font-weight: 600;
 }
-.together-card :is(input:not([type='radio']), textarea),
+.together-card :is(input:not([type='radio'], [type='checkbox']), textarea),
 .together-pair textarea {
   width: 100%;
   display: block;
@@ -100,7 +100,31 @@
   margin: 18px 0;
   min-width: 0;
 }
-.together-card input[type='radio'] {
+.together-trust {
+  margin: 14px 0;
+}
+.together-trust label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.together-trust .together-note {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.together .trusted-devices {
+  width: min(94%, 520px);
+  font-size: 14px;
+}
+.trusted-devices time {
+  color: var(--muted);
+}
+.trusted-devices .together-actions button {
+  margin-left: auto;
+}
+.together-card input[type='radio'],
+.together-trust input[type='checkbox'] {
   accent-color: var(--accent);
 }
 .together-card fieldset .together-actions {
@@ -150,6 +174,7 @@
 }
 .together .brand-mark {
   width: 64px;
+  height: auto;
   margin-right: 0;
 }
 .together [role='alert'] {
@@ -181,6 +206,16 @@
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
+}
+.together .together-info .together-changes button:not(.cm-button),
+.together .together-info .device-manager:not(.cm-button) {
+  min-height: 0;
+  padding: 2px 6px;
+  color: var(--accent-strong);
+  font-size: inherit;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
 }
 .together-toolbar strong {
   flex: 1;

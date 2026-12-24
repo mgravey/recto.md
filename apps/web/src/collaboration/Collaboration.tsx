@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Check, Copy, Download, LockKeyhole, UserPlus, UsersRound, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Check, Copy, Download, LockKeyhole, Share, UserPlus, UsersRound, X } from 'lucide-react';
+import { isAbortError } from '@recto/core';
 import { BrandMark } from '../components/BrandMark.js';
 import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
 import { isManualInvite, type PairState, type PairTransport } from './transport.js';
 import { DraftSession, downloadSource } from './DraftSession.js';
+import { TrustedDevices } from './TrustedDevices.js';
 import { RelayCheck } from './RelayCheck.js';
 import { WritingRoom, type WriterLink } from './writing-room.js';
 import './collaboration.css';
@@ -37,9 +39,32 @@ function Card({ children }: { children: ReactNode }) {
   );
 }
 
-function CopyBox({ label, text }: { label: string; text: string }) {
+function ShareBox({ label, text }: { label: 'Invitation' | 'Response'; text: string }) {
   const [message, setMessage] = useState('');
+  const [sharing, setSharing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const payload = useMemo(() => {
+    if (typeof navigator.share !== 'function') return;
+    // Keep the private fragment intact. Manual answers are opaque text.
+    const data: ShareData = label === 'Invitation' ? { url: text } : { text };
+    try {
+      if (!navigator.canShare || navigator.canShare(data)) return data;
+    } catch {
+      // Some platforms reject long manual offers. Copy remains available.
+    }
+  }, [label, text]);
+  const share = async () => {
+    if (!payload || sharing) return;
+    setMessage('');
+    setSharing(true);
+    try {
+      await navigator.share(payload);
+    } catch (error) {
+      if (!isAbortError(error)) setMessage('Sharing failed. Use Copy ' + label.toLowerCase() + ' instead.');
+    } finally {
+      setSharing(false);
+    }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -64,7 +89,18 @@ function CopyBox({ label, text }: { label: string; text: string }) {
         />
       </label>
       <div className="together-actions">
-        <button className="primary" onClick={() => void copy()}>
+        {payload && (
+          <button
+            className="primary"
+            disabled={sharing}
+            onClick={() => void share()}
+            aria-label={'Share ' + label.toLowerCase()}
+          >
+            <Share />
+            Share
+          </button>
+        )}
+        <button className={payload ? undefined : 'primary'} onClick={() => void copy()}>
           <Copy />
           Copy {label.toLowerCase()}
         </button>
@@ -74,7 +110,67 @@ function CopyBox({ label, text }: { label: string; text: string }) {
   );
 }
 
-function Pairing({ pair, transport, active }: { pair: PairState; transport: PairTransport; active: boolean }) {
+interface PairingProps {
+  pair: PairState;
+  transport: PairTransport;
+  hosting: boolean;
+}
+
+function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
+  const [remember, setRemember] = useState(false);
+  return (
+    <>
+      {pair.trustedName ? (
+        <>
+          <h2>
+            Trusted device · <bdi>{pair.trustedName}</bdi>
+          </h2>
+          <p>
+            You verified this browser as <bdi>{pair.trustedName}</bdi>.
+            {pair.peer !== pair.trustedName && (
+              <>
+                {' '}
+                It is now using the name <bdi>{pair.peer}</bdi>.
+              </>
+            )}
+          </p>
+        </>
+      ) : (
+        <>
+          <h2>
+            Compare codes with <bdi>{pair.peer}</bdi>
+          </h2>
+          <p>
+            Anyone with the link can choose that name. Compare this code by phone or in a separate trusted chat before
+            sharing the draft. Cancel if the codes differ.
+          </p>
+          <strong className="together-code">{pair.code}</strong>
+          {pair.supportsTrust && !pair.verified && (
+            <div className="together-trust">
+              <label>
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                Trust this device
+              </label>
+              <p className="together-note">
+                If you both select this, these browsers can skip the code across projects. Avoid shared computers.
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      {pair.verified ? (
+        <p role="status">Waiting for the other writer to confirm…</p>
+      ) : (
+        <button className="primary" onClick={() => transport.verify(remember)}>
+          <Check />
+          {pair.trustedName ? (hosting ? 'Share draft' : 'Join draft') : 'Codes match'}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Pairing({ pair, transport, active, hosting }: PairingProps & { active: boolean }) {
   const [answer, setAnswer] = useState('');
   return (
     <>
@@ -84,7 +180,7 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
           <p>
             Send this link privately to one person. It expires after ten minutes. Create a separate link for each guest.
           </p>
-          <CopyBox key={pair.invite} label="Invitation" text={pair.invite} />
+          <ShareBox key={pair.invite} label="Invitation" text={pair.invite} />
           {pair.manual ? (
             <>
               <label>
@@ -108,8 +204,8 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
       {pair.answer && (
         <>
           <h2>Reply to the host</h2>
-          <p>Send this response back privately, then keep the tab open to compare codes.</p>
-          <CopyBox label="Response" text={pair.answer} />
+          <p>Send this response back privately, then keep the tab open to verify the connection.</p>
+          <ShareBox label="Response" text={pair.answer} />
         </>
       )}
       {pair.phase === 'approve' && (
@@ -117,33 +213,14 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
           <h2>
             Let <bdi>{pair.peer}</bdi> join?
           </h2>
-          <p>
-            This is a display name. Check who is asking before you connect. You will both verify a code before any text
-            is shared.
-          </p>
+          <p>This is a display name. Approve the connection to check the device before sharing any text.</p>
           <button className="primary" onClick={() => transport.approve()}>
             <UsersRound />
             Approve
           </button>
         </>
       )}
-      {pair.phase === 'verify' && (
-        <>
-          <h2>
-            Compare codes with <bdi>{pair.peer}</bdi>
-          </h2>
-          <p>Call the other writer or use a separate trusted channel. Cancel if the codes differ.</p>
-          <strong className="together-code">{pair.code}</strong>
-          {pair.verified ? (
-            <p role="status">Waiting for the other writer to confirm…</p>
-          ) : (
-            <button className="primary" onClick={() => transport.verify()}>
-              <Check />
-              Codes match
-            </button>
-          )}
-        </>
-      )}
+      {pair.phase === 'verify' && <ConfirmDevice key={pair.code} pair={pair} transport={transport} hosting={hosting} />}
       {pair.error && <p role="alert">{pair.error}</p>}
       {pair.relayAvailable && (
         <>
@@ -183,6 +260,26 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
   );
 }
 
+// The editor and join page share this preference independently of the Git author.
+const nameKey = 'recto:collaboration:display-name';
+
+function savedName() {
+  try {
+    return writerName(localStorage.getItem(nameKey) ?? '', '');
+  } catch {
+    return '';
+  }
+}
+
+function rememberName(name: string) {
+  try {
+    if (name) localStorage.setItem(nameKey, name);
+    else localStorage.removeItem(nameKey);
+  } catch {
+    // Sharing still works if browser storage is blocked or full.
+  }
+}
+
 function Setup({
   host,
   invitation = '',
@@ -190,12 +287,19 @@ function Setup({
   onClose,
   start,
 }: Props & { start(alias: string, manual: boolean, record?: DraftRecord): void }) {
-  const [alias, setAlias] = useState(host ? 'Host' : 'Guest');
+  const defaultName = host ? 'Host' : 'Guest';
+  const [initialName] = useState(savedName);
+  const [alias, setAlias] = useState(initialName);
   const [records, setRecords] = useState<DraftRecord[]>([]);
   const [key, setKey] = useState('');
   const [warning, setWarning] = useState('');
   const recovered = records.find((r) => r.key === key);
   const mismatch = host && recovered && host.source !== recovered.savedSource;
+  const submit = (manual: boolean) => {
+    const name = writerName(alias, '');
+    if (name !== initialName) rememberName(name);
+    start(name || defaultName, manual, recovered);
+  };
   useEffect(() => {
     let current = true;
     void listDrafts()
@@ -247,8 +351,15 @@ function Setup({
         <>
           <label>
             Display name
-            <input value={alias} maxLength={40} autoComplete="off" onChange={(e) => setAlias(e.target.value)} />
+            <input
+              value={alias}
+              placeholder={defaultName}
+              maxLength={40}
+              autoComplete="off"
+              onChange={(e) => setAlias(e.target.value)}
+            />
           </label>
+          <p className="together-note">This browser remembers your name. Leave it blank to use {defaultName}.</p>
           <p className="together-note">
             Everyone sees names, edits, selections and pointers. The host forwards changes and must stay connected.
             Direct connections use Cloudflare STUN and can reveal IP addresses between the host and each guest. Recovery
@@ -299,27 +410,24 @@ function Setup({
         </fieldset>
       )}
       {warning && <p role="alert">{warning}</p>}
+      <TrustedDevices />
       {(mismatch || conflict) && (
         <p role="alert">The project file has changed. Download and compare the copies before sharing.</p>
       )}
       <div className="together-actions">
         {host ? (
           <>
-            <button
-              className="primary"
-              disabled={Boolean(mismatch || conflict)}
-              onClick={() => start(alias, false, recovered)}
-            >
+            <button className="primary" disabled={Boolean(mismatch || conflict)} onClick={() => submit(false)}>
               <UsersRound />
               Create invitation
             </button>
-            <button disabled={Boolean(mismatch || conflict)} onClick={() => start(alias, true, recovered)}>
+            <button disabled={Boolean(mismatch || conflict)} onClick={() => submit(true)}>
               Pair manually
             </button>
           </>
         ) : (
           invitation && (
-            <button className="primary" onClick={() => start(alias, false, recovered)}>
+            <button className="primary" onClick={() => submit(false)}>
               Join
             </button>
           )
@@ -454,7 +562,7 @@ function RoomView({
             {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
               <p role="status">Waiting for the guest to sync…</p>
             )}
-            <Pairing pair={link.pair} transport={link.transport} active={link.joined} />
+            <Pairing pair={link.pair} transport={link.transport} active={link.joined} hosting={Boolean(props.host)} />
           </section>
         ))}
       </>
@@ -489,12 +597,12 @@ export default function Collaboration(props: Props) {
   const [error, setError] = useState('');
   const [closed, setClosed] = useState(false);
   useEffect(() => () => room?.dispose(), [room]);
-  const start = (input: string, manual: boolean, recovered?: DraftRecord) => {
+  const start = (alias: string, manual: boolean, recovered?: DraftRecord) => {
     let next: WritingRoom | undefined;
     try {
       const { host, invitation } = props;
       if (host) validateSource(host.source);
-      next = new WritingRoom({ alias: writerName(input), host, recovered }, props.onPaired);
+      next = new WritingRoom({ alias, host, recovered }, props.onPaired);
       if (host) next.invite(manual);
       else next.join(invitation ?? '');
       setRoom(next);
