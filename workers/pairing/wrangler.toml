@@ -9,7 +9,9 @@ routes = [{ pattern = "recto.md/api/pair*", zone_name = "recto.md" }]
 [vars]
 RECTO_URL = "https://recto.md/"
 # Number of individual credentials, two per pairing. Zero disables the relay.
-TURN_DAILY_LIMIT = "0"
+TURN_DAILY_LIMIT = "20"
+# Public sitekey for the Recto relay widget. The secret stays in Worker secrets.
+TURNSTILE_SITE_KEY = "0x4AAAAAAHAOwHW6LMcZK2Ga"
 
 [[durable_objects.bindings]]
 name = "ROOMS"

@@ -1,4 +1,6 @@
-export interface RelayConfig {
+import { configured, type VerificationConfig } from './verification.js';
+
+export interface RelayConfig extends VerificationConfig {
   TURN_DAILY_LIMIT?: string;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
@@ -9,7 +11,9 @@ const ttl = 7200;
 
 export function dailyLimit(env: RelayConfig) {
   const limit = Number(env.TURN_DAILY_LIMIT);
-  return Number.isSafeInteger(limit) && limit >= 2 && env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN ? limit : 0;
+  return Number.isSafeInteger(limit) && limit >= 2 && env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN && configured(env)
+    ? limit
+    : 0;
 }
 
 /** Issue a separate grant per socket. Do not pass through arbitrary ICE servers or provider errors. */

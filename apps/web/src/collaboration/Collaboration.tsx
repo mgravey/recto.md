@@ -5,6 +5,7 @@ import { SharedDraft, validateSource, writerName } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
 import { PairTransport, isManualInvite, type PairState } from './transport.js';
 import { DraftSession, downloadSource } from './DraftSession.js';
+import { RelayCheck } from './RelayCheck.js';
 import './collaboration.css';
 
 export interface HostDocument {
@@ -152,8 +153,9 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
       {pair.relayAvailable && (
         <>
           <p>
-            Both writers must agree. Cloudflare will relay encrypted traffic and can see network addresses, timing and
-            traffic volume.
+            Both writers must agree to a Cloudflare browser check. Its script can access this page and Recto’s browser
+            storage during verification. The relay sees network addresses, timing and traffic volume. Your edits stay
+            encrypted between browsers.
           </p>
           <button className="primary" onClick={() => transport.relay()}>
             <LockKeyhole />
@@ -167,9 +169,16 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
       {pair.phase === 'failed' && active && pair.manual && (
         <p>Keep both recovery copies, then use a new invitation and select the same draft ID on both devices.</p>
       )}
-      {pair.phase === 'connecting' && (
+      {pair.relayChallenge && (
+        <RelayCheck key={pair.relayChallenge} challenge={pair.relayChallenge} transport={transport} />
+      )}
+      {pair.phase === 'connecting' && !pair.relayChallenge && (
         <p role="status">
-          {pair.relayPending ? 'Waiting for both writers to allow relay access…' : 'Connecting to the other writer…'}
+          {pair.relayPending
+            ? 'Waiting for both writers to allow relay access…'
+            : pair.relaySubmitted
+              ? 'Waiting for both relay checks to finish…'
+              : 'Connecting to the other writer…'}
         </p>
       )}
       {pair.phase === 'reconnecting' && (

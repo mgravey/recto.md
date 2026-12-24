@@ -12,6 +12,8 @@ export interface PairState {
   error?: string;
   relayAvailable?: boolean;
   relayPending?: boolean;
+  relayChallenge?: string;
+  relaySubmitted?: boolean;
   route?: Route;
 }
 
@@ -124,6 +126,9 @@ export class PairTransport {
   relay() {
     this.active?.relay();
   }
+  submitRelay(challenge: string, token: unknown) {
+    return this.active?.submitRelay(challenge, token) ?? false;
+  }
   retry() {
     if (!this.active?.retryDirect()) this.start();
   }
@@ -157,7 +162,8 @@ class Attempt {
   private view: PairState;
   private disposed = false;
   private paired = false;
-  private turn = false;
+  private relayChallenge?: string;
+  private relaySubmitted = false;
   private consent = false;
   private peerConsent = false;
   private generation = 0;
@@ -234,7 +240,12 @@ class Attempt {
       case 'paired':
         if (this.paired) throw new Error();
         this.paired = true;
-        this.turn = frame.turn === true;
+        if (
+          frame.turn === true &&
+          typeof frame.challenge === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(frame.challenge)
+        )
+          this.relayChallenge = frame.challenge;
         if (this.o.role === 'host') {
           this.challenge = randomId();
           await this.send({ type: 'hello', nonce: this.challenge, renew: this.o.renew });
@@ -245,7 +256,7 @@ class Attempt {
         await this.receive(frame.data);
         return;
       case 'credentials':
-        if (!this.bothConsented() || this.grant) throw new Error();
+        if (!this.relaySubmitted || this.grant) throw new Error();
         this.grant = parseTurn(frame);
         await this.send({ type: 'granted' });
         if (!this.disposed && this.remoteGrant && this.o.role === 'host') this.connectPeer();
@@ -316,11 +327,11 @@ class Attempt {
       }
       if (msg.type === 'consent' && !this.peerConsent) {
         this.peerConsent = true;
-        this.requestGrant();
+        this.checkRelay();
         return;
       }
     }
-    if (!this.o.manual && msg.type === 'granted' && this.bothConsented() && !this.remoteGrant) {
+    if (!this.o.manual && msg.type === 'granted' && this.relaySubmitted && !this.remoteGrant) {
       this.remoteGrant = true;
       if (this.grant && host) this.connectPeer();
       return;
@@ -413,7 +424,7 @@ class Attempt {
     this.peer?.close();
     this.peer = undefined;
     this.directFailed = true;
-    if (!this.turn) this.stop(message + ' Relay access is unavailable.');
+    if (!this.relayChallenge) this.stop(message + ' Relay access is unavailable.');
     else this.show('failed', { error: message, relayAvailable: true });
   }
 
@@ -435,9 +446,32 @@ class Attempt {
     return this.consent && this.peerConsent;
   }
 
-  private requestGrant() {
-    // Both authenticated peers must agree in this generation before the Worker consumes its one grant.
-    if (this.bothConsented()) this.socket?.send(JSON.stringify({ type: 'relay' }));
+  private checkRelay() {
+    if (this.bothConsented() && this.relayChallenge) this.show('connecting', { relayChallenge: this.relayChallenge });
+  }
+
+  submitRelay(challenge: string, token: unknown) {
+    if (
+      this.disposed ||
+      !this.socket ||
+      !this.bothConsented() ||
+      this.relaySubmitted ||
+      challenge !== this.view.relayChallenge ||
+      typeof token !== 'string' ||
+      token.length > 2048 ||
+      !token.trim()
+    )
+      return false;
+    this.relaySubmitted = true;
+    try {
+      // The verification result is for this socket alone. Never forward it over peer signaling.
+      this.socket.send(JSON.stringify({ type: 'relay', token }));
+      this.show('connecting', { relaySubmitted: true });
+      return true;
+    } catch {
+      this.stop(pairingError);
+      return false;
+    }
   }
 
   relay() {
@@ -446,15 +480,11 @@ class Attempt {
       this.o.reconnect(true);
       return;
     }
-    if (this.consent || !this.turn || !this.socket) return;
+    if (this.consent || !this.relayChallenge || !this.socket) return;
     this.consent = true;
     this.show('connecting', { relayPending: true });
     void this.send({ type: 'consent' }).catch(() => this.stop(pairingError));
-    try {
-      this.requestGrant();
-    } catch {
-      this.stop(pairingError);
-    }
+    this.checkRelay();
   }
 
   verify() {

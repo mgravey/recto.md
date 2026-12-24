@@ -138,6 +138,7 @@ webrtc_internals_dump*.gz
 .wrangler/
 /workers/github-oauth/secrets*.json
 /workers/pairing/secrets*.json
+/workers/pairing/.env*
 /gitlab-oauth-credentials*.json
 /recto-github-sign-in*.zip
 /recto-github-sign-in/

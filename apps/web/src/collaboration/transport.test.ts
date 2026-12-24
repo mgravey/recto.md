@@ -15,8 +15,10 @@ const sockets: TestSocket[] = [];
 const connections: TestPeer[] = [];
 const clients: PairTransport[] = [];
 const broker: string[] = [];
+let newChallenge: () => string | undefined;
 
 class TestSocket {
+  readonly challenge = newChallenge();
   onmessage?: (event: { data: string }) => void;
   onclose?: () => void;
   closed = false;
@@ -36,8 +38,8 @@ class TestSocket {
       }
       this.other = host;
       host.other = this;
-      this.emit({ type: 'paired', turn: true });
-      host.emit({ type: 'paired', turn: true });
+      this.emit({ type: 'paired', turn: true, challenge: this.challenge });
+      host.emit({ type: 'paired', turn: true, challenge: host.challenge });
     }
   }
   emit(packet: object) {
@@ -150,6 +152,7 @@ async function until(test: () => boolean) {
 }
 
 beforeEach(() => {
+  newChallenge = () => crypto.randomUUID();
   directWorks = true;
   vi.stubGlobal('window', { location: { href: 'https://recto.test/site/?example#private' } });
   vi.stubGlobal('WebSocket', TestSocket);
@@ -199,6 +202,7 @@ describe('private invitations', () => {
   it('never accepts a provider substitution, plain TURN endpoint or unbounded lifetime', () => {
     expect(parseTurn(credentials).server.urls).toEqual([tls]);
     expect(() => parseTurn({ ...credentials, ttl: Infinity })).toThrow();
+    expect(() => parseTurn({ ...credentials, ttl: 7201 })).toThrow();
     expect(() =>
       parseTurn({ ...credentials, urls: ['turns:example.net:443?transport=tcp', 'turn:turn.cloudflare.com:3478'] }),
     ).toThrow();
@@ -316,7 +320,48 @@ describe('two-person pairing', () => {
     await verify(users);
     expect(sockets).toHaveLength(2);
     expect(sockets.some((s) => s.requested)).toBe(false);
+    expect(users.host.states.concat(users.guest.states).some((s) => s.relayChallenge)).toBe(false);
     expect(users.guest.state.route).toBe('Direct');
+  });
+
+  it.each([undefined, 'not-a-uuid'])('disables TURN with an invalid server challenge (%s)', async (challenge) => {
+    directWorks = false;
+    newChallenge = () => challenge;
+    const { host, guest } = await pair();
+    host.transport.approve();
+    await until(() => !!connections[0]?.remote);
+    for (const connection of connections) {
+      connection.iceConnectionState = 'failed';
+      connection.oniceconnectionstatechange!();
+    }
+    await until(() => host.state.phase === 'failed' && guest.state.phase === 'failed');
+    for (const { state, transport } of [host, guest]) {
+      expect(state.relayAvailable).toBeFalsy();
+      expect(state.error).toContain('unavailable');
+      transport.relay();
+      expect(transport.submitRelay(crypto.randomUUID(), 'check')).toBe(false);
+    }
+    expect(sockets.some((s) => s.requested)).toBe(false);
+  });
+
+  it('refuses Worker credentials before local verification even when both writers agree', async () => {
+    directWorks = false;
+    const { host, guest } = await pair();
+    host.transport.approve();
+    await until(() => !!connections[0]?.remote);
+    connections[0]!.iceConnectionState = 'failed';
+    connections[0]!.oniceconnectionstatechange!();
+    await until(() => !!guest.state.relayAvailable && !!host.state.relayAvailable);
+    host.transport.relay();
+    guest.transport.relay();
+    await until(() => !!host.state.relayChallenge && !!guest.state.relayChallenge);
+    const challenge = guest.state.relayChallenge!;
+    guest.transport.close();
+    expect(guest.transport.submitRelay(challenge, 'late')).toBe(false);
+    sockets[0]!.emit(credentials);
+    await until(() => host.state.phase === 'failed');
+    expect(connections).toHaveLength(2);
+    expect(sockets.some((s) => s.requested)).toBe(false);
   });
 
   it('negotiates TLS-only credentials after both agree and re-verifies the replacement channel', async () => {
@@ -332,11 +377,35 @@ describe('two-person pairing', () => {
     host.transport.relay();
     host.transport.relay();
     expect(host.state.relayPending).toBe(true);
+    expect(host.state.relayChallenge).toBeUndefined();
+    expect(host.transport.submitRelay(sockets[0]!.challenge!, 'early')).toBe(false);
     expect(connections).toHaveLength(2);
     expect(sockets[1]!.requested).toBe(false);
     vi.useFakeTimers();
     guest.transport.relay();
+    await until(() => !!host.state.relayChallenge && !!guest.state.relayChallenge);
+    const a = host.state.relayChallenge!,
+      b = guest.state.relayChallenge!;
+    expect(a).toBe(sockets[0]!.challenge);
+    expect(b).toBe(sockets[1]!.challenge);
+    expect(a).not.toBe(b);
+    expect(host.transport.submitRelay(b, 'wrong')).toBe(false);
+    for (const invalid of [undefined, 0, {}, '', '  ', 'a'.repeat(2049)])
+      expect(host.transport.submitRelay(a, invalid)).toBe(false);
+    expect(sockets.some((s) => s.requested)).toBe(false);
+    expect(host.transport.submitRelay(a, 'host-token')).toBe(true);
+    expect(host.transport.submitRelay(a, 'duplicate')).toBe(false);
+    expect(host.state.relayChallenge).toBeUndefined();
+    expect(host.state.relaySubmitted).toBe(true);
+    expect(guest.transport.submitRelay(b, 'guest-token')).toBe(true);
     await verify(users);
+    expect(broker.map((data) => JSON.parse(data)).filter((p) => p.type === 'relay')).toEqual([
+      { type: 'relay', token: 'host-token' },
+      { type: 'relay', token: 'guest-token' },
+    ]);
+    expect(JSON.stringify([host.states, guest.states, sockets.map((s) => s.url.href)])).not.toMatch(
+      /host-token|guest-token/,
+    );
     expect(host.state.route).toBe('Relayed');
     expect(guest.state.route).toBe('Relayed');
     expect(connections.slice(2).map((pc) => pc.config)).toEqual(
@@ -355,6 +424,11 @@ describe('two-person pairing', () => {
     await until(() => !!host.state.relayPending && !!guest.state.relayAvailable);
     expect(sockets.slice(2).some((socket) => socket.requested)).toBe(false);
     guest.transport.relay();
+    await until(() => !!host.state.relayChallenge && !!guest.state.relayChallenge);
+    expect(host.transport.submitRelay(a, 'old-token')).toBe(false);
+    expect(guest.transport.submitRelay(b, 'old-token')).toBe(false);
+    expect(host.transport.submitRelay(host.state.relayChallenge!, 'new-host-token')).toBe(true);
+    expect(guest.transport.submitRelay(guest.state.relayChallenge!, 'new-guest-token')).toBe(true);
     await until(() => host.onChannel.mock.calls.length === 2 && guest.onChannel.mock.calls.length === 2);
     expect(sockets.slice(2).every((socket) => socket.requested)).toBe(true);
     expect(host.state.route).toBe('Relayed');

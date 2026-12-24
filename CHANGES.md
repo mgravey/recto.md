@@ -5,6 +5,7 @@
 - Edit one Markdown or Quarto file with a second writer using WebRTC. Both writers see cursors and can download the draft. The host reviews and saves each version.
 - Recover local drafts from IndexedDB with a new invitation. External changes block project writes.
 - Pair manually on a static site, or deploy the optional Cloudflare Worker for one-link pairing and consent-based TURN over TLS.
+- Verify both relay requests with Cloudflare Turnstile on the exact Recto hostname. Limit new grants to 20 individual credentials per UTC day. Direct and manual sessions skip the check.
 
 ## Recto
 

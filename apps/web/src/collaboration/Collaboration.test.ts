@@ -214,4 +214,11 @@ it('provides manual copy and paste plus explicit relay consent on a failed autom
   expect(host.textContent).toContain('Retry direct');
   click(button(host, 'Use encrypted relay'));
   expect(host.textContent).toContain('Waiting for both writers');
+  expect(host.querySelector('iframe')).toBeNull();
+  const relayChallenge = crypto.randomUUID();
+  act(() => peers[2]!.onState({ phase: 'connecting', manual: false, relayChallenge }));
+  expect(host.querySelector('iframe')?.src).toBe(new URL('api/pair/verify#' + relayChallenge, location.href).href);
+  act(() => peers[2]!.onState({ phase: 'connecting', manual: false, relaySubmitted: true }));
+  expect(host.querySelector('iframe')).toBeNull();
+  expect(host.textContent).toContain('Waiting for both relay checks');
 });

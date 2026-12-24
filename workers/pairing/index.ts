@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import { dailyLimit, grant, type RelayConfig } from './turn.js';
+import { verificationPage, verifyWriter } from './verification.js';
 
 interface Env extends RelayConfig {
-  RECTO_URL: string;
   ROOMS: DurableObjectNamespace<PairingRoom>;
   QUOTA: DurableObjectNamespace<RelayQuota>;
   ADMISSION: RateLimit;
@@ -28,10 +28,16 @@ export default {
         !(site.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(site.hostname))
       )
         return failure(503);
-      if (url.origin !== endpoint.origin || url.pathname !== endpoint.pathname) return failure(404);
+      if (url.origin !== endpoint.origin) return failure(404);
+      if (url.pathname === endpoint.pathname + '/verify' && request.method === 'GET') {
+        return dailyLimit(env) > 0 ? verificationPage(env) : failure(404);
+      }
+      if (url.pathname !== endpoint.pathname) return failure(404);
       if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
         return failure(426);
-      if (request.headers.get('Origin') !== site.origin) return failure(403);
+      // Only Recto may start a browser session. Non-browser clients can forge these headers.
+      if (request.headers.get('Origin') !== site.origin || request.headers.get('Sec-Fetch-Site') === 'cross-site')
+        return failure(403);
       const room = url.searchParams.get('room');
       const role = url.searchParams.get('role');
       if (url.searchParams.size !== 2 || !room || !/^[\w-]{22}$/.test(room) || (role !== 'host' && role !== 'guest'))
@@ -64,7 +70,9 @@ interface Seat {
   attempt: string;
   expires: number;
   paired: boolean;
-  consent: boolean;
+  challenge: string;
+  ip: string;
+  consent: 'waiting' | 'verifying' | 'verified';
   messages: number;
   windowStart: number;
   burst: number;
@@ -91,7 +99,15 @@ function decode(message: string | ArrayBuffer) {
     const packet: unknown = JSON.parse(message);
     if (!packet || typeof packet !== 'object' || !('type' in packet)) return;
     const size = Object.keys(packet).length;
-    if (packet.type === 'relay' && size === 1) return { type: 'relay' } as const;
+    if (
+      packet.type === 'relay' &&
+      size === 2 &&
+      'token' in packet &&
+      typeof packet.token === 'string' &&
+      packet.token.length > 0 &&
+      packet.token.length <= 2048
+    )
+      return { type: 'relay', token: packet.token } as const;
     if (
       packet.type === 'signal' &&
       size === 2 &&
@@ -124,7 +140,9 @@ export class PairingRoom extends DurableObject<Env> {
         attempt: crypto.randomUUID(),
         expires,
         paired: false,
-        consent: false,
+        challenge: crypto.randomUUID(),
+        ip: request.headers.get('CF-Connecting-IP') ?? '',
+        consent: 'waiting',
         messages: 0,
         windowStart: now,
         burst: 0,
@@ -137,9 +155,15 @@ export class PairingRoom extends DurableObject<Env> {
     } else {
       const pair = { ...seat(host), paired: true };
       this.ctx.acceptWebSocket(server, ['guest']);
+      host.serializeAttachment(pair);
+      server.serializeAttachment({
+        ...pair,
+        challenge: crypto.randomUUID(),
+        ip: request.headers.get('CF-Connecting-IP') ?? '',
+      } satisfies Seat);
+      const turn = dailyLimit(this.env) > 0;
       for (const ws of [host, server]) {
-        ws.serializeAttachment(pair);
-        send(ws, { type: 'paired', turn: dailyLimit(this.env) > 0 });
+        send(ws, { type: 'paired', turn, ...(turn && { challenge: seat(ws).challenge }) });
       }
     }
     return new Response(null, { status: 101, webSocket: client, headers });
@@ -165,13 +189,21 @@ export class PairingRoom extends DurableObject<Env> {
       return send(peer, packet);
     }
     if (!dailyLimit(this.env)) return this.end(ws, 4403, 'Relay disabled.');
-    if (current.consent) return this.end(ws, 4400, 'Duplicate relay request.');
-    // Consume this seat's one consent before awaiting another object or the TURN API.
-    current.consent = true;
+    if (current.consent !== 'waiting') return this.end(ws, 4400, 'Duplicate relay request.');
+    // Consume this seat's challenge before awaiting Siteverify. Never persist the token.
+    current.consent = 'verifying';
     ws.serializeAttachment(current);
-    if (!seat(peer).consent) return;
     const active = () =>
       Date.now() < current.expires && ws.readyState === WebSocket.OPEN && peer.readyState === WebSocket.OPEN;
+    const valid = await verifyWriter(this.env, packet.token, current.challenge, current.ip);
+    if (!active()) return;
+    if (!valid) return this.end(ws, 4403, 'Relay verification failed. Try pairing again.');
+    // Other events may have run during verification. Only the second successful
+    // verification reserves quota, including when both requests arrive together.
+    const verified = seat(ws);
+    verified.consent = 'verified';
+    ws.serializeAttachment(verified);
+    if (seat(peer).consent !== 'verified') return;
     try {
       if (!(await this.env.QUOTA.getByName('daily').reservePair())) return this.end(ws, 4429, 'Relay limit reached.');
       if (!active()) return;
