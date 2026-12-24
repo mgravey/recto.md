@@ -183,6 +183,26 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
   );
 }
 
+// The editor and join page share this preference independently of the Git author.
+const nameKey = 'recto:collaboration:display-name';
+
+function savedName() {
+  try {
+    return writerName(localStorage.getItem(nameKey) ?? '', '');
+  } catch {
+    return '';
+  }
+}
+
+function rememberName(name: string) {
+  try {
+    if (name) localStorage.setItem(nameKey, name);
+    else localStorage.removeItem(nameKey);
+  } catch {
+    // Sharing still works if browser storage is blocked or full.
+  }
+}
+
 function Setup({
   host,
   invitation = '',
@@ -190,12 +210,19 @@ function Setup({
   onClose,
   start,
 }: Props & { start(alias: string, manual: boolean, record?: DraftRecord): void }) {
-  const [alias, setAlias] = useState(host ? 'Host' : 'Guest');
+  const defaultName = host ? 'Host' : 'Guest';
+  const [initialName] = useState(savedName);
+  const [alias, setAlias] = useState(initialName);
   const [records, setRecords] = useState<DraftRecord[]>([]);
   const [key, setKey] = useState('');
   const [warning, setWarning] = useState('');
   const recovered = records.find((r) => r.key === key);
   const mismatch = host && recovered && host.source !== recovered.savedSource;
+  const submit = (manual: boolean) => {
+    const name = writerName(alias, '');
+    if (name !== initialName) rememberName(name);
+    start(name || defaultName, manual, recovered);
+  };
   useEffect(() => {
     let current = true;
     void listDrafts()
@@ -247,8 +274,15 @@ function Setup({
         <>
           <label>
             Display name
-            <input value={alias} maxLength={40} autoComplete="off" onChange={(e) => setAlias(e.target.value)} />
+            <input
+              value={alias}
+              placeholder={defaultName}
+              maxLength={40}
+              autoComplete="off"
+              onChange={(e) => setAlias(e.target.value)}
+            />
           </label>
+          <p className="together-note">This browser remembers your name. Leave it blank to use {defaultName}.</p>
           <p className="together-note">
             Everyone sees names, edits, selections and pointers. The host forwards changes and must stay connected.
             Direct connections use Cloudflare STUN and can reveal IP addresses between the host and each guest. Recovery
@@ -305,21 +339,17 @@ function Setup({
       <div className="together-actions">
         {host ? (
           <>
-            <button
-              className="primary"
-              disabled={Boolean(mismatch || conflict)}
-              onClick={() => start(alias, false, recovered)}
-            >
+            <button className="primary" disabled={Boolean(mismatch || conflict)} onClick={() => submit(false)}>
               <UsersRound />
               Create invitation
             </button>
-            <button disabled={Boolean(mismatch || conflict)} onClick={() => start(alias, true, recovered)}>
+            <button disabled={Boolean(mismatch || conflict)} onClick={() => submit(true)}>
               Pair manually
             </button>
           </>
         ) : (
           invitation && (
-            <button className="primary" onClick={() => start(alias, false, recovered)}>
+            <button className="primary" onClick={() => submit(false)}>
               Join
             </button>
           )
@@ -489,12 +519,12 @@ export default function Collaboration(props: Props) {
   const [error, setError] = useState('');
   const [closed, setClosed] = useState(false);
   useEffect(() => () => room?.dispose(), [room]);
-  const start = (input: string, manual: boolean, recovered?: DraftRecord) => {
+  const start = (alias: string, manual: boolean, recovered?: DraftRecord) => {
     let next: WritingRoom | undefined;
     try {
       const { host, invitation } = props;
       if (host) validateSource(host.source);
-      next = new WritingRoom({ alias: writerName(input), host, recovered }, props.onPaired);
+      next = new WritingRoom({ alias, host, recovered }, props.onPaired);
       if (host) next.invite(manual);
       else next.join(invitation ?? '');
       setRoom(next);

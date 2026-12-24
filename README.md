@@ -131,6 +131,8 @@ Commit `.recto/comments/` alongside your documents to share comments across bran
 
 Edit one Markdown or Quarto file with **up to eight people**. The host connects separately to each guest and forwards edits, selections and pointers. Keep the host tab open so everyone can sync.
 
+Recto remembers your **Display name** in this browser for both hosting and joining. It stays separate from your Git and comment identity. To reset this preference, clear the field and start or join a session.
+
 1. Choose **Write together** in a folder or browser copy and inspect the source. Everyone receives the full file, including YAML, hidden text and code cells, and can keep a copy. Other files, comment sidecars and Git access stay private.
 2. Select **Create invitation** and privately send the ten-minute link to one guest. They choose a name and click **Join**. Approve the intended guest, compare codes over a trusted channel and click **Codes match** on both devices.
 3. Choose **Invite writer** for each additional guest. Each invitation reserves one of seven places. Cancel an unused invitation to free its place. The host can remove a guest using the × next to their name.

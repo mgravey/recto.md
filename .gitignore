@@ -129,6 +129,7 @@ Adobe After Effects Auto-Save/
 # Disposable host and guest browser profiles for group editing tests
 /.recto-collaboration-profiles/
 /.recto-collaboration-traces/
+/.recto-collaboration-storage*.json
 # Browser diagnostics may include network addresses and WebRTC session descriptions.
 webrtc_internals_dump*.txt
 webrtc_internals_dump*.gz

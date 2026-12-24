@@ -96,6 +96,7 @@ afterEach(() => {
   peers.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 const project = { path: 'secret/paper.qmd', workspaceId: 'local', source: 'First\r\n🌱' };
@@ -142,6 +143,48 @@ async function pair() {
   };
   return { host, guest, edit, save, onClose, synced };
 }
+
+it('remembers the submitted display name across hosting, joining and manual pairing', () => {
+  const openHost = () => mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  const openGuest = () => mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
+  const host = openHost();
+  changeValue(field(host, 'Display name'), '  An\u202ea  ');
+  expect(field(openGuest(), 'Display name').value).toBe('');
+  click(button(host, 'Create invitation'));
+  expect(peers[0]!.name).toBe('Ana');
+
+  const guest = openGuest();
+  expect(field(guest, 'Display name').value).toBe('Ana');
+  changeValue(field(guest, 'Display name'), 'Jules');
+  click(button(guest, 'Join'));
+  const next = openHost();
+  expect(field(next, 'Display name').value).toBe('Jules');
+  changeValue(field(next, 'Display name'), 'Lou');
+  click(button(next, 'Pair manually'));
+  click(button(next, 'Cancel'));
+  expect(field(next, 'Display name').value).toBe('Lou');
+
+  changeValue(field(next, 'Display name'), '   ');
+  click(button(next, 'Create invitation'));
+  expect(peers.at(-1)!.name).toBe('Host');
+  const fresh = openGuest();
+  expect(field(fresh, 'Display name').value).toBe('');
+  click(button(fresh, 'Join'));
+  expect(peers.at(-1)!.name).toBe('Guest');
+  expect(field(openHost(), 'Display name').value).toBe('');
+});
+
+it('still uses the chosen name when browser storage is blocked', () => {
+  const blocked = () => {
+    throw new DOMException('Storage blocked', 'SecurityError');
+  };
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+  const guest = mountUi(createElement(Collaboration, { invitation: '#manual' })).host;
+  changeValue(field(guest, 'Display name'), 'Sam');
+  click(button(guest, 'Join'));
+  expect(peers[0]!.name).toBe('Sam');
+  expect(field(guest, 'Response').value).toBe('response');
+});
 
 it('keeps the review immutable and saves the final acknowledged text after pausing both replicas', async () => {
   const { host, guest, edit, save, onClose, synced } = await pair();

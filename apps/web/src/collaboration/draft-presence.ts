@@ -10,11 +10,11 @@ export interface Writer {
   color: string;
 }
 
-export function writerName(input: string): string {
+export function writerName(input: string, fallback = 'Writer'): string {
   return (
     Array.from(input.replace(/[\p{Cc}\p{Cf}]/gu, '').trim())
       .slice(0, 40)
-      .join('') || 'Writer'
+      .join('') || fallback
   );
 }
 
