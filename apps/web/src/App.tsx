@@ -1834,6 +1834,13 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 />
               )}
               <footer className="welcome-footer">
+                {!workspace && (
+                  <span className="agent-guide-link">
+                    <a href="./getting-started.html" target="_blank" rel="noopener">
+                      Getting started
+                    </a>
+                  </span>
+                )}
                 <AgentGuideLink />
                 <BuildInfo full />
               </footer>

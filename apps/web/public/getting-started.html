@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit and export a Quarto paper in Recto | Getting started</title>
+    <meta
+      name="description"
+      content="Try a sample paper, open a Markdown or Quarto project, preview BibTeX citations and export a PDF, HTML file or Word document in your browser."
+    />
+    <link rel="canonical" href="https://recto.md/getting-started.html" />
+    <link rel="icon" href="./favicon.svg" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Recto" />
+    <meta property="og:url" content="https://recto.md/getting-started.html" />
+    <meta property="og:title" content="Edit and export a Quarto paper in Recto" />
+    <meta
+      property="og:description"
+      content="Follow a sample paper from the first edit to a PDF, HTML or Word export."
+    />
+    <meta property="og:image" content="https://recto.md/brand/recto-512.png" />
+    <meta property="og:image:alt" content="Recto’s open book logo" />
+    <meta name="twitter:card" content="summary" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --accent: light-dark(#006f62, #70dfcb);
+      }
+      body {
+        margin: auto;
+        max-width: 66ch;
+        padding: 2rem 6vw 4rem;
+        font:
+          1.08rem/1.65 system-ui,
+          sans-serif;
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      header {
+        justify-content: space-between;
+      }
+      header a:first-child {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 700;
+        font-size: 1.35rem;
+        text-decoration: none;
+      }
+      a {
+        color: var(--accent);
+        text-underline-offset: 0.2em;
+      }
+      h1,
+      h2 {
+        line-height: 1.15;
+        text-wrap: balance;
+        margin: 1.6em 0 0.4em;
+      }
+      h1 {
+        font-size: clamp(2rem, 6vw, 3rem);
+        letter-spacing: -0.04em;
+      }
+      h2 {
+        font-size: 1.4rem;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      footer {
+        margin-top: 3rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="./"><img src="./brand/recto-mark.svg" width="44" height="44" alt="" />Recto</a
+      ><a href="./?example">Try the example →</a>
+    </header>
+    <main>
+      <h1>Edit and export a Quarto paper in Recto</h1>
+      <p>
+        Start with <a href="./?example">The sipping window</a>, a sample paper about how quickly tea cools. You can edit
+        it in your browser without an account or access to a folder.
+      </p>
+      <h2>Make your first edit</h2>
+      <p>
+        Change the title at the top of the source and check the preview. Select <strong>Review suggestions</strong> to
+        accept or reject the two proposed edits. To keep your work, choose <strong>Download project</strong> before
+        leaving. Reloading the example resets it.
+      </p>
+      <h2>Open your own Markdown or Quarto project</h2>
+      <p>
+        In desktop Chrome or Edge, choose <strong>Open folder</strong> in <a href="./">Recto</a>. Select the folder
+        containing your <code>.md</code> or <code>.qmd</code> file, figures and bibliography. Open the document from the
+        file list so Recto can resolve paths relative to it.
+      </p>
+      <p>
+        For a project on GitHub or GitLab, choose the provider on the welcome screen, select a repository and branch,
+        then choose <strong>Open browser copy</strong>. Saving updates the browser copy. Use Git to commit and push when
+        you want to share your edits.
+      </p>
+      <h2>Preview a BibTeX citation</h2>
+      <p>
+        For a file named <code>references.bib</code> beside your paper, add
+        <code>bibliography: references.bib</code> between the opening and closing <code>---</code> lines of the YAML
+        header. Type <code>[@doe2026]</code> in a paragraph, replacing <code>doe2026</code> with a key from the
+        bibliography. Click the citation in the preview to find its reference.
+      </p>
+      <h2>Export a PDF, HTML file or Word document</h2>
+      <p>
+        Choose <strong>Export</strong> and select PDF, HTML or DOCX. For offline use, download the export engines in
+        <strong>Settings → Offline</strong> while connected. Recto leaves code cells unevaluated. If your paper needs
+        computed results, save the project and run Quarto separately.
+      </p>
+    </main>
+    <footer>
+      <a href="./">Open Recto</a><a href="https://github.com/mgravey/recto.md#readme">Full documentation</a
+      ><a href="./agent-guide.md">Guide for AI agents</a>
+    </footer>
+  </body>
+</html>

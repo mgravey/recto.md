@@ -8,6 +8,8 @@
 
 Preview your paper as you write, review changes with Git and export PDF, HTML or DOCX using Pandoc and Typst. For a full [Quarto](https://quarto.org/) render, save the project and run Quarto separately. Recto is an independent editor and never runs code cells.
 
+[Getting started](https://recto.md/getting-started.html) walks through editing a sample paper, previewing citations and exporting a document.
+
 ## Open a remote repository
 
 1. On the welcome screen, choose the **GitHub** or **GitLab** logo to sign in. To paste a link such as `https://github.com/octocat/Spoon-Knife`, choose **Custom server → Repository URL**. Public projects usually work without a token. From an open project, use the project menu → **Open remote repository**.
@@ -149,3 +151,7 @@ See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitation
 ## License
 
 Recto is distributed under GPL-2.0-or-later so a distribution may include Pandoc WASM. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
+## Search indexing
+
+[robots.txt](https://recto.md/robots.txt) points to the [sitemap](https://recto.md/sitemap.xml). When adding a public page, link it from the site and add its canonical HTTPS URL to `apps/web/public/sitemap.xml`. Keep sign-in callbacks and other utility pages marked `noindex`. Run `pnpm test apps/web/src/discovery.test.ts` to check the list.

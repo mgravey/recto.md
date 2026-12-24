@@ -146,3 +146,5 @@ Adobe After Effects Auto-Save/
 
 # Local Lighthouse audit reports
 .lighthouseci/
+/lighthouse-report*.html
+/lighthouse-report*.json

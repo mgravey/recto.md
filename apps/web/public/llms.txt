@@ -6,6 +6,7 @@ The public URL cannot give you access to a person's files or open tab. With only
 
 ## Using Recto
 
+- [Getting started](https://recto.md/getting-started.html): Edit a sample paper, preview citations and export.
 - [Open Recto](https://recto.md/): Use Open folder in a supported Chromium browser or Open remote repository for a browser copy of a GitHub or GitLab branch. Saving does not publish changes.
 - [Try the example](https://recto.md/?example): Explore the editor without folder access. Download project before leaving to keep edits.
 - [Agent guide](https://recto.md/agent-guide.md): Project layout, front matter, citations, figures, review comments, export and a complete example.
