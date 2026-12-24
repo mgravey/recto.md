@@ -100,6 +100,8 @@ The example skips folder restore, bookmarks, recovery drafts, persistent undo hi
 
 `DocumentSession` owns one source string and revision. Source and visual editors submit revision-guarded range edits. Untouched source is retained byte-for-byte. The visual pane edits recognized prose blocks and treats raw or unsupported blocks as atomic source-backed nodes.
 
+The [two-person editing proposal](./COLLABORATION.md) describes how a shared draft could use this model, the guarded save queue and local recovery. It is a design for future work.
+
 QMD code fences are never executed; preview source visibility follows static Quarto/knitr display options. The compatibility layer recognizes Pandoc Markdown, YAML front matter, citations, math, figures, fenced callouts, and common cross-reference labels. Full Quarto CLI execution is intentionally out of scope.
 
 ### Static Quarto preview

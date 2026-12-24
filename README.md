@@ -125,6 +125,8 @@ The deployment target is `https://recto.md/`. GitHub Actions checks, builds and 
 
 Commit `.recto/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
 
+For simultaneous writing, see the [two-person editing proposal](./COLLABORATION.md). It describes sharing one document over WebRTC while the host keeps control of the project and saves. Live editing is still in planning.
+
 ## Working with AI agents
 
 Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder or browser copy registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen and example register no tools.

@@ -126,6 +126,9 @@ Adobe After Effects Auto-Save/
 .recto-picker-profile/
 .recto-reopen-profile/
 
+# Disposable host and guest browser profiles for two-person editing tests
+/.recto-collaboration-profiles/
+
 # Local OAuth secrets, Worker output and previous sign-in downloads
 .dev.vars
 .dev.vars.*
