@@ -160,7 +160,7 @@ export function App() {
 function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
   const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
-  const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync' | 'url' | RepositoryEntry>();
+  const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync' | RepositoryEntry>();
   const [account, setAccount] = useState<ConnectedAccount>();
   const openRemote = browserStorageAvailable() ? () => setRemoteDialog('open') : undefined;
   const localPicker = 'showDirectoryPicker' in window;
@@ -1816,14 +1816,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   <BookOpen size={16} /> Try an example
                 </button>
               </div>
-              {!workspace && openRemote && (
-                <div className="welcome-remote">
-                  <RepositoryProviders home onChoose={setRemoteDialog} />
-                  <button className="welcome-repo-link" onClick={() => setRemoteDialog('url')}>
-                    Open by URL or from a saved copy
-                  </button>
-                </div>
-              )}
+              {!workspace && openRemote && <RepositoryProviders home onChoose={setRemoteDialog} />}
               {!workspace && (
                 <RecentProjects
                   projects={recentProjects}

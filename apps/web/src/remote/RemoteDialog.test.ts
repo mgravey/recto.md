@@ -54,7 +54,9 @@ async function setup(copy?: ComponentProps<typeof RemoteDialog>['copy']) {
 it('opens an offline copy without contacting a remote or forwarding a typed token', async () => {
   const send = vi.spyOn(globalThis, 'fetch');
   const { host, props, click } = await setup();
+  await click('Custom server');
   changeValue(field(host, 'Access token'), 'private');
+  await click('Saved copies');
   await click('github.com/example/paper · draft · bbbbbbb');
   expect(props.onOpen).toHaveBeenCalledWith(handle, '');
   expect(send).not.toHaveBeenCalled();
@@ -66,6 +68,10 @@ it('clears credentials on URL change and opens only the selected branch', async 
     .mockResolvedValue({ branches: ['main', 'draft'], defaultBranch: 'draft' });
   const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
   const { host, props, click } = await setup();
+  expect(host.querySelector('input[type=url]')).toBeNull();
+  expect(host.querySelector('input[type=password]')).toBeNull();
+  await click('Custom server');
+  expect(button(host, 'Repository URL').getAttribute('aria-pressed')).toBe('true');
   changeValue(field(host, 'Repository URL'), 'https://example.net/repo');
   await click('Load branches');
   expect(host.querySelector('[role=alert]')?.textContent).toContain('HTTPS');
@@ -131,8 +137,8 @@ it('lets the user switch between default and custom servers and resets credentia
   expect(host.textContent).toContain('https://github.com');
   expect(host.querySelector('a')?.href).toContain('https://github.com/settings/personal-access-tokens/');
   changeValue(field(host, 'Access token'), 'private');
-  await click('Back');
   await click('Custom server');
+  await click('Browse server');
   expect(field(host, 'Server type').value).toBe('gitlab');
   changeValue(field(host, 'Server type'), 'github');
   expect(host.querySelector('input[type=password]')).toBeNull();
@@ -143,7 +149,6 @@ it('lets the user switch between default and custom servers and resets credentia
   expect(host.textContent).toContain('isn’t configured');
   expect(host.textContent).toContain('github-callback.html?server=');
   expect(host.textContent).not.toContain('extension');
-  await click('Back');
   await click('GitHub');
   expect(field(host, 'Access token').value).toBe('');
 });
@@ -173,12 +178,11 @@ it.each(['GitHub', 'GitLab'])(
       await click('GitLab sign-in');
       expect(field<HTMLInputElement>(host, 'Allow publishing changes').checked).toBe(false);
     }
-    await click('Back');
     await click('Custom server');
+    await click('Browse server');
     if (provider === 'GitHub') changeValue(field(host, 'Server type'), 'github');
     changeValue(field(host, provider + ' server URL'), 'https://enterprise.example.test');
     expect(field(host, 'Access token').value).toBe('');
-    await click('Back');
     await click(provider);
     if (provider === 'GitHub') expect(field(host, 'Requested access').value).toBe('repo');
     await click('Access token');
@@ -235,6 +239,7 @@ it('lists a GitLab account, filters the results and switches branches without si
   const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
   const { host, props, click } = await setup();
   await click('Custom server');
+  await click('Browse server');
   changeValue(field(host, 'GitLab server URL'), 'https://example.org/gitlab');
   expect(host.querySelector('a')?.href).toContain(
     'https://example.org/gitlab/-/user_settings/personal_access_tokens?name=Recto&scopes=api',
@@ -251,9 +256,13 @@ it('lists a GitLab account, filters the results and switches branches without si
   await click('group/paper');
   expect(field(host, 'Branch').value).toBe('main');
   changeValue(field(host, 'Branch'), 'draft');
-  await click('Change repository');
+  expect(button(host, 'group/paper').getAttribute('aria-pressed')).toBe('true');
+  expect(field(host, 'Your repositories').value).toBe('paper');
+  expect(host.textContent).not.toContain('Change repository');
+  expect(host.textContent).not.toContain('Back');
   changeValue(field(host, 'Your repositories'), 'notes');
   await click('group/notes');
+  expect(button(host, 'group/notes').getAttribute('aria-pressed')).toBe('true');
   expect(branches).toHaveBeenCalledTimes(2);
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(field(host, 'Branch').value).toBe('main');
@@ -342,10 +351,8 @@ it('resumes the connected server, scans only on request, and forgets the account
   expect(host.textContent).toContain('Scan unavailable');
   changeValue(field(host, 'Your repositories'), 'paper.md');
   expect(names()).toEqual(['user/a']);
-  await act(async () => button(host, 'Back').click());
   await act(async () => button(host, 'GitLab').click());
   expect(host.textContent).not.toContain('@test');
-  await act(async () => button(host, 'Back').click());
   await act(async () => button(host, 'Custom server').click());
   await act(async () => button(host, 'Disconnect').click());
   expect(onAccountChange).toHaveBeenLastCalledWith(undefined);
@@ -373,6 +380,7 @@ it.each(['GitHub', 'GitLab'])(
     const { host, props, click } = await setup();
     await click(hub ? 'GitHub' : 'Custom server');
     if (!hub) {
+      await click('Browse server');
       changeValue(field(host, 'GitLab server URL'), 'https://git.example.test/code');
     }
     changeValue(field(host, 'Access token'), 'grant');
@@ -423,4 +431,90 @@ it('keeps the created repository in the list after a failed starter commit and n
   expect(button(host, 'user/example')).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(props.onOpen).not.toHaveBeenCalled();
+});
+
+it('keeps the logo buttons available and isolates the direct URL from account tokens', async () => {
+  const { host, click } = await setup();
+  for (const name of ['GitHub', 'GitLab']) {
+    const logo = button(host, name);
+    expect(logo.title).toBe(name);
+    expect(logo.textContent).toBe('');
+    expect(logo.querySelector('svg')).toBeTruthy();
+    await click(name);
+    expect(logo.getAttribute('aria-pressed')).toBe('true');
+    expect(host.querySelector('input[type=url]')).toBeNull();
+    expect(field(host, 'Access token').value).toBe('');
+    changeValue(field(host, 'Access token'), 'account-only');
+  }
+  await click('Custom server');
+  expect(field(host, 'Access token').value).toBe('');
+  changeValue(field(host, 'Repository URL'), 'https://gitlab.example.edu/git/research/paper');
+  changeValue(field(host, 'Self-hosted provider'), 'gitlab');
+  changeValue(field(host, 'Server base URL'), 'https://gitlab.example.edu/git');
+  changeValue(field(host, 'Access token'), 'url-only');
+  await click('Browse server');
+  changeValue(field(host, 'GitLab server URL'), 'https://gitlab.example.edu/git');
+  expect(field(host, 'Access token').value).toBe('');
+  await click('Repository URL');
+  expect(field(host, 'Access token').value).toBe('');
+  expect(host.textContent).not.toContain('Back');
+});
+
+it('cancels stale branch lookups when switching repositories or providers', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ login: 'example' }))
+    .mockResolvedValueOnce(Response.json([{ full_name: 'example/one' }, { full_name: 'example/two' }]));
+  const pending: Array<{ signal: AbortSignal; finish(): void }> = [];
+  vi.spyOn(Provider.prototype, 'branches').mockImplementation(function (this: Provider) {
+    return new Promise((resolve) => {
+      pending.push({
+        signal: this.signal,
+        finish: () => resolve({ branches: [this.remote.project], defaultBranch: this.remote.project }),
+      });
+    });
+  });
+  const { host, click } = await setup();
+  await click('GitHub');
+  changeValue(field(host, 'Access token'), 'first-account');
+  await click('Browse repositories');
+  await click('example/one');
+  await click('example/two');
+  expect(pending[0]!.signal.aborted).toBe(true);
+  await act(async () => pending[0]!.finish());
+  expect(host.textContent).toContain('Finding branches');
+  await act(async () => pending[1]!.finish());
+  expect(field(host, 'Branch').value).toBe('example/two');
+  await click('example/one');
+  await click('GitLab');
+  expect(pending[2]!.signal.aborted).toBe(true);
+  await act(async () => pending[2]!.finish());
+  expect(host.textContent).not.toContain('example/one');
+  expect(host.textContent).not.toContain('Open browser copy');
+  expect(field(host, 'Access token').value).toBe('');
+  await click('GitHub');
+  expect(button(host, 'example/one').getAttribute('aria-pressed')).toBe('false');
+});
+
+it('keeps the custom server form separate from an already selected repository', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ username: 'example' }))
+    .mockResolvedValueOnce(Response.json([{ path_with_namespace: 'example/one' }]));
+  vi.spyOn(Provider.prototype, 'branches').mockResolvedValue({ branches: ['main'], defaultBranch: 'main' });
+  const { host, click } = await setup();
+  await click('Custom server');
+  await click('Browse server');
+  changeValue(field(host, 'GitLab server URL'), 'https://research.example.org');
+  changeValue(field(host, 'Access token'), 'research-only');
+  await click('Browse repositories');
+  await click('example/one');
+  expect(field(host, 'Branch').value).toBe('main');
+  changeValue(field(host, 'GitLab server URL'), 'https://other.example.org');
+  expect(host.textContent).not.toContain('Open browser copy');
+  expect(field(host, 'Access token').value).toBe('');
+  await click('Saved copies');
+  await click('Custom server');
+  expect(field(host, 'GitLab server URL').value).toBe('https://research.example.org');
+  expect(host.textContent).toContain('@example');
+  await click('Repository URL');
+  expect(field(host, 'Access token').value).toBe('');
 });

@@ -1,33 +1,49 @@
-import { Github, Gitlab, Server } from 'lucide-react';
+import { FolderOpen, Github, Gitlab, Server } from 'lucide-react';
 import type { Service } from '../remote/server.js';
 
-export type RepositoryEntry = Service | 'custom';
+export type RepositoryEntry = Service | 'custom' | 'saved';
+
+const entries = [
+  { id: 'github', label: 'GitHub', icon: Github },
+  { id: 'gitlab', label: 'GitLab', icon: Gitlab },
+  { id: 'custom', label: 'Custom server', icon: Server },
+  { id: 'saved', label: 'Saved copies', icon: FolderOpen },
+] as const;
 
 export function RepositoryProviders({
   onChoose,
+  selected,
   disabled,
   home = false,
 }: {
   onChoose(entry: RepositoryEntry): void;
+  selected?: RepositoryEntry | undefined;
   disabled?: boolean;
   home?: boolean;
 }) {
-  const buttonClass = home ? 'try-example' : 'remote-action';
   return (
     <div
       className={home ? 'welcome-providers' : 'remote-services remote-providers'}
       role="group"
       aria-label="Connect to a repository"
     >
-      <button className={buttonClass} disabled={disabled} onClick={() => onChoose('github')}>
-        <Github size={16} /> GitHub
-      </button>
-      <button className={buttonClass} disabled={disabled} onClick={() => onChoose('gitlab')}>
-        <Gitlab size={16} /> GitLab
-      </button>
-      <button className={buttonClass} disabled={disabled} onClick={() => onChoose('custom')}>
-        <Server size={16} /> Custom server
-      </button>
+      {entries.map(({ id, icon: Icon, label }) => {
+        const logo = id === 'github' || id === 'gitlab';
+        return (
+          <button
+            key={id}
+            className={home ? 'try-example' : 'remote-action'}
+            disabled={disabled}
+            aria-label={label}
+            title={logo ? label : undefined}
+            aria-pressed={home ? undefined : selected === id}
+            onClick={() => onChoose(id)}
+          >
+            <Icon size={logo ? 21 : 16} aria-hidden="true" />
+            {!logo && label}
+          </button>
+        );
+      })}
     </div>
   );
 }

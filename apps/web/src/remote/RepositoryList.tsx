@@ -22,7 +22,9 @@ export interface ConnectedAccount {
 }
 export interface AccountActions {
   busy: boolean;
-  active: boolean;
+  selected: Remote | undefined;
+  findingBranches: boolean;
+  onClearSelection(): void;
   run(task: (signal: AbortSignal) => Promise<void>, lock?: boolean): Promise<void>;
   onAccountChange(account: ConnectedAccount | undefined): void;
   onConnect(token: string, project?: Remote): void;
@@ -67,7 +69,9 @@ function usePaperScan(account: ConnectedAccount, enabled: boolean, revision: num
 
 export function RepositoryList({
   account,
-  active,
+  selected,
+  findingBranches,
+  onClearSelection,
   busy,
   run,
   onConnect,
@@ -82,7 +86,7 @@ export function RepositoryList({
   const [revision, setRevision] = useState(0);
   const { host, projects, credential, username } = account;
   const papers = order === 'papers';
-  const results = usePaperScan(account, active && papers && !creating && !busy, revision);
+  const results = usePaperScan(account, papers && !creating && !busy, revision);
   const search = query.trim().toLowerCase();
   const recent = (a: AccountProject, b: AccountProject) => (b.activity ?? 0) - (a.activity ?? 0);
   const visible = projects
@@ -136,8 +140,26 @@ export function RepositoryList({
 
   return (
     <>
-      <div className="remote-account-line">
+      <div className="remote-account-line remote-account-tools">
         <strong>@{username}</strong>
+        {!creating && (
+          <>
+            <button className="remote-text" disabled={busy} onClick={() => load(1)}>
+              <RefreshCw size={14} /> Refresh list
+            </button>
+            <button
+              className="remote-text"
+              disabled={busy}
+              onClick={() => {
+                onClearSelection();
+                setVisibility('private');
+                setCreating(true);
+              }}
+            >
+              <Plus size={16} /> New repository
+            </button>
+          </>
+        )}
         <button className="remote-text" disabled={busy} onClick={() => onAccountChange(undefined)}>
           Disconnect
         </button>
@@ -205,21 +227,6 @@ export function RepositoryList({
         </>
       ) : (
         <>
-          <div className="remote-account-line">
-            <button className="remote-text" disabled={busy} onClick={() => load(1)}>
-              <RefreshCw size={14} /> Refresh list
-            </button>
-            <button
-              className="remote-text"
-              disabled={busy}
-              onClick={() => {
-                setVisibility('private');
-                setCreating(true);
-              }}
-            >
-              <Plus size={16} /> New repository
-            </button>
-          </div>
           <div className="remote-filters">
             <label className="field">
               <span>Your repositories</span>
@@ -241,8 +248,7 @@ export function RepositoryList({
           </div>
           {papers && (
             <p role="status">
-              Checked {checked} of {projects.length} default branches on {names[host.provider]} for paper.qmd, paper.md
-              and other .qmd files. Only file names are scanned.
+              Checked filenames on {checked} of {projects.length} {names[host.provider]} default branches.
             </p>
           )}
           <div className="remote-repos">
@@ -256,7 +262,8 @@ export function RepositoryList({
                 <button
                   key={project.project}
                   aria-label={project.project}
-                  disabled={busy}
+                  aria-pressed={selected?.project === project.project}
+                  disabled={busy && !findingBranches}
                   onClick={() => onConnect(credential, project)}
                 >
                   <GitFork size={15} />

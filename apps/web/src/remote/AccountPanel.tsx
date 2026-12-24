@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { applyUpdate, loadOfflineManifest, useOfflineState } from '../offline.js';
 import { SIGN_IN_CALLBACKS } from '../offline-protocol.js';
 import { accountProjects } from './provider.js';
@@ -13,12 +13,11 @@ interface Props extends AccountActions {
   custom: boolean;
   onServiceChange(service: Service): void;
   fixed?: Server | undefined;
-  onBack(): void;
   onSettingsChange(): void;
 }
 
 export function AccountPanel(props: Props) {
-  const { fixed, service, busy, custom, onBack, onSettingsChange } = props;
+  const { fixed, service, busy, custom, onSettingsChange } = props;
   const saved = !fixed && props.account?.host.provider === service ? props.account.host.base : undefined;
   const [address, setAddress] = useState(custom && saved && saved !== publicServers[service] ? saved : '');
   const base = fixed?.base ?? (custom ? address : publicServers[service]);
@@ -30,9 +29,6 @@ export function AccountPanel(props: Props) {
   }
   return (
     <>
-      <button className="remote-text" disabled={busy} onClick={onBack}>
-        <ArrowLeft size={14} /> Back
-      </button>
       {!fixed && custom && (
         <label className="field">
           <span>Server type</span>

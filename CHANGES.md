@@ -8,7 +8,8 @@
 
 ## Browser repositories
 
-- Choose GitHub, GitLab or a custom server on the welcome screen. Custom connections default to institutional GitLab and also support GitHub Enterprise Server.
+- Switch directly between the GitHub and GitLab logos, **Custom server** and **Saved copies**. Selecting a branch keeps the repository list visible for quick changes.
+- Use **Custom server → Repository URL** for a direct link or **Browse server** for institutional GitLab and GitHub Enterprise Server accounts.
 - Enable publishing by default for GitLab sign-in and token setup. Read-only access remains available. Existing connections keep their permissions.
 - Offer an editable branch name when publishing committed changes to a new remote branch. Future syncs follow the new branch after a successful push.
 - Configure shared GitLab.com sign-in for recto.md.
