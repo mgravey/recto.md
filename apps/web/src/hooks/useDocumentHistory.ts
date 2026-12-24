@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DocumentSession } from '@markroot/document';
+import type { DocumentSession } from '@recto/document';
 import {
   IndexedDBHistoryBackend,
   UndoTree,
@@ -9,7 +9,7 @@ import {
   textEdit,
   type HistoryBackend,
   type HistoryOrigin,
-} from '@markroot/history';
+} from '@recto/history';
 import { useEvent } from './useEvent.js';
 
 const browserHistory = new IndexedDBHistoryBackend();
@@ -87,7 +87,7 @@ export function useDocumentHistory({ session, workspaceId, backend = browserHist
         text: snapshot.source,
         origin: edit?.origin ?? 'restore',
         time: Date.now(),
-        ...(edit?.origin === 'external' ? { label: 'Changed outside Markroot' } : {}),
+        ...(edit?.origin === 'external' ? { label: 'Changed outside Recto' } : {}),
       };
       if (!controller.ready) pending.push(record);
       controller.tree.record(textEdit(before, record.text), record);

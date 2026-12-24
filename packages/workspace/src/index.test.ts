@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath, type WorkspacePath } from '@markroot/core';
+import { workspacePath, type WorkspacePath } from '@recto/core';
 import { FileSystemAccessWorkspace, MemoryWorkspace, listTree } from './index.js';
 
 describe('MemoryWorkspace', () => {
@@ -227,8 +227,8 @@ describe('FileSystemAccessWorkspace safety', () => {
     const workspace = new FileSystemAccessWorkspace(asRoot(root), { id: 'ws-1' });
     expect((await workspace.listFiles()).map((entry) => entry.path)).toEqual(['good.md']);
     expect([...workspace.skippedEntries].sort()).toEqual(['bad\\', 'bad\\name.md']);
-    expect(workspace.lockName).toBe('markroot:workspace:ws-1');
-    expect(new FileSystemAccessWorkspace(asRoot(root)).lockName).toBe('markroot:workspace:project');
+    expect(workspace.lockName).toBe('recto:workspace:ws-1');
+    expect(new FileSystemAccessWorkspace(asRoot(root)).lockName).toBe('recto:workspace:project');
   });
 });
 
@@ -245,7 +245,7 @@ describe('FileSystemAccessWorkspace directory cache and closing', () => {
     lookups.mockRestore();
   });
 
-  it('notices folders renamed or deleted outside Markroot', async () => {
+  it('notices folders renamed or deleted outside Recto', async () => {
     const root = new FakeDirectory('root');
     root.put('notes/a.md', 'old');
     const workspace = new FileSystemAccessWorkspace(asRoot(root));

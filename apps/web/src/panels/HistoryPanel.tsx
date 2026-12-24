@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Code2, GitFork, Pencil, RotateCcw, Star, Undo2, Redo2 } from 'lucide-react';
-import type { UndoTree } from '@markroot/history';
+import type { UndoTree } from '@recto/history';
 
 interface Props {
   tree: UndoTree | undefined;

@@ -8,8 +8,8 @@ import {
   splitLines,
   type CodeFence,
   type DocumentSnapshot,
-} from '@markroot/document';
-import type { SourceRange } from '@markroot/core';
+} from '@recto/document';
+import type { SourceRange } from '@recto/core';
 import type { RenderCitation } from './index.js';
 import { citationTextLabel } from './citation-label.js';
 import { maskMarkdownHtmlComments } from './markdown-comments.js';

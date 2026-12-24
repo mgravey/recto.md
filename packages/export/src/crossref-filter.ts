@@ -1,8 +1,8 @@
 /** Name of the filter in Pandoc's in-memory file system. */
-export const CROSSREF_FILTER_FILE = 'markroot-crossref.lua';
+export const CROSSREF_FILTER_FILE = 'recto-crossref.lua';
 
 /**
- * Pandoc Lua filter that numbers and cross-references like Markroot's live preview, so exports print "Figure 1"
+ * Pandoc Lua filter that numbers and cross-references like Recto's live preview, so exports print "Figure 1"
  * instead of the missing citation `(fig-area?)`:
  *
  * - Figures (Markdown figures, labeled images and `#fig-` divs, the div before its sub-figures), tables and display

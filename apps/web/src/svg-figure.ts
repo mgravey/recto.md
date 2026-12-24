@@ -99,7 +99,7 @@ export function estimateFiniteSvgDurationMs(svg: string): number | undefined {
 
 /**
  * Adapts `@media ... (prefers-color-scheme: dark|light)` rules inside `<style>` blocks so local SVGs
- * follow Markroot's explicit light/dark viewer theme rather than only the OS preference.
+ * follow Recto's explicit light/dark viewer theme rather than only the OS preference.
  */
 export function applySvgColorScheme(svg: string, scheme: SvgColorScheme): string {
   if (!/prefers-color-scheme/i.test(svg)) return svg;

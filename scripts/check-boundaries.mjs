@@ -41,7 +41,7 @@ export async function checkBoundaries(root = new URL('../', import.meta.url)) {
                 ? node.argument.literal
                 : undefined;
         if (specifier && ts.isStringLiteralLike(specifier)) {
-          const match = /^(@markroot\/[^/]+)(\/.*)?$/.exec(specifier.text);
+          const match = /^(@recto\/[^/]+)(\/.*)?$/.exec(specifier.text);
           if (match) {
             const dependency = match[1];
             localImports.add(dependency);
@@ -56,7 +56,7 @@ export async function checkBoundaries(root = new URL('../', import.meta.url)) {
       inspect(source);
     }
     for (const dependency of declared)
-      if (dependency.startsWith('@markroot/') && !localImports.has(dependency))
+      if (dependency.startsWith('@recto/') && !localImports.has(dependency))
         failures.push(`${name} declares unused workspace dependency ${dependency}`);
     graph.set(name, localImports);
   }

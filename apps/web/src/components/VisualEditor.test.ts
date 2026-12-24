@@ -3,8 +3,8 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorView } from 'prosemirror-view';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
 import { VisualEditor } from './VisualEditor.js';
 
 let cleanup = () => {};

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { setSettingsBackend } from '@markroot/settings';
-import type { MemoryWorkspace } from '@markroot/workspace';
+import { setSettingsBackend } from '@recto/settings';
+import type { MemoryWorkspace } from '@recto/workspace';
 import { button, element, field, mountUi } from '../test/ui-test-utils.js';
 import { AGENT_CONNECT_PATH } from './agent-activation.js';
 import { AGENT_STATE_PATH } from './agent-channel.js';
@@ -10,8 +10,8 @@ import { AGENTS_PATH, SKILL_PATH } from './agent-instructions.js';
 import { App } from './App.js';
 
 const workspaces = vi.hoisted(() => new Map<unknown, MemoryWorkspace>());
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),
@@ -70,15 +70,15 @@ it('requires consent per identity and previews instructions independently of cha
 
   await click(button(host, 'Add agent instructions to this folder'));
   const prompt = confirm.mock.calls[0]?.[0];
-  expect(prompt).toContain('Create AGENTS.md with:\n\n## Markroot');
+  expect(prompt).toContain('Create AGENTS.md with:\n\n## Recto');
   expect(prompt).toContain(new URL('agent-guide.md', document.baseURI).href);
   expect(prompt).toContain(`Create ${SKILL_PATH}`);
   expect(prompt).toContain('Create CLAUDE.md with:\n\n@AGENTS.md');
   await expect(first.stat(AGENTS_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   await expect(first.stat(SKILL_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   await click(button(host, 'Add agent instructions to this folder'));
-  expect(await first.readFile(AGENTS_PATH)).toContain('This folder is a Markroot project');
-  expect(await first.readFile(SKILL_PATH)).toContain('name: markroot');
+  expect(await first.readFile(AGENTS_PATH)).toContain('This folder is a Recto project');
+  expect(await first.readFile(SKILL_PATH)).toContain('name: recto');
   expect(host.textContent).toContain(`Created AGENTS.md, created ${SKILL_PATH} and created CLAUDE.md.`);
   expect(toggle().checked).toBe(false);
 

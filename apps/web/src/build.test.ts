@@ -1,6 +1,17 @@
 import { execFileSync } from 'node:child_process';
+import { access, readFile } from 'node:fs/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import config from '../vite.config.js';
+
+it('ships the Recto install icons and keeps app launch URLs relative to the deployment', async () => {
+  const url = new URL('../public/manifest.webmanifest', import.meta.url);
+  const manifest = JSON.parse(await readFile(url, 'utf8')) as {
+    icons: { src: string }[];
+  };
+  expect(manifest).toMatchObject({ name: 'Recto', short_name: 'Recto', start_url: './', scope: './' });
+  expect(manifest.icons.length).toBeGreaterThan(0);
+  for (const { src } of manifest.icons) await access(new URL(src, url));
+});
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 afterEach(() => {
@@ -17,7 +28,7 @@ function buildFor(command: 'build' | 'serve') {
     isSsrBuild: false,
     isPreview: false,
   });
-  return JSON.parse(resolved.define!.__MARKROOT_BUILD__ as string) as {
+  return JSON.parse(resolved.define!.__RECTO_BUILD__ as string) as {
     date: string;
     timestamp: string;
     commit?: string;

@@ -1,5 +1,5 @@
-import type { AuthorIdentity } from '@markroot/core';
-import type { ReviewDraft } from '@markroot/review';
+import type { AuthorIdentity } from '@recto/core';
+import type { ReviewDraft } from '@recto/review';
 import type { AttributionInput, AttributionVersion } from '../review-attribution.js';
 
 export type ReviewWorkerRequest =

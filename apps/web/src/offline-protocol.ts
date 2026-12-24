@@ -15,12 +15,12 @@ export interface OfflineManifest {
   readonly engines: readonly OfflineEngine[];
 }
 
-export const SHELL_CACHE_PREFIX = 'markroot-shell-';
-export const ENGINE_CACHE = 'markroot-engines';
+export const SHELL_CACHE_PREFIX = 'recto-shell-';
+export const ENGINE_CACHE = 'recto-engines';
 export const OFFLINE_MANIFEST_PATH = 'offline-manifest.json';
 export const SERVICE_WORKER_PATH = 'sw.js';
 /** Requests carrying this header bypass the service worker's engine cache; the page stores the response itself. */
-export const PREFETCH_HEADER = 'x-markroot-prefetch';
+export const PREFETCH_HEADER = 'x-recto-prefetch';
 
 export type ServiceWorkerMessage = { readonly type: 'skip-waiting' };
 

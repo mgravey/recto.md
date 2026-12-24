@@ -2,8 +2,8 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { historyKey, UndoTree } from '@markroot/history';
-import { rememberProject, setSettingsBackend } from '@markroot/settings';
+import { historyKey, UndoTree } from '@recto/history';
+import { rememberProject, setSettingsBackend } from '@recto/settings';
 import { App } from './App.js';
 import { SourceEditor } from './components/SourceEditor.js';
 
@@ -12,8 +12,8 @@ const browser = vi.hoisted(() => ({
   loads: [] as string[],
 }));
 vi.mock('./components/SourceEditor.js', () => ({ SourceEditor: vi.fn(() => null) }));
-vi.mock('@markroot/history', async (original) => {
-  const actual = await original<typeof import('@markroot/history')>();
+vi.mock('@recto/history', async (original) => {
+  const actual = await original<typeof import('@recto/history')>();
   return {
     ...actual,
     IndexedDBHistoryBackend: class {
@@ -36,8 +36,8 @@ function folder(name: string) {
   return handle as typeof handle & FileSystemDirectoryHandle;
 }
 
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),

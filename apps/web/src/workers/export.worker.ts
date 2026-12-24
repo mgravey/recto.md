@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { BrowserDocumentExporter } from '@markroot/export';
+import { BrowserDocumentExporter } from '@recto/export';
 import type { ExportWorkerRequest, ExportWorkerResponse } from './export.protocol.js';
 
 const exporter = new BrowserDocumentExporter();

@@ -1,4 +1,4 @@
-import { workspacePath } from '@markroot/core';
+import { workspacePath } from '@recto/core';
 import { applyPatch, structuredPatch } from 'diff';
 
 export const examplePaper = workspacePath('paper.qmd');

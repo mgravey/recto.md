@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement, type ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
-import { defaultSettings } from '@markroot/settings';
+import { defaultSettings } from '@recto/settings';
 import { button, changeValue, click, element, field, mountUi } from '../../test/ui-test-utils.js';
 import { SettingsPanel } from './SettingsPanel.js';
 

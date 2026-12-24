@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { createReviewDraft } from '@markroot/review';
+import { createReviewDraft } from '@recto/review';
 import { attributeChanges } from '../review-attribution.js';
 import type { ReviewWorkerRequest, ReviewWorkerResponse } from './review.protocol.js';
 

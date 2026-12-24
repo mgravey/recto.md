@@ -4,7 +4,7 @@ import { BuildInfo } from '../components/BuildInfo.js';
 import { OfflineSettings } from '../components/OfflineSettings.js';
 import { projectLabels } from '../components/project-labels.js';
 import { Check, Moon, RefreshCw, Sun, X } from 'lucide-react';
-import { MAX_VIEWER_WIDTH, MIN_VIEWER_WIDTH, type AgentChannelFolder, type MarkrootSettings } from '@markroot/settings';
+import { MAX_VIEWER_WIDTH, MIN_VIEWER_WIDTH, type AgentChannelFolder, type RectoSettings } from '@recto/settings';
 
 export interface AiModelSetupState {
   readonly phase: 'checking' | 'downloading' | 'ready' | 'unavailable';
@@ -25,12 +25,12 @@ export const SettingsPanel = memo(function SettingsPanel({
   onAddAgentInstructions,
   agentInbox,
 }: {
-  settings: MarkrootSettings;
+  settings: RectoSettings;
   aiModelSetup: AiModelSetupState | undefined;
   voiceModelSetup?: AiModelSetupState | undefined;
   agentFolder: { readonly name: string; readonly id: string | undefined } | undefined;
   allowedAgentFolders: readonly AgentChannelFolder[];
-  onChange(settings: MarkrootSettings): void;
+  onChange(settings: RectoSettings): void;
   onAiCommitSuggestionsChange(enabled: boolean): void;
   onAiVoiceCommentsChange?: (enabled: boolean) => void;
   onAgentConsentChange(folder: AgentChannelFolder, allowed: boolean): void;
@@ -80,7 +80,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           <select
             value={settings.sourceFont}
             onChange={(event) =>
-              onChange({ ...settings, sourceFont: event.target.value as MarkrootSettings['sourceFont'] })
+              onChange({ ...settings, sourceFont: event.target.value as RectoSettings['sourceFont'] })
             }
           >
             {fontOptions}
@@ -103,7 +103,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           <select
             value={settings.viewerFont}
             onChange={(event) =>
-              onChange({ ...settings, viewerFont: event.target.value as MarkrootSettings['viewerFont'] })
+              onChange({ ...settings, viewerFont: event.target.value as RectoSettings['viewerFont'] })
             }
           >
             {fontOptions}
@@ -265,7 +265,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           </label>
           <p className="microcopy">
             {agentFolder.id
-              ? 'Agents in this folder can read the current document name and selection, and ask Markroot to open, save or export documents.'
+              ? 'Agents in this folder can read the current document name and selection, and ask Recto to open, save or export documents.'
               : 'Folder identity unavailable. Reopen the folder to try again.'}
           </p>
           <button type="button" onClick={onAddAgentInstructions}>

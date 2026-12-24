@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession, type DocumentEdit } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession, type DocumentEdit } from '@recto/document';
 import { mountHook } from './hook-test-utils.js';
 import { minimalChange, useExternalChanges, type WatchedWorkspace } from './useExternalChanges.js';
 

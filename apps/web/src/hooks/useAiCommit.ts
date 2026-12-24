@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DocumentSnapshot } from '@markroot/document';
-import type { CommentStore } from '@markroot/comments';
-import type { GitCommitCandidate, IsomorphicGitRepository } from '@markroot/git';
-import type { MarkrootSettings } from '@markroot/settings';
+import type { DocumentSnapshot } from '@recto/document';
+import type { CommentStore } from '@recto/comments';
+import type { GitCommitCandidate, IsomorphicGitRepository } from '@recto/git';
+import type { RectoSettings } from '@recto/settings';
 import {
   ChromeCommitMessageGenerator,
   type CommitGenerationProgress,
@@ -21,8 +21,8 @@ export interface CommitDialogState {
 
 interface Options {
   readonly git: IsomorphicGitRepository | undefined;
-  readonly settings: MarkrootSettings;
-  readonly updateSettings: (next: MarkrootSettings) => void;
+  readonly settings: RectoSettings;
+  readonly updateSettings: (next: RectoSettings) => void;
   readonly commentStore: CommentStore | undefined;
   readonly saveDocument: () => Promise<DocumentSnapshot | undefined>;
   readonly setNotice: (notice: string | undefined) => void;

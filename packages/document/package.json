@@ -1,5 +1,5 @@
 {
-  "name": "@markroot/document",
+  "name": "@recto/document",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@markroot/core": "workspace:*"
+    "@recto/core": "workspace:*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

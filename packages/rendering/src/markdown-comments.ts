@@ -1,4 +1,4 @@
-import { closesCodeFence, splitLines } from '@markroot/document';
+import { closesCodeFence, splitLines } from '@recto/document';
 
 /**
  * Replaces Markdown HTML comments with whitespace while preserving length and

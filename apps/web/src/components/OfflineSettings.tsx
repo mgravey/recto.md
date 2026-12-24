@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isAbortError } from '@markroot/core';
+import { isAbortError } from '@recto/core';
 import {
   downloadEngines,
   engineStatus,
@@ -14,11 +14,11 @@ import {
 function shellMessage(state: OfflineState): string {
   switch (state.phase) {
     case 'ready':
-      return 'Markroot opens without a network connection.';
+      return 'Recto opens without a network connection.';
     case 'update-ready':
-      return 'Markroot opens offline. A newer version is ready; reload to use it.';
+      return 'Recto opens offline. A newer version is ready; reload to use it.';
     case 'installing':
-      return 'Storing Markroot for offline use…';
+      return 'Storing Recto for offline use…';
     case 'error':
       return `Offline use is unavailable: ${state.message}`;
     case 'unavailable':

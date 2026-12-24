@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import type { CitationRecord } from '@markroot/citations';
-import { workspacePath } from '@markroot/core';
+import type { CitationRecord } from '@recto/citations';
+import { workspacePath } from '@recto/core';
 import { changeValue, field, mountUi } from '../../test/ui-test-utils.js';
 import { CitationsPanel } from './CitationsPanel.js';
 

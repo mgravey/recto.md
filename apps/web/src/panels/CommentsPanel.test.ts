@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement, type ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createSelector, type CommentThread, type ParsedComments } from '@markroot/comments';
+import { createSelector, type CommentThread, type ParsedComments } from '@recto/comments';
 import { button, changeValue, click, element, field, mountUi } from '../../test/ui-test-utils.js';
 import { CommentsPanel } from './CommentsPanel.js';
 

@@ -1,4 +1,4 @@
-import { sourceSerifUrl } from '@markroot/export';
+import { sourceSerifUrl } from '@recto/export';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
@@ -13,12 +13,12 @@ import './styles.css';
 
 // The detached viewer mirrors document styles, including this shared PDF typeface.
 const paperFont = document.createElement('style');
-paperFont.textContent = `@font-face { font-family: 'Markroot Paper Serif'; src: url("${sourceSerifUrl}") format('truetype'); font-display: swap; }`;
+paperFont.textContent = `@font-face { font-family: 'Recto Paper Serif'; src: url("${sourceSerifUrl}") format('truetype'); font-display: swap; }`;
 document.head.append(paperFont);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <PaneErrorBoundary label="Markroot">
+    <PaneErrorBoundary label="Recto">
       <App />
     </PaneErrorBoundary>
   </StrictMode>,

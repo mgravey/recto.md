@@ -1,5 +1,5 @@
 const build =
-  typeof __MARKROOT_BUILD__ === 'undefined' ? { date: 'dev', timestamp: '', commit: undefined } : __MARKROOT_BUILD__;
+  typeof __RECTO_BUILD__ === 'undefined' ? { date: 'dev', timestamp: '', commit: undefined } : __RECTO_BUILD__;
 const tooltip = [
   build.date === 'dev' ? 'Development server' : `Built ${build.timestamp} (UTC)`,
   build.commit && `Commit ${build.commit}`,
@@ -10,7 +10,7 @@ const tooltip = [
 export function BuildInfo({ full = false }: { full?: boolean }) {
   return (
     <span className="build-info" title={tooltip}>
-      {full ? `Markroot · build ${build.date}${build.commit ? ` · ${build.commit}` : ''}` : `Build ${build.date}`}
+      {full ? `Recto · build ${build.date}${build.commit ? ` · ${build.commit}` : ''}` : `Build ${build.date}`}
     </span>
   );
 }

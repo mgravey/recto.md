@@ -1,16 +1,20 @@
-<img src="apps/web/public/brand/markroot-mark.svg" alt="Markroot rooted-pilcrow logo" width="88" height="88">
+<img src="apps/web/public/brand/recto-mark.svg" alt="Recto’s open book with an R on the right" width="88" height="88">
 
-# Markroot
+# Recto
 
-Markroot is a fully static, browser-only Markdown and non-executable Quarto workspace. It opens a real local folder through the File System Access API and keeps document contents on the device.
+**Write in Recto. Publish with Quarto.**
+
+[Recto](https://recto.md/) is a browser-based editor for Markdown and Quarto (`.qmd`). Open a local folder and keep your files on your own device. Recto runs entirely in your browser, without a backend, proxy or Recto account.
+
+Preview your paper as you write, review changes with Git and export PDF, HTML or DOCX using Pandoc and Typst. For a full [Quarto](https://quarto.org/) render, save the project and run Quarto separately. Recto is an independent editor and never runs code cells.
 
 ## Try an example
 
-Select **Try an example** on the welcome screen or open [The sipping window](https://mgravey.com/Markroot/?example). The paper opens without folder access. Pause or replay the animated cooling chart to compare all three cups at the same moment. Change the title, follow a cross-reference, or select **Review suggestions** to accept or reject two edits. Open `tips.md` for more ideas.
+Select **Try an example** on the welcome screen or open [The sipping window](https://recto.md/?example). The paper opens without folder access. Pause or replay the animated cooling chart to compare all three cups at the same moment. Change the title, follow a cross-reference, or select **Review suggestions** to accept or reject two edits. Open `tips.md` for more ideas.
 
 **Save** keeps edits in this tab. Choose **Download project** to keep a ZIP with the current source, bibliography, figure, tips and comments. Unzip it and open the folder to continue working. Resetting, leaving or reloading the example starts it over. For a finished paper, choose **Export** and select PDF, HTML or DOCX.
 
-The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects source and SVG/favicon assets documented in [brand/README.md](./brand/README.md).
+The [Recto logo](./brand/README.md) opens like a book on the welcome screen. Only the orange page moves while you write. Turn on reduced motion in your system settings to keep the logo still.
 
 ## Current implementation (0.1 technical preview)
 
@@ -39,9 +43,9 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Opt-in Conventional Commit suggestions from Chrome's on-device Gemini Nano model after explicit saves, with editable review, large-diff reduction, and guarded one-click local commits
 - Worker-isolated HTML/DOCX export through Pandoc WASM and PDF export through Pandoc-to-Typst plus Typst WASM, with the preview's section, figure, table and equation numbers, resolved `@fig-`/`@tbl-`/`@eq-`/`@sec-` cross-references and chunk figures, including documents and resources stored in nested folders, header-selected DOCX/HTML/Typst templates, and setting-based paragraph justification when no template styling is supplied
 - Download, native Save As, and save-beside-source export targets with visible step-by-step progress and cancellation
-- Switch projects with **Ctrl/Cmd+Shift+O** or choose the folder again. Markroot reopens the last file you selected in each recent project, including after a page reload if folder access is still granted. If the file has moved or been deleted, choose another file from the tree.
+- Switch projects with **Ctrl/Cmd+Shift+O** or choose the folder again. Recto reopens the last file you selected in each recent project, including after a page reload if folder access is still granted. If the file has moved or been deleted, choose another file from the tree.
 - Browser-only settings, local author profiles, and IndexedDB crash-recovery drafts
-- By default, when another app changes the open file, Markroot reloads it and shows an orange notice for five seconds. **Undo** restores the previous text. If you have unsaved edits, the prompt stays open until you choose **Load disk version** or **Keep mine**. **Keep mine** marks the editor text as unsaved so the next save can replace the disk version you reviewed.
+- By default, when another app changes the open file, Recto reloads it and shows an orange notice for five seconds. **Undo** restores the previous text. If you have unsaved edits, the prompt stays open until you choose **Load disk version** or **Keep mine**. **Keep mine** marks the editor text as unsaved so the next save can replace the disk version you reviewed.
 - Live system/light/dark themes, global save/find shortcuts, folder-scoped async operations, and leased preview image URLs
 - App behavior composed from workspace, save, review, navigation, comment, preview, export, and Git hooks
 - Light and dark themes
@@ -49,9 +53,9 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - UTC build-date identity (with timestamp and optional Git revision) in the status bar, Settings, and welcome footer; development servers display `dev`
 - Debounced document and selection statistics with text-only/citation-label counts, caption inclusion, scholarly object totals, and clickable H1 word breakdowns
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
-- A guide for AI agents, served with the app at [`agent-guide.md`](https://mgravey.com/Markroot/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Markroot
+- A guide for AI agents, served with the app at [`agent-guide.md`](https://recto.md/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Recto
 
-Markroot deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
+Recto deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
 
 This is not yet a production release. Native-Git interoperability, the full Pandoc/QMD fixture matrix, conflict review, and PDF fidelity still require the release-gate testing listed in [DOCUMENTATION.md](./DOCUMENTATION.md).
 
@@ -67,11 +71,11 @@ pnpm check
 
 Vitest includes deterministic jsdom tests for serialized saves, document replacement, workspace restore/link routing, review cancellation, preview URL lifetimes, the source editor, the rendered preview, inspector panels, the AI commit proposal flow, and offline caching. They use React DOM directly, stub the layout APIs that jsdom lacks, and stub Chrome's `LanguageModel` global so model progress, failures and cancellation are tested without a model download.
 
-`pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm format` to fix formatting, `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
+`pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm format` to fix formatting, `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@recto/*` declarations.
 
-Open the app over HTTPS or on localhost in a desktop Chromium browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required [directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker#browser_compatibility). Chrome on Android exposes it starting with version 132, but Markroot's full workflow there is unverified. See [AGENTS.md](./AGENTS.md) for the browser support check.
+Open the app over HTTPS or on localhost in a desktop Chromium browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required [directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker#browser_compatibility). Chrome on Android exposes it starting with version 132, but Recto's full workflow there is unverified. See [AGENTS.md](./AGENTS.md) for the browser support check.
 
-AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Markroot does not use a cloud fallback.
+AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Recto does not use a cloud fallback.
 
 For a browser-level export check during development, open `/export-smoke.html` from the Vite server. It runs HTML, DOCX, and PDF through the same dedicated worker as the application without reading a local folder.
 
@@ -79,28 +83,26 @@ For a browser-level export check during development, open `/export-smoke.html` f
 
 ## GitHub Pages deployment
 
-The repository includes a GitHub Actions workflow that checks, builds, and deploys `apps/web/dist` whenever `master` is pushed. The static app and its install manifest are configured to work below the `/Markroot/` project path.
+The deployment target is `https://recto.md/`. GitHub Actions checks, builds and deploys `apps/web/dist` on pushes to `master`. Set the project's custom domain in **Settings → Pages**. See the [domain and deployment checklist](./DOCUMENTATION.md#github-pages) for DNS, HTTPS and provider sign-in.
 
-For `https://mgravey.com/Markroot/`, create or use a repository named `Markroot` under the same GitHub account that owns the GitHub Pages user site for `mgravey.com`. In that repository, open **Settings → Pages** and select **GitHub Actions** as the source. Leave the Markroot repository's **Custom domain** field empty: the custom domain belongs to the user site and GitHub applies it to project sites as `/<repository-name>/`. No extra `CNAME` file or DNS record is required for Markroot.
+## Sharing review comments
 
-Push `master`, then follow the **Actions → Deploy Markroot to GitHub Pages** run. The workflow can also be started manually with **Run workflow**. See [DOCUMENTATION.md](./DOCUMENTATION.md#github-pages) for the full checklist and troubleshooting notes.
-
-Commit `.markroot/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
+Commit `.recto/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
 
 ## Working with AI agents
 
-To share the [guide for AI agents](https://mgravey.com/Markroot/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
+To share the [guide for AI agents](https://recto.md/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
 
-The guide covers project layout, document syntax, review comments, preview and export. Once Markroot is ready offline, you can open the guide and `llms.txt` without a connection.
+The guide covers project layout, document syntax, review comments, preview and export. Once Recto is ready offline, you can open the guide and `llms.txt` without a connection.
 
-Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. Markroot reloads files the agent changes while they are open.
+Use **Settings → Add agent instructions to this folder** to help a writing agent discover Recto. After you review the proposed text, Recto adds or updates a `## Recto` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. Recto reloads files the agent changes while they are open.
 
-Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through `.markroot/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings; **Agent channel on** in the status bar opens it.
+Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Recto to open, save or export a document (PDF, HTML, DOCX) through `.recto/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings; **Agent channel on** in the status bar opens it.
 
-After changing the open document on disk, an agent can call `check` to wait for current preview diagnostics or learn that a disk change needs your attention. It can also select a passage with `open` and export another document from disk while you keep working on the current one. See [agent channel protocol](./apps/web/public/agent-guide.md#12-talking-to-the-open-markroot-tab).
-While Markroot is listening, agents can list review threads, add a comment by quoting saved source text, and reply by thread ID. Markroot writes the Git-tracked sidecars and updates the open document's Comments panel.
-Markroot copies `markroot-agent.mjs` into the channel folder, so agents with Node.js 18 or later can use it on the command line or as a local MCP server.
-An agent can commit proposed edits on a local Git branch and ask Markroot to show them as tracked changes. You can accept or reject each change, then apply and save the reviewed result. A linked worktree lets the agent commit while you keep the main checkout open. See [Proposing edits for review](./apps/web/public/agent-guide.md#proposing-edits-for-review).
+After changing the open document on disk, an agent can call `check` to wait for current preview diagnostics or learn that a disk change needs your attention. It can also select a passage with `open` and export another document from disk while you keep working on the current one. See [agent channel protocol](./apps/web/public/agent-guide.md#12-talking-to-the-open-recto-tab).
+While Recto is listening, agents can list review threads, add a comment by quoting saved source text, and reply by thread ID. Recto writes the Git-tracked sidecars and updates the open document's Comments panel.
+Recto copies `recto-agent.mjs` into the channel folder, so agents with Node.js 18 or later can use it on the command line or as a local MCP server.
+An agent can commit proposed edits on a local Git branch and ask Recto to show them as tracked changes. You can accept or reject each change, then apply and save the reviewed result. A linked worktree lets the agent commit while you keep the main checkout open. See [Proposing edits for review](./apps/web/public/agent-guide.md#proposing-edits-for-review).
 
 With the channel on, use **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, and open Settings from the status bar to review or withdraw pending requests.
 
@@ -108,4 +110,4 @@ See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitation
 
 ## License
 
-Markroot is distributed under GPL-2.0-or-later so a distribution may include Pandoc WASM. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+Recto is distributed under GPL-2.0-or-later so a distribution may include Pandoc WASM. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { parseComments } from '@markroot/comments';
-import type { WorkspacePath } from '@markroot/core';
-import type { DocumentSession } from '@markroot/document';
-import { readTextForComparison } from '@markroot/workspace';
+import { parseComments } from '@recto/comments';
+import type { WorkspacePath } from '@recto/core';
+import type { DocumentSession } from '@recto/document';
+import { readTextForComparison } from '@recto/workspace';
 
 /** Only adapters with content-based write guards need to supply a deferred baseline. */
 export interface WatchedWorkspace {
@@ -11,7 +11,7 @@ export interface WatchedWorkspace {
   readFileCandidate?(path: WorkspacePath): Promise<{ source: string; version: string; adopt(): void }>;
 }
 
-/** The file changed on disk while Markroot had unsaved edits (or automatic reload is off). */
+/** The file changed on disk while Recto had unsaved edits (or automatic reload is off). */
 export interface ExternalConflict {
   readonly path: WorkspacePath;
   readonly version: string;
@@ -38,7 +38,7 @@ interface Options {
 }
 
 /**
- * Watches the open file for changes made outside Markroot (for example by AI writing tools) and brings them in as
+ * Watches the open file for changes made outside Recto (for example by AI writing tools) and brings them in as
  * an `external` edit: the editor keeps its cursor and scroll position, and Undo returns to the previous text.
  */
 export function useExternalChanges({
@@ -126,10 +126,10 @@ export function useExternalChanges({
           showConflict(undefined);
           return version;
         }
-        // Markroot shows such files without the legacy comment markup, so applying raw disk text would be wrong.
+        // Recto shows such files without the legacy comment markup, so applying raw disk text would be wrong.
         if (parseComments(source).threads.length) {
           ignored.current = version;
-          latest.current.setNotice(`${path} changed outside Markroot. Reopen it to load the new version.`);
+          latest.current.setNotice(`${path} changed outside Recto. Reopen it to load the new version.`);
           return;
         }
         if (current.dirty || !autoReload) {

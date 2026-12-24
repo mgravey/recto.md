@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@markroot/export';
+import type { ExportFormat } from '@recto/export';
 import { WorkerExporter } from './export-client.js';
 
 const output = document.querySelector<HTMLElement>('#result');

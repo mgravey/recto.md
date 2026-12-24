@@ -1,27 +1,27 @@
-# Markroot guide for AI agents
+# Recto guide for AI agents
 
-You are working in a project folder that a person edits with **Markroot**, a browser-only editor for Markdown (`.md`)
-and Quarto (`.qmd`) documents. This guide explains how to lay out the folder and write documents so that Markroot's
+You are working in a project folder that a person edits with **Recto**, a browser-only editor for Markdown (`.md`)
+and Quarto (`.qmd`) documents. This guide explains how to lay out the folder and write documents so that Recto's
 preview, citations, comments and exports (PDF, HTML, DOCX) work. Follow it exactly. When it does not cover something,
 write standard Pandoc Markdown.
 
-## 1. How Markroot works
+## 1. How Recto works
 
 - **Try an example** opens a temporary project in the browser. To work with its files on disk, use **Download project**,
   extract the ZIP and open that folder. The ZIP includes the current editor text and saved comment sidecars. Git
   history and pending review decisions stay in the example session.
-- Markroot opens a real folder on the person's computer. The files in that folder are the only source of truth: there
+- Recto opens a real folder on the person's computer. The files in that folder are the only source of truth: there
   is no server, database or hidden copy. Edit the files directly.
-- While a document is open, Markroot checks it about once a second. If you change it and the person has no unsaved
+- While a document is open, Recto checks it about once a second. If you change it and the person has no unsaved
   edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a
   banner and choose which version to keep. Write each file in one complete save, not in partial pieces.
-- Markroot **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number
+- Recto **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number
   they would compute does not exist unless it is saved as a file. See [section 7](#7-quarto-code-chunks).
 - Exports use Pandoc (HTML, DOCX) and Pandoc plus Typst (PDF), running in the browser. There is no LaTeX and no
   Quarto CLI. Exports number and cross-reference like the preview; see [section 4](#preview-and-export-differences).
-- If the person allows it, you can also see what they have open and ask Markroot to open, save or export a
-  document. See [section 12](#12-talking-to-the-open-markroot-tab).
-- Never add tool-specific markers, hidden IDs or comment anchors to document text. Markroot keeps documents clean and
+- If the person allows it, you can also see what they have open and ask Recto to open, save or export a
+  document. See [section 12](#12-talking-to-the-open-recto-tab).
+- Never add tool-specific markers, hidden IDs or comment anchors to document text. Recto keeps documents clean and
   stores comments in separate files.
 
 ## 2. Folder layout
@@ -36,11 +36,11 @@ my-paper/
 ├── style.csl              # optional citation style for export
 ├── templates/
 │   └── reference.docx     # optional Word styles for DOCX export
-└── .markroot/comments/    # review comments (section 8); commit to Git, never delete
+└── .recto/comments/    # review comments (section 8); commit to Git, never delete
 ```
 
 - Use ordinary file and folder names. Spaces work, but simple lowercase names with hyphens are easiest.
-- Markroot hides `.git`, `node_modules`, `.quarto` and `_freeze` from its file tree. Do not put documents there.
+- Recto hides `.git`, `node_modules`, `.quarto` and `_freeze` from its file tree. Do not put documents there.
 - Every `.bib` file anywhere in the folder is read for citation keys, so keys must be unique across all of them.
 - The folder is often a Git repository. Use normal Git commands; never edit files inside `.git` by hand.
 
@@ -100,7 +100,7 @@ top-level YAML keys such as `papersize: us-letter`, `margin: {x: 25mm, y: 25mm}`
 `fontsize: 11pt`. A custom Typst template controls its own layout. A4 preview size, spacing, zoom and line numbers
 are display preferences and do not change the PDF or Word file.
 
-Markroot reads these keys when the referenced local file exists:
+Recto reads these keys when the referenced local file exists:
 
 ```yaml
 format:
@@ -118,7 +118,7 @@ not applied yet.
 
 ## 4. Writing the body
 
-Use Pandoc Markdown. Markroot's preview understands the following constructs; exports use Pandoc and support the
+Use Pandoc Markdown. Recto's preview understands the following constructs; exports use Pandoc and support the
 full Pandoc syntax.
 
 ### Headings and sections
@@ -141,7 +141,7 @@ Sections are numbered automatically (1, 1.1, …). Give a heading an `{#sec-…}
 ```
 
 - An image alone in its paragraph with a caption becomes a numbered figure. Label it `#fig-…` to cross-reference it.
-- Image paths are relative to the document. Markroot tries the document's folder, then `knitr.opts_knit.root.dir`, then
+- Image paths are relative to the document. Recto tries the document's folder, then `knitr.opts_knit.root.dir`, then
   the project root. Without an extension it tries `.png`, `.svg`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.pdf`, in order.
   Prefer explicit relative paths with extensions.
 - When regenerating a figure, save it at the same path. The preview checks the file's modification time and size
@@ -180,8 +180,8 @@ and dark backgrounds:
   (`0.65px`), with `paint-order: stroke fill`, as the light-mode and print default.
 - Inside `@media screen and (prefers-color-scheme: dark)`, switch labels to `#f5f5f5` with a `#202124` outline, and
   lighten black ticks, axis borders, and neutral reference lines to `#dedede`. Preserve the colours that encode data.
-- Put this styling in the paper's shared figure export code, regenerate the figures, and verify a figure in Markroot in
-  both Light and Dark themes. Markroot adapts local SVG `@media (prefers-color-scheme: …)` rules to its viewer theme
+- Put this styling in the paper's shared figure export code, regenerate the figures, and verify a figure in Recto in
+  both Light and Dark themes. Recto adapts local SVG `@media (prefers-color-scheme: …)` rules to its viewer theme
   setting as well as the background, and always forces light/print styling on PDF and DOCX exports.
 
 ```css
@@ -211,7 +211,7 @@ text, tspan {
   `<script>` (scripts and pointer events are stripped or disabled in preview and exports).
 - Both **one-shot animations** (`animation: … 1 both` or `1 forwards`, which play once and settle on the final frame)
   and **looping animations** (`infinite`) work. Only animated SVGs show a single **Pause / Play / Reload** control in
-  Markroot's preview (Pause while playing, Play while paused, Reload once a finite animation finishes).
+  Recto's preview (Pause while playing, Play while paused, Reload once a finite animation finishes).
 - For a static fallback, draw the finished figure first and put the animation rules inside
   `@media screen and (prefers-reduced-motion: no-preference)`. The preview hides the playback button when reduced
   motion turns off all animations. See `figures/tea-cooling.svg` in the downloadable example.
@@ -234,7 +234,7 @@ text, tspan {
 ```
 
 Write pipe tables. Put the caption line **directly under the last row, with no blank line**, starting with `:` (or
-`Table:`). Markroot's preview ignores a caption separated by a blank line or placed above the table. Label it `#tbl-…`
+`Table:`). Recto's preview ignores a caption separated by a blank line or placed above the table. Label it `#tbl-…`
 to cross-reference it.
 
 ### Equations
@@ -252,7 +252,7 @@ Use LaTeX math between `$…$` or `$$…$$`. Put a label `{#eq-…}` after the c
 
 ### Cross-references
 
-Write `@fig-area`, `@tbl-recharge`, `@eq-balance` or `@sec-intro` in the text. Markroot replaces them with
+Write `@fig-area`, `@tbl-recharge`, `@eq-balance` or `@sec-intro` in the text. Recto replaces them with
 "Figure 1", "Table 1" and so on. Every label must be unique in the document, and it must use the right prefix.
 
 ### Callouts
@@ -302,7 +302,7 @@ Recharge declined [@doe2026; @roe2024, pp. 4-5]. @doe2026 argues the opposite.
   title   = {A Local-First Scholarly Workflow},
   journal = {Journal of Examples},
   year    = {2026},
-  doi     = {10.1234/markroot.2026}
+  doi     = {10.1234/recto.2026}
 }
 ```
 
@@ -318,7 +318,7 @@ When you know an identifier but have no BibTeX entry, cite it directly:
 [@doi:10.1126/science.abn6697] and [@arxiv:2301.00001]
 ```
 
-Markroot fetches the metadata from doi.org, caches it in the browser and uses it in the preview and exports. Only the
+Recto fetches the metadata from doi.org, caches it in the browser and uses it in the preview and exports. Only the
 identifier is sent. Uncached identifiers are looked up one at a time so doi.org does not rate-limit bursts; pending
 citations are highlighted in amber while being resolved and failed lookups are highlighted in red. The person can turn
 lookups off, so for a citation that must work offline, add a regular `.bib` entry and cite its key instead.
@@ -337,7 +337,7 @@ if the document ends with one, otherwise under its own "References" heading. To 
 
 ## 6. Multiple documents
 
-Each `.md` or `.qmd` file is a separate document with its own front matter, numbering and references list. Markroot
+Each `.md` or `.qmd` file is a separate document with its own front matter, numbering and references list. Recto
 does not join files into a book. If the person wants one output, keep the text in one file.
 
 ## 7. Quarto code chunks
@@ -345,7 +345,7 @@ does not join files into a book. If the person wants one output, keep the text i
 Chunks are shown in the preview but never run. Their options, written as `#| key: value` lines at the top of the chunk
 or as YAML `execute` defaults, decide what the preview shows:
 
-| Option | Effect in Markroot |
+| Option | Effect in Recto |
 | --- | --- |
 | `include: false` | Chunk hidden entirely |
 | `echo: false` | Code hidden; a `fig-` chunk shows its figure if found (see below), otherwise a placeholder |
@@ -376,18 +376,18 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 ## 8. Review comments
 
 Unsent comments, edits and replies stay in the person's tab, separate for each workspace and file. They do not appear in
-sidecars or the `threads` tool. If Markroot reports that the saved document changed while adding a comment, check
+sidecars or the `threads` tool. If Recto reports that the saved document changed while adding a comment, check
 the current document state and confirm the intended passage before retrying.
 
-The person's review comments live in `.markroot/comments/`, one folder per thread. They are ordinary files committed
-with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Markroot can
+The person's review comments live in `.recto/comments/`, one folder per thread. They are ordinary files committed
+with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Recto can
 calculate anchors and update the Comments panel. When the tab is offline, use the sidecar templates below. Malformed
-files show up as errors in Markroot.
+files show up as errors in Recto.
 
 ```text
-.markroot/comments/<thread-id>/thread.yaml
-.markroot/comments/<thread-id>/messages/<message-id>.yaml
-.markroot/comments/<thread-id>/events/<event-id>.yaml   # resolve/reopen/reattach/delete; written by Markroot
+.recto/comments/<thread-id>/thread.yaml
+.recto/comments/<thread-id>/messages/<message-id>.yaml
+.recto/comments/<thread-id>/events/<event-id>.yaml   # resolve/reopen/reattach/delete; written by Recto
 ```
 
 ### Reading a thread
@@ -445,7 +445,7 @@ resolution: null
 deleted: false
 ```
 
-- Markroot finds the passage by its text. `exact` must be copied character for character from the document and must
+- Recto finds the passage by its text. `exact` must be copied character for character from the document and must
   occur only once, or once with the given `prefix` and `suffix`.
 - `from` and `to` are the passage's start and end offsets in the file, counted in UTF-16 code units, with
   `to - from` equal to the length of `exact`. They are only hints, but keep them accurate.
@@ -489,7 +489,7 @@ thread becomes "detached" and the person must reattach it. Reply to the thread t
   title   = {A Local-First Scholarly Workflow},
   journal = {Journal of Examples},
   year    = {2026},
-  doi     = {10.1234/markroot.2026}
+  doi     = {10.1234/recto.2026}
 }
 ```
 
@@ -548,35 +548,35 @@ All data are in the `data/` folder.
 :::
 ```
 
-## 12. Talking to the open Markroot tab
+## 12. Talking to the open Recto tab
 
-When the person turns on **Settings → Let AI agents talk to this tab for _folder name_**, the Markroot tab that has the
-allowed folder open also talks to you through files in `.markroot/agent/`. Permission is off until granted for that
-folder. Settings can also add a **Markroot** section to the folder's `AGENTS.md`, a `CLAUDE.md` import, and the
-`.agents/skills/markroot/SKILL.md` skill so agents can use the channel and review comments without fetching this guide.
-Markroot ignores the channel directory in Git by writing its own `.gitignore` there. Everything below is optional:
+When the person turns on **Settings → Let AI agents talk to this tab for _folder name_**, the Recto tab that has the
+allowed folder open also talks to you through files in `.recto/agent/`. Permission is off until granted for that
+folder. Settings can also add a **Recto** section to the folder's `AGENTS.md`, a `CLAUDE.md` import, and the
+`.agents/skills/recto/SKILL.md` skill so agents can use the channel and review comments without fetching this guide.
+Recto ignores the channel directory in Git by writing its own `.gitignore` there. Everything below is optional:
 editing files as described above always works.
 
 ### Use the Node helper
 
-Markroot puts `markroot-agent.mjs` in the channel folder when it starts listening. With Node.js 18 or later, run
+Recto puts `recto-agent.mjs` in the channel folder when it starts listening. With Node.js 18 or later, run
 these from the project root:
 
 ```sh
-node .markroot/agent/markroot-agent.mjs call export '{"format":"pdf"}'
-node .markroot/agent/markroot-agent.mjs call review '{"branch":"agent/edit"}' --wait
-node .markroot/agent/markroot-agent.mjs connect --message "Review abstract edits in paper.qmd"
-node .markroot/agent/markroot-agent.mjs state
-node .markroot/agent/markroot-agent.mjs tools
-node .markroot/agent/markroot-agent.mjs inbox
-node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30
-node .markroot/agent/markroot-agent.mjs inbox done "$id"
+node .recto/agent/recto-agent.mjs call export '{"format":"pdf"}'
+node .recto/agent/recto-agent.mjs call review '{"branch":"agent/edit"}' --wait
+node .recto/agent/recto-agent.mjs connect --message "Review abstract edits in paper.qmd"
+node .recto/agent/recto-agent.mjs state
+node .recto/agent/recto-agent.mjs tools
+node .recto/agent/recto-agent.mjs inbox
+node .recto/agent/recto-agent.mjs inbox --wait --timeout 30
+node .recto/agent/recto-agent.mjs inbox done "$id"
 ```
 
-The helper searches upward from your working directory for `.markroot/agent/`. Use `--dir <directory>` to give it
-the channel directory or the project root that contains it. A copy is also [available with the app](markroot-agent.mjs).
+The helper searches upward from your working directory for `.recto/agent/`. Use `--dir <directory>` to give it
+the channel directory or the project root that contains it. A copy is also [available with the app](recto-agent.mjs).
 `call` prints the result as JSON and waits up to 120 seconds by default. Use `--timeout <seconds>` to change that.
-If Markroot stops listening, the helper exits early with an error. A timeout can leave a tool running in the tab if
+If Recto stops listening, the helper exits early with an error. A timeout can leave a tool running in the tab if
 the tab already started it.
 
 `inbox` lists requests from the person, oldest first. `inbox --wait` returns the oldest request, or `null` after
@@ -588,44 +588,44 @@ inbox until then.
 For Claude Code, run this from the project root:
 
 ```sh
-claude mcp add markroot -- node .markroot/agent/markroot-agent.mjs mcp
+claude mcp add recto -- node .recto/agent/recto-agent.mjs mcp
 ```
 
 For Codex, add this to `~/.codex/config.toml` using the absolute paths for your project:
 
 ```toml
-[mcp_servers.markroot]
+[mcp_servers.recto]
 command = "node"
-args = ["/absolute/project/.markroot/agent/markroot-agent.mjs", "--dir", "/absolute/project/.markroot/agent", "mcp"]
+args = ["/absolute/project/.recto/agent/recto-agent.mjs", "--dir", "/absolute/project/.recto/agent", "mcp"]
 ```
 
-MCP exposes the published channel tools plus `markroot_connect` (asks the open tab to prompt for activation),
+MCP exposes the published channel tools plus `recto_connect` (asks the open tab to prompt for activation),
 `inbox_wait` (optional `timeout` in seconds) and `inbox_done` (required `id`). Listing tools works even if the tab is
 closed. Calls report when the tab is no longer listening.
 
 ### File protocol
 
 ```text
-.markroot/agent/
-├── state.json            # written by Markroot: what the person has open, plus a heartbeat
-├── tools.json            # written by Markroot: tool names, titles, descriptions, input schemas and read-only flags
-├── markroot-agent.mjs    # copied by Markroot on channel start
+.recto/agent/
+├── state.json            # written by Recto: what the person has open, plus a heartbeat
+├── tools.json            # written by Recto: tool names, titles, descriptions, input schemas and read-only flags
+├── recto-agent.mjs    # copied by Recto on channel start
 ├── connect.json          # optional activation prompt written by you when the channel is off
 ├── inbox/<id>.json       # requests from the person, removed by the agent after handling them
 ├── requests/<id>.json    # written by you
-└── responses/<id>.json   # written by Markroot
+└── responses/<id>.json   # written by Recto
 ```
 
-### Is Markroot listening?
+### Is Recto listening?
 
-Read `.markroot/agent/state.json`. If the file is missing, or its `heartbeat` is more than 30 seconds old, no tab is
+Read `.recto/agent/state.json`. If the file is missing, or its `heartbeat` is more than 30 seconds old, no tab is
 listening: carry on with plain file edits, or ask the open tab to prompt the person to activate the channel (see
 [Asking to activate the channel](#asking-to-activate-the-channel)). Example:
 
 ```json
 {
   "protocol": 1,
-  "app": "Markroot",
+  "app": "Recto",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
   "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads", "review", "inbox", "inbox_done"],
@@ -671,27 +671,27 @@ listening: carry on with plain file edits, or ask the open tab to prompt the per
 ### Sending a request
 
 1. Pick an id of 1 to 64 letters, digits, `-` or `_`, unique for this session.
-2. Write the request to a temporary name, then rename it to `requests/<id>.json`, so Markroot never reads a
+2. Write the request to a temporary name, then rename it to `requests/<id>.json`, so Recto never reads a
    half-written file. Names that do not end in `.json` are ignored.
-3. Wait for `responses/<id>.json`. Check about twice a second. Markroot usually answers within a second; exports
+3. Wait for `responses/<id>.json`. Check about twice a second. Recto usually answers within a second; exports
    take longer (PDF can take a minute the first time). Give up after 2 minutes, or sooner if the heartbeat stops.
-4. Read the response, then delete it. Markroot also prunes responses older than ten minutes.
+4. Read the response, then delete it. Recto also prunes responses older than ten minutes.
 
 ```json
 { "session": "3f0c9a52-…", "tool": "export", "args": { "format": "pdf" } }
 ```
 
-`session` must be copied from `state.json`. It changes each time Markroot reconnects, so requests left over from an
+`session` must be copied from `state.json`. It changes each time Recto reconnects, so requests left over from an
 earlier session are refused with `stale-session`; read `state.json` again and resend.
 
 ```sh
 # Requires jq. The subshell keeps the cleanup trap local to this request.
 (
-  dir=.markroot/agent
+  dir=.recto/agent
   live_session() {
     jq -er 'select(.protocol == 1 and ((now - (.heartbeat | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)) <= 30)) | .session // empty' "$dir/state.json" 2>/dev/null
   }
-  session=$(live_session) || { echo 'Markroot is not listening.' >&2; exit 1; }
+  session=$(live_session) || { echo 'Recto is not listening.' >&2; exit 1; }
   mkdir -p "$dir/requests" || exit 1
   tmp=$(mktemp "$dir/requests/export-XXXXXXXX") || exit 1
   id=${tmp##*/}
@@ -705,10 +705,10 @@ earlier session are refused with `stale-session`; read `state.json` again and re
       cat "$response" && rm "$response"
       exit $?
     fi
-    [ "$(live_session)" = "$session" ] || { echo 'Markroot stopped listening or reconnected.' >&2; exit 1; }
+    [ "$(live_session)" = "$session" ] || { echo 'Recto stopped listening or reconnected.' >&2; exit 1; }
     sleep 0.5
   done
-  echo 'Markroot did not answer in time.' >&2
+  echo 'Recto did not answer in time.' >&2
   exit 1
 )
 ```
@@ -730,9 +730,9 @@ you cannot fix the cause yourself.
 
 ### Asking to activate the channel
 
-If `.markroot/agent/state.json` is missing or stale, an open Markroot tab for the folder still watches for a recent
-`.markroot/agent/connect.json` (or a recent `.json` file in `.markroot/agent/requests/`). Write
-`.markroot/agent/.gitignore` containing `*` if it does not exist yet, then write `connect.json` atomically:
+If `.recto/agent/state.json` is missing or stale, an open Recto tab for the folder still watches for a recent
+`.recto/agent/connect.json` (or a recent `.json` file in `.recto/agent/requests/`). Write
+`.recto/agent/.gitignore` containing `*` if it does not exist yet, then write `connect.json` atomically:
 
 ```json
 {
@@ -746,8 +746,8 @@ If `.markroot/agent/state.json` is missing or stale, an open Markroot tab for th
 }
 ```
 
-Markroot opens a confirmation dialog asking the person whether to activate the agent channel for that folder. If they
-activate it, Markroot removes `connect.json` and writes `state.json` immediately. With `markroot-agent.mjs`, run
+Recto opens a confirmation dialog asking the person whether to activate the agent channel for that folder. If they
+activate it, Recto removes `connect.json` and writes `state.json` immediately. With `recto-agent.mjs`, run
 `connect` or pass `--wait` to `call` to perform this handshake automatically.
 
 ### Tools
@@ -760,10 +760,10 @@ Read `tools.json` for the current registry. It is an object with `protocol: 1` a
 | `state` | none | Returns the same content as `state.json`, freshly built. |
 | `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` and `exact` | Shows the document and moves the cursor to `line` or selects the first occurrence of `exact` (literal and case-sensitive). With both, it prefers the first match at or after `line` and falls back to the first match in the file. Refused with `unsaved-changes` while another document has unsaved edits. |
 | `save` | none | Saves the open document. `result.saved` is `false` if there was nothing to save. |
-| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Uses Markroot's Pandoc/Typst engine and writes the result beside the source (`result.output`). Defaults to the open document and includes its unsaved edits. Other documents export from disk without switching the editor; they use their on-disk bibliographies. |
-| `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
-| `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
-| `check` | Optional `path` (defaults to the open document) and `timeoutMs` (1–30000, default 10000) | Checks disk immediately and waits for Markroot to load the disk version or detect a conflict, and for the current editor source to render. Returns `{ path, version, dirty, conflict, diagnostics }`. If `conflict` is true, the diagnostics describe the editor text pending the person's decision. |
+| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Uses Recto's Pandoc/Typst engine and writes the result beside the source (`result.output`). Defaults to the open document and includes its unsaved edits. Other documents export from disk without switching the editor; they use their on-disk bibliographies. |
+| `notify` | `message` (1 to 500 characters) | Shows the message in Recto's status line, for example "Draft of section 3 is ready for review". |
+| `search` | `query` (1 to 200 characters) | Opens Recto's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
+| `check` | Optional `path` (defaults to the open document) and `timeoutMs` (1–30000, default 10000) | Checks disk immediately and waits for Recto to load the disk version or detect a conflict, and for the current editor source to render. Returns `{ path, version, dirty, conflict, diagnostics }`. If `conflict` is true, the diagnostics describe the editor text pending the person's decision. |
 | `comment` | `exact`, `body`; optional `path`, `prefix`, `suffix`, `author` | Starts a review thread on a literal match in saved source. Defaults to the open document. Returns `threadId`, `document`, `from` and `to` (UTF-16 offsets). |
 | `reply` | `threadId`, `body`; optional `author` | Adds a reply to an open or resolved thread and returns `threadId` and `document`. |
 | `threads` | Optional `path` and `status` (`"open"`, `"resolved"` or `"all"`) | Lists review threads for the open document and defaults to `"open"`. Returns `document`, `total` and `threads` with IDs, statuses, anchors and recent messages. |
@@ -784,11 +784,11 @@ local branch, `no-changes` for an identical document, and `review-too-large` if 
 Comment tools also return `text-not-found` (no match for the passage and supplied context), `ambiguous-text` (more than
 one match) and `thread-not-found` (missing or deleted thread). For `comment`, copy `exact` from the saved Markdown or QMD
 source. If it repeats, supply up to 32 characters of immediate `prefix` and/or `suffix` context. A dirty target returns
-`unsaved-changes`; save documents with legacy embedded comments in Markroot to migrate them before commenting or
+`unsaved-changes`; save documents with legacy embedded comments in Recto to migrate them before commenting or
 replying to an embedded thread. Replies to sidecar threads work while the editor has unsaved changes.
 
 For writes, `exact` and `body` can each contain up to 10,000 UTF-16 code units. The optional `author` is a display name
-of up to 100 code units and defaults to `AI agent`. Markroot records the actor ID as `ai-agent`.
+of up to 100 code units and defaults to `AI agent`. Recto records the actor ID as `ai-agent`.
 
 `threads` returns at most 25 threads and 10 recent messages per thread, with `total` and `messageCount` giving the full
 counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Messages have
@@ -803,17 +803,17 @@ Rules:
 
 - `open` and `notify` each have a separate three-second cooldown per channel session. Send them when they help the
   person, such as showing the result of your edit.
-- Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
-- Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
+- Use `export` instead of installing Pandoc or Quarto when the person wants Recto's output.
+- Never write `state.json` or `responses/` yourself, and never commit `.recto/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
   and arguments, without the files. The inbox tools are available while the tab's agent channel is active.
 
 ### Requests from the person
 
-When the person uses **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Markroot writes a
-request to `.markroot/agent/inbox/<id>.json`. Check the inbox while working with the person, and handle outstanding
+When the person uses **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Recto writes a
+request to `.recto/agent/inbox/<id>.json`. Check the inbox while working with the person, and handle outstanding
 requests oldest first. Read the files directly or call `inbox`. Ignore temporary files and retry a JSON file if
-you catch it partway through a write. Pending items remain across reconnects and can be withdrawn in Markroot.
+you catch it partway through a write. Pending items remain across reconnects and can be withdrawn in Recto.
 
 ```json
 {
@@ -833,21 +833,21 @@ you catch it partway through a write. Pending items remain across reconnects and
 and find the discussion and original anchor. A selection item has `threadId: null`.
 
 Act on the request and reply via `notify` or a comment reply. Then delete that item's file or call `inbox_done` with
-its `id`. Markroot shows a brief pickup notice when it sees the item disappear.
+its `id`. Recto shows a brief pickup notice when it sees the item disappear.
 
 ### Proposing edits for review
 
-1. Keep the original checkout open in Markroot. Start from its `HEAD` and use a separate linked worktree so the
+1. Keep the original checkout open in Recto. Start from its `HEAD` and use a separate linked worktree so the
    person's open files stay in place. From the original checkout, run `git worktree add -b agent/edit ../paper-review HEAD`,
-   then edit and commit in `../paper-review`. Markroot reads the shared local branch even when its commits were made
+   then edit and commit in `../paper-review`. Recto reads the shared local branch even when its commits were made
    with native Git or its refs were packed. Send requests from the original checkout. Opening the linked worktree itself
    in the tab disables Git features because its `.git` is a pointer file.
 2. A clean checkout also supports `git switch -c agent/edit`, editing and committing, and `git switch -` back before
    requesting review. Use this workflow only when the person is ready for temporary changes to their working files.
    The document must exist in both commits, and applying the result requires the working file to match `HEAD`.
 3. Send `{ "session": "…", "tool": "review", "args": { "branch": "agent/edit", "path": "paper.qmd" } }`.
-   Markroot refuses with `unsaved-changes` if the open document has unsaved edits. Ask the person to save before retrying.
+   Recto refuses with `unsaved-changes` if the open document has unsaved edits. Ask the person to save before retrying.
 4. Match `result.id` to `review.id` and `lastReview.id`. `pending: 0` means the person has made every decision.
-   `lastReview.status: "applied"` means they clicked **Apply reviewed result** and Markroot put the accepted changes
+   `lastReview.status: "applied"` means they clicked **Apply reviewed result** and Recto put the accepted changes
    in the editor. Check `document.dirty` or wait for the person to save before relying on the disk version. A
    `"cancelled"` outcome means the review was closed before it was applied.

@@ -1,4 +1,4 @@
-import { isAbortError, MarkrootError, throwIfAborted, type OperationContext } from '@markroot/core';
+import { isAbortError, RectoError, throwIfAborted, type OperationContext } from '@recto/core';
 import type { CitationRequest, CitationResolution, CitationResolver } from './index.js';
 
 // `[@doi:10.1126/science.abn6697]` and `@arxiv:0706.0001v1`, the pandoc-smart-cite syntax.
@@ -256,7 +256,7 @@ function isTransientHttpStatus(status: number): boolean {
 }
 
 function isCancelled(error: unknown): boolean {
-  return isAbortError(error) || (error instanceof MarkrootError && error.code === 'ABORTED');
+  return isAbortError(error) || (error instanceof RectoError && error.code === 'ABORTED');
 }
 
 function createAbortError(): Error {
@@ -330,7 +330,7 @@ export class MemoryCitationCache implements CitationCache {
   }
 }
 
-const DATABASE = 'markroot-citations';
+const DATABASE = 'recto-citations';
 const STORE = 'remote';
 const USED_AT = 'usedAt';
 

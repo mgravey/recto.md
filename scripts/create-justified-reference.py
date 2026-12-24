@@ -16,7 +16,7 @@ def main() -> None:
         if name in document.styles:
             document.styles[name].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
-    document.add_heading("Markroot justified export reference", level=0)
+    document.add_heading("Recto justified export reference", level=0)
     document.add_heading("Paragraph styles", level=1)
     document.add_paragraph(
         "This reference document supplies justified prose styles to Pandoc when no explicit "

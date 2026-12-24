@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { errorName, type WorkspacePath } from '@markroot/core';
-import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
+import { errorName, type WorkspacePath } from '@recto/core';
+import { DocumentSession, type DocumentSnapshot } from '@recto/document';
 import {
   FileSystemAccessWorkspace,
   ensureDirectoryPermission,
   type GuardedWorkspace,
   type WorkspaceEntry,
-} from '@markroot/workspace';
-import { commentRevision, parseComments } from '@markroot/comments';
-import { LocalCitationProvider, type CitationRecord } from '@markroot/citations';
+} from '@recto/workspace';
+import { commentRevision, parseComments } from '@recto/comments';
+import { LocalCitationProvider, type CitationRecord } from '@recto/citations';
 import {
   deletePendingSession,
   forgetProject,
@@ -20,9 +20,9 @@ import {
   loadPendingSession,
   loadRecentWorkspace,
   loadSettings,
-  type MarkrootSettings,
+  type RectoSettings,
   type RecentProject,
-} from '@markroot/settings';
+} from '@recto/settings';
 import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
@@ -40,9 +40,9 @@ interface Options {
   example?: boolean;
   comments(): ReturnType<typeof useComments>;
   repository(): ReturnType<typeof useGitRepository>;
-  settingsRef: RefObject<MarkrootSettings>;
-  setSettings(settings: MarkrootSettings): void;
-  updateSettings(settings: MarkrootSettings): void;
+  settingsRef: RefObject<RectoSettings>;
+  setSettings(settings: RectoSettings): void;
+  updateSettings(settings: RectoSettings): void;
   setNotice(notice: string | undefined): void;
   reportError(error: unknown): void;
   saveBeforeSwitch(): Promise<DocumentSnapshot | undefined>;
@@ -173,7 +173,7 @@ export function useWorkspaceDocuments({
   async function chooseFolder() {
     if (!canSwitchFolder()) return;
     if (!('showDirectoryPicker' in window)) {
-      setNotice('Markroot needs a Chromium desktop browser with folder access.');
+      setNotice('Recto needs a Chromium desktop browser with folder access.');
       return;
     }
     const discarded = activeSession.current?.snapshot();
@@ -183,7 +183,7 @@ export function useWorkspaceDocuments({
         window as Window & {
           showDirectoryPicker(options: { mode: 'readwrite'; id: string }): Promise<FileSystemDirectoryHandle>;
         }
-      ).showDirectoryPicker({ mode: 'readwrite', id: 'markroot-workspace' });
+      ).showDirectoryPicker({ mode: 'readwrite', id: 'recto-workspace' });
       if ((await ensureDirectoryPermission(handle, true)) !== 'granted')
         throw new Error('Read/write permission was not granted.');
       if (generation === folderGeneration.current) await connectFolder(handle, generation, discarded);
@@ -331,7 +331,7 @@ export function useWorkspaceDocuments({
     timing(`citations (${bibliographyPaths.length} .bib)`);
     if (superseded()) return;
     setCitations(records);
-    const { IsomorphicGitRepository } = await import('@markroot/git');
+    const { IsomorphicGitRepository } = await import('@recto/git');
     if (superseded()) return;
     const configured = await repository().connect(new IsomorphicGitRepository(next), superseded);
     timing('git status, branches and history');
@@ -356,7 +356,7 @@ export function useWorkspaceDocuments({
       return;
     }
     if (isDocumentLink(path)) void openFile(entry.path, fragment).catch(reportError);
-    else setNotice(`${path} cannot be opened in Markroot.`);
+    else setNotice(`${path} cannot be opened in Recto.`);
   });
 
   async function openFile(path: WorkspacePath, fragment?: string, mode: 'select' | 'restore' | 'agent' = 'select') {
@@ -545,7 +545,7 @@ function bibliographies(entries: readonly WorkspaceEntry[]) {
     .map((entry) => entry.path);
 }
 
-const SKIPPED_DIRECTORIES = new Set(['.git', '.markroot', 'node_modules', '.quarto', '_freeze']);
+const SKIPPED_DIRECTORIES = new Set(['.git', '.recto', 'node_modules', '.quarto', '_freeze']);
 
 /** Lists the tree with a few directories in flight at once; each browser listing is a separate IPC round trip. */
 export async function documentEntries(
@@ -588,15 +588,15 @@ export async function documentEntries(
   return result.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Opt-in switch profiling: run `localStorage.setItem('markroot:timing', '1')` and reload. */
+/** Opt-in switch profiling: run `localStorage.setItem('recto:timing', '1')` and reload. */
 function switchTiming(name: string): (step: string) => void {
-  const enabled = typeof localStorage !== 'undefined' && localStorage.getItem('markroot:timing') === '1';
+  const enabled = typeof localStorage !== 'undefined' && localStorage.getItem('recto:timing') === '1';
   const start = performance.now();
   let last = start;
   return (step) => {
     if (!enabled) return;
     const now = performance.now();
-    console.info(`[markroot] open ${name}: ${step} ${Math.round(now - last)} ms (total ${Math.round(now - start)} ms)`);
+    console.info(`[recto] open ${name}: ${step} ${Math.round(now - last)} ms (total ${Math.round(now - start)} ms)`);
     last = now;
   };
 }
@@ -604,7 +604,7 @@ function switchTiming(name: string): (step: string) => void {
 function skippedEntriesNotice(skipped: ReadonlySet<string>): string {
   if (!skipped.size) return '';
   const names = [...skipped].slice(0, 3).join(', ');
-  return ` ${skipped.size} item(s) were skipped because Markroot cannot address their names: ${names}${skipped.size > 3 ? ', …' : ''}.`;
+  return ` ${skipped.size} item(s) were skipped because Recto cannot address their names: ${names}${skipped.size > 3 ? ', …' : ''}.`;
 }
 
 /** Avoid queryPermission's asynchronous boundary before requesting access from a stored bookmark. */

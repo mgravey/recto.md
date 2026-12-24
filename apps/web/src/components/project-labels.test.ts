@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RecentProject } from '@markroot/settings';
+import type { RecentProject } from '@recto/settings';
 import { projectLabels, projectParentHints } from './project-labels.js';
 
 const project = (id: string, name: string): RecentProject => ({

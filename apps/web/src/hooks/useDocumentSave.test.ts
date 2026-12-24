@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { FileSystemAccessWorkspace, MemoryWorkspace, type GuardedWorkspace } from '@markroot/workspace';
-import { defaultSettings, deletePendingSession } from '@markroot/settings';
-import type { IsomorphicGitRepository } from '@markroot/git';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { FileSystemAccessWorkspace, MemoryWorkspace, type GuardedWorkspace } from '@recto/workspace';
+import { defaultSettings, deletePendingSession } from '@recto/settings';
+import type { IsomorphicGitRepository } from '@recto/git';
 import { ChromeCommitMessageGenerator } from '../commit-message.js';
 import { useAiCommit } from './useAiCommit.js';
 import { useComments } from './useComments.js';
@@ -13,8 +13,8 @@ import { useDocumentSave } from './useDocumentSave.js';
 import { useExternalChanges } from './useExternalChanges.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
-vi.mock('@markroot/settings', async (original) => ({
-  ...(await original<typeof import('@markroot/settings')>()),
+vi.mock('@recto/settings', async (original) => ({
+  ...(await original<typeof import('@recto/settings')>()),
   deletePendingSession: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -109,7 +109,7 @@ describe('document saves', () => {
               if (action === 'comment') {
                 await comments.current.add({ range: selection, body: 'Check this' });
                 expect(options.reportError).toHaveBeenCalledWith(
-                  expect.objectContaining({ message: expect.stringContaining('changed outside Markroot') }),
+                  expect.objectContaining({ message: expect.stringContaining('changed outside Recto') }),
                 );
               } else {
                 await expect(
@@ -245,9 +245,7 @@ describe('document saves', () => {
           await ai.current.explicitSave();
         });
         expect(prepareCommitCandidate).not.toHaveBeenCalled();
-        expect(options.setNotice).toHaveBeenCalledWith(
-          'a.md changed outside Markroot. Reload or compare before saving.',
-        );
+        expect(options.setNotice).toHaveBeenCalledWith('a.md changed outside Recto. Reload or compare before saving.');
         expect(ai.current.commitDialog).toBeUndefined();
         expect(prepared.destroy).toHaveBeenCalledOnce();
         expect(session.snapshot().source).toBe('first edit');

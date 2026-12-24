@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, GitCompare, RotateCcw, X } from 'lucide-react';
-import type { DocumentSnapshot } from '@markroot/document';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import type { DocumentSnapshot } from '@recto/document';
+import type { GuardedWorkspace } from '@recto/workspace';
 import { download } from '../hooks/useExport.js';
 import { examplePaper } from './project.js';
 
@@ -22,7 +22,7 @@ export function ExampleBar({ workspace, snapshot, busy, onReview, onReset, onExi
     setDownloading(true);
     try {
       const { exampleArchive } = await import('./archive.js');
-      download(await exampleArchive(workspace, snapshot), 'markroot-example.zip');
+      download(await exampleArchive(workspace, snapshot), 'recto-example.zip');
     } catch (error) {
       reportError(error);
     } finally {

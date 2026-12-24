@@ -1,4 +1,4 @@
-Markroot
+Recto
 Copyright (C) 2026 Mathieu Gravey
 
 SPDX-License-Identifier: GPL-2.0-or-later
@@ -18,5 +18,5 @@ this program. If not, see <https://www.gnu.org/licenses/>.
 The complete text of GNU GPL version 2 is available at:
 https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 
-Distributions of Markroot must include the complete GNU GPL version 2 text and
+Distributions of Recto must include the complete GNU GPL version 2 text and
 the notices in THIRD_PARTY_NOTICES.md.

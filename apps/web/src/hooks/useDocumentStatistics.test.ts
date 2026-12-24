@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import type { RenderCitation } from '@markroot/rendering';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import type { RenderCitation } from '@recto/rendering';
 import { mountHook } from './hook-test-utils.js';
 import { useDocumentStatistics } from './useDocumentStatistics.js';
 

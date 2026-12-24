@@ -31,18 +31,18 @@ export default defineConfig(({ command }) => {
     ...(commit ? { commit } : {}),
   };
   return {
-    define: { __MARKROOT_BUILD__: JSON.stringify(build) },
+    define: { __RECTO_BUILD__: JSON.stringify(build) },
     plugins: [
       pandocWasmAsAsset,
       react(),
       offlineServiceWorker(),
       {
-        name: 'markroot-build-meta',
+        name: 'recto-build-meta',
         transformIndexHtml: () => [
           {
             tag: 'meta',
             attrs: {
-              name: 'markroot-build',
+              name: 'recto-build',
               content: [build.date, build.timestamp, commit].filter(Boolean).join(' · '),
             },
             injectTo: 'head' as const,

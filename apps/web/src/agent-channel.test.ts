@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
 import { AGENT_INBOX } from './agent-inbox.js';
 import { createAgentInboxTools } from './agent-tools-inbox.js';
 import { agentHandlers } from './agent-tools.js';
@@ -48,11 +48,11 @@ function setup(
   });
   const request = (id: string, body: unknown) =>
     workspace.writeFile(
-      workspacePath(`.markroot/agent/requests/${id}.json`),
+      workspacePath(`.recto/agent/requests/${id}.json`),
       typeof body === 'string' ? body : JSON.stringify(body),
     );
   const response = async (id: string) =>
-    JSON.parse(await workspace.readFile(workspacePath(`.markroot/agent/responses/${id}.json`))) as {
+    JSON.parse(await workspace.readFile(workspacePath(`.recto/agent/responses/${id}.json`))) as {
       ok: boolean;
       result?: unknown;
       error?: { code: string; message: string };
@@ -70,15 +70,15 @@ function setup(
 describe('agent channel', () => {
   it('prepares the folder and publishes the tab state', async () => {
     const { workspace, channel, state, exists } = setup({ notify: () => undefined });
-    await workspace.writeFile(workspacePath('.markroot/agent/responses/old.json'), '{}');
+    await workspace.writeFile(workspacePath('.recto/agent/responses/old.json'), '{}');
     await channel.start();
-    expect(await workspace.readFile(workspacePath('.markroot/agent/.gitignore'))).toBe('*\n');
-    expect(await workspace.readFile(workspacePath('.markroot/agent/README.md'))).toContain(
+    expect(await workspace.readFile(workspacePath('.recto/agent/.gitignore'))).toBe('*\n');
+    expect(await workspace.readFile(workspacePath('.recto/agent/README.md'))).toContain(
       'https://example.test/agent-guide.md',
     );
-    expect(await exists('.markroot/agent/responses/old.json')).toBe(false);
-    expect(await workspace.readFile(workspacePath('.markroot/agent/markroot-agent.mjs'))).toContain(
-      'Usage: node markroot-agent.mjs',
+    expect(await exists('.recto/agent/responses/old.json')).toBe(false);
+    expect(await workspace.readFile(workspacePath('.recto/agent/recto-agent.mjs'))).toContain(
+      'Usage: node recto-agent.mjs',
     );
     const manifest = JSON.parse(await workspace.readFile(AGENT_TOOLS_PATH));
     expect(manifest).toMatchObject({
@@ -91,7 +91,7 @@ describe('agent channel', () => {
     expect(Object.keys(manifest.tools[0])).toEqual(['name', 'title', 'description', 'inputSchema', 'readOnly']);
     expect(await state()).toMatchObject({
       protocol: 1,
-      app: 'Markroot',
+      app: 'Recto',
       session: 'session-1',
       tools: ['state', 'notify'],
       running: [],
@@ -156,7 +156,7 @@ describe('agent channel', () => {
     expect(notify).toHaveBeenCalledWith({ message: 'hi' });
     expect(onRequest).toHaveBeenCalledWith('notify', { message: 'hi' });
     expect(await response('a1')).toMatchObject({ ok: true, result: { shown: true } });
-    expect(await exists('.markroot/agent/requests/a1.json')).toBe(false);
+    expect(await exists('.recto/agent/requests/a1.json')).toBe(false);
   });
 
   it('limits open and notify independently and announces only admitted requests', async () => {
@@ -200,7 +200,7 @@ describe('agent channel', () => {
     await request('fresh', { session: 'session-1', tool: 'state' });
     await channel.poll();
     await channel.idle();
-    const root = '.markroot/agent/responses';
+    const root = '.recto/agent/responses';
     expect(await exists(`${root}/old.json`)).toBe(true);
     list.mockClear();
     advance(29_999);
@@ -280,22 +280,22 @@ describe('agent channel', () => {
     await request('half', '{"session": "sess');
     await channel.poll();
     await channel.poll();
-    expect(await exists('.markroot/agent/requests/half.json')).toBe(true);
+    expect(await exists('.recto/agent/requests/half.json')).toBe(true);
     await channel.poll();
     await channel.idle();
     expect((await response('half')).error?.code).toBe('invalid-json');
-    expect(await exists('.markroot/agent/requests/half.json')).toBe(false);
+    expect(await exists('.recto/agent/requests/half.json')).toBe(false);
   });
 
   it('ignores temporary files and names outside the id pattern', async () => {
     const { workspace, channel, exists } = setup();
     await channel.start();
-    await workspace.writeFile(workspacePath('.markroot/agent/requests/a1.json.tmp'), '{}');
-    await workspace.writeFile(workspacePath('.markroot/agent/requests/bad name.json'), '{}');
+    await workspace.writeFile(workspacePath('.recto/agent/requests/a1.json.tmp'), '{}');
+    await workspace.writeFile(workspacePath('.recto/agent/requests/bad name.json'), '{}');
     await channel.poll();
     await channel.idle();
-    expect(await exists('.markroot/agent/requests/a1.json.tmp')).toBe(true);
-    expect(await exists('.markroot/agent/requests/bad name.json')).toBe(true);
+    expect(await exists('.recto/agent/requests/a1.json.tmp')).toBe(true);
+    expect(await exists('.recto/agent/requests/bad name.json')).toBe(true);
   });
 
   it('keeps answering while a long request runs and lists it as running', async () => {
@@ -320,10 +320,10 @@ describe('agent channel', () => {
     const { channel, request, exists } = setup({ notify: () => 'ok' });
     await channel.start();
     await channel.close();
-    expect(await exists('.markroot/agent/state.json')).toBe(false);
+    expect(await exists('.recto/agent/state.json')).toBe(false);
     await request('late', { session: 'session-1', tool: 'notify' });
     await channel.poll();
-    expect(await exists('.markroot/agent/requests/late.json')).toBe(true);
+    expect(await exists('.recto/agent/requests/late.json')).toBe(true);
     expect(await channel.publish(true)).toBe(false);
   });
 });

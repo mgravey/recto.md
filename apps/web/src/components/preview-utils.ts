@@ -10,7 +10,7 @@ export function mapSourceOffset(source: string, rendered: string, sourceOffset: 
 
 export function protectLocalObjectUrls(html: string, objectUrls: readonly string[]): string {
   return objectUrls.reduce(
-    (protectedHtml, url, index) => protectedHtml.replaceAll(`src="${url}"`, `data-markroot-object-url="${index}"`),
+    (protectedHtml, url, index) => protectedHtml.replaceAll(`src="${url}"`, `data-recto-object-url="${index}"`),
     html,
   );
 }

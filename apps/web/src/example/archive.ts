@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
-import type { DocumentSnapshot } from '@markroot/document';
-import { listTree, type GuardedWorkspace } from '@markroot/workspace';
+import type { DocumentSnapshot } from '@recto/document';
+import { listTree, type GuardedWorkspace } from '@recto/workspace';
 
 /** Download the working files, including comments and unsaved editor text, without carrying Git history. */
 export async function exampleArchive(workspace: GuardedWorkspace, current: DocumentSnapshot) {

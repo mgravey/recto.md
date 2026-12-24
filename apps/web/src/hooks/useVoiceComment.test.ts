@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
-import { defaultSettings } from '@markroot/settings';
+import { defaultSettings } from '@recto/settings';
 import type { PreparedVoiceCommentTranscriber, VoiceCommentTranscriber } from '../voice-comment.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 import { isVoiceShortcutKey, useVoiceComment } from './useVoiceComment.js';

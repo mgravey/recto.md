@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { Check, ChevronDown, Files, FolderOpen, Pencil, X } from 'lucide-react';
-import type { RecentProject } from '@markroot/settings';
+import type { RecentProject } from '@recto/settings';
 import { useEvent } from '../hooks/useEvent.js';
 import { projectLabels, projectParentHints } from './project-labels.js';
 

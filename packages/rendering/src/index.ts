@@ -1,11 +1,11 @@
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
-import { authorContact, parseFrontmatter, printedAbstract, readTitleBlock } from '@markroot/metadata';
-import { decodeLatex } from '@markroot/citations';
+import { authorContact, parseFrontmatter, printedAbstract, readTitleBlock } from '@recto/metadata';
+import { decodeLatex } from '@recto/citations';
 import { chunkCacheKey, prepareQuartoDocument, staticChunk, type QuartoDocument } from './quarto.js';
-import { stripCommentMarkup } from '@markroot/comments';
-import { throwIfAborted, type OperationContext } from '@markroot/core';
-import { mapDocumentBlocks, splitLines, type DocumentBlockKind, type DocumentSnapshot } from '@markroot/document';
+import { stripCommentMarkup } from '@recto/comments';
+import { throwIfAborted, type OperationContext } from '@recto/core';
+import { mapDocumentBlocks, splitLines, type DocumentBlockKind, type DocumentSnapshot } from '@recto/document';
 
 import { maskMarkdownHtmlComments } from './markdown-comments.js';
 import { citationTextLabel } from './citation-label.js';
@@ -87,7 +87,7 @@ markdown.renderer.rules.code_inline = (tokens, index) => {
     ? `<code class="inline-expression" title="Inline R expression — not executed">${escapeHtml(expression[1]!)}</code>`
     : `<code>${escapeHtml(content)}</code>`;
 };
-const REFERENCES_PLACEHOLDER = '<div data-markroot-references-placeholder="true"></div>';
+const REFERENCES_PLACEHOLDER = '<div data-recto-references-placeholder="true"></div>';
 const RENDER_CACHE_LIMIT = 4000;
 
 type OutlineDraft = Omit<DocumentOutlineItem, 'blockId'>;
@@ -136,7 +136,7 @@ let nextCitationGeneration = 1;
 let nextCitationStatusGeneration = 1;
 
 export class BasicDocumentEngine implements DocumentEngine {
-  readonly id = 'markroot-basic';
+  readonly id = 'recto-basic';
   private readonly cache = new Map<string, BlockRender>();
 
   async render(request: RenderRequest, context?: OperationContext): Promise<RenderArtifact> {
@@ -206,8 +206,8 @@ export class BasicDocumentEngine implements DocumentEngine {
       });
       // Fallback IDs historically counted all preceding outline entries (including figures/tables).
       const headingHtml = rendered.html.replace(
-        /data-markroot-legacy-heading=""/g,
-        `data-markroot-legacy-heading="mr-section-${outline.length - rendered.outline.length + 1}"`,
+        /data-recto-legacy-heading=""/g,
+        `data-recto-legacy-heading="mr-section-${outline.length - rendered.outline.length + 1}"`,
       );
       sections.push(
         `<section class="mr-block mr-${block.kind}${rendered.html ? '' : ' mr-hidden'}" data-block-id="${block.id}" data-source-from="${block.from}" data-source-to="${block.to}">${shiftSourceOffsets(headingHtml, block.from)}</section>`,
@@ -311,7 +311,7 @@ function resolveLegacyHeadingAliases(
   // Bibliography and other generated ids must be reserved as well as numbered block ids.
   const used = new Set([...primaryIds, ...[...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1]!)]);
   return html.replace(
-    /<span data-markroot-legacy-heading="([^"]*)" data-primary-id="([^"]*)" data-source-offset="(\d+)"><\/span>/g,
+    /<span data-recto-legacy-heading="([^"]*)" data-primary-id="([^"]*)" data-source-offset="(\d+)"><\/span>/g,
     (_whole, base: string, primary: string, offset: string) => {
       const legacy = decodeURIComponent(base);
       const id = decodeURIComponent(primary);
@@ -770,7 +770,7 @@ function renderHeading(source: string, blockFrom: number, context: RenderContext
   const legacy =
     attributes.id || legacyBase === (slugify(label) || 'mr-section')
       ? ''
-      : `<span data-markroot-legacy-heading="${encodeURIComponent(legacyBase)}" data-primary-id="${encodeURIComponent(id)}" data-source-offset="${blockFrom}"></span>`;
+      : `<span data-recto-legacy-heading="${encodeURIComponent(legacyBase)}" data-primary-id="${encodeURIComponent(id)}" data-source-offset="${blockFrom}"></span>`;
   return `<h${level} id="${escapeAttribute(id)}"${classes} data-source-offset="${blockFrom}">${legacy}${numberHtml}${renderCaptionInline(headingSource, blockFrom + source.indexOf(headingSource), context)}</h${level}>`;
 }
 
@@ -1135,7 +1135,7 @@ function safeCssLength(value?: string): boolean {
 
 /** Claims a document-unique id (escaped only when written) and records the claim for render-cache replay. */
 function uniqueIdentifier(preferred: string, state: ScholarlyState): string {
-  const base = preferred.replace(/\s+/g, '-') || 'markroot-item';
+  const base = preferred.replace(/\s+/g, '-') || 'recto-item';
   let candidate = base;
   let suffix = 2;
   while (state.usedIds.has(candidate)) candidate = `${base}-${suffix++}`;
@@ -1191,7 +1191,7 @@ function findMissingImageWarnings(source: string, dependencies: readonly RenderD
 
 function findExecutableWarnings(source: string): readonly string[] {
   return /```\{(?:python|r|julia|ojs|bash|sh|node|javascript)\b/i.test(source)
-    ? ['Code cells are never executed in Markroot; computed output may be unavailable.']
+    ? ['Code cells are never executed in Recto; computed output may be unavailable.']
     : [];
 }
 

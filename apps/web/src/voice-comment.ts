@@ -1,4 +1,4 @@
-import { isAbortError } from '@markroot/core';
+import { isAbortError } from '@recto/core';
 import { supportsPcmAudioCapture } from './voice-audio.js';
 
 export type VoiceAudioInput = Blob | AudioBuffer;

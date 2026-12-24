@@ -1,4 +1,4 @@
-# Markroot packages
+# Recto packages
 
 The browser workspace packages keep their existing public APIs. Run `pnpm check`
 from the repository root for boundaries, ESLint, TypeScript, Vitest, and production
@@ -14,7 +14,7 @@ build validation. Focused regression tests live next to each implementation.
   verify it after writing, and remove it only after confirming ownership. File
   System Access has no exclusive create or atomic compare-and-delete, so a native
   Git race remains between these checks and writes/removals. Browser Web Locks
-  serialize cooperating Markroot operations. Adapter writes with incoming modes
+  serialize cooperating Recto operations. Adapter writes with incoming modes
   and chmod update synthetic executable bits before checkout builds the index;
   ordinary content writes retain the current mode and unlink forgets it.
 - **settings:** workspace identity lookup and registration share a Web Lock when

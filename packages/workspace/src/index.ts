@@ -1,11 +1,11 @@
 import {
   errorName,
-  MarkrootError,
+  RectoError,
   throwIfAborted,
   workspacePath,
   type OperationContext,
   type WorkspacePath,
-} from '@markroot/core';
+} from '@recto/core';
 
 export type WorkspaceEntryKind = 'file' | 'directory';
 
@@ -99,7 +99,7 @@ export class MemoryWorkspace implements GuardedWorkspace {
 
   async readBytes(path: WorkspacePath): Promise<Uint8Array> {
     const node = this.nodes.get(path);
-    if (!node || node.kind !== 'file') throw new MarkrootError('NOT_FOUND', `File not found: ${path}`);
+    if (!node || node.kind !== 'file') throw new RectoError('NOT_FOUND', `File not found: ${path}`);
     return node.bytes!.slice();
   }
 
@@ -117,8 +117,7 @@ export class MemoryWorkspace implements GuardedWorkspace {
   async writeFileGuarded(path: WorkspacePath, content: string, expectedVersion?: string): Promise<WorkspaceStat> {
     if (expectedVersion !== undefined) {
       const current = await this.stat(path);
-      if (current.version !== expectedVersion)
-        throw new MarkrootError('CONFLICT', `File changed outside Markroot: ${path}`);
+      if (current.version !== expectedVersion) throw new RectoError('CONFLICT', `File changed outside Recto: ${path}`);
     }
     await this.writeFile(path, content);
     return this.stat(path);
@@ -126,7 +125,7 @@ export class MemoryWorkspace implements GuardedWorkspace {
 
   async stat(path: WorkspacePath): Promise<WorkspaceStat> {
     const node = this.nodes.get(path);
-    if (!node) throw new MarkrootError('NOT_FOUND', `Entry not found: ${path}`);
+    if (!node) throw new RectoError('NOT_FOUND', `Entry not found: ${path}`);
     const size = node.kind === 'file' ? node.bytes!.byteLength : 0;
     return { path, kind: node.kind, size, modifiedAt: node.modifiedAt, version: `${node.modifiedAt}:${size}` };
   }
@@ -137,7 +136,7 @@ export class MemoryWorkspace implements GuardedWorkspace {
     else {
       const parent = parentPath(path);
       if (parent && this.nodes.get(parent)?.kind !== 'directory')
-        throw new MarkrootError('NOT_FOUND', `Parent not found: ${parent}`);
+        throw new RectoError('NOT_FOUND', `Parent not found: ${parent}`);
     }
     this.nodes.set(path, { kind: 'directory', modifiedAt: this.clock++ });
     return true;
@@ -149,9 +148,9 @@ export class MemoryWorkspace implements GuardedWorkspace {
     options?: Readonly<{ overwrite?: boolean }>,
   ): Promise<void> {
     const node = this.nodes.get(source);
-    if (!node) throw new MarkrootError('NOT_FOUND', `Entry not found: ${source}`);
+    if (!node) throw new RectoError('NOT_FOUND', `Entry not found: ${source}`);
     if (this.nodes.has(destination) && !options?.overwrite)
-      throw new MarkrootError('CONFLICT', `Entry exists: ${destination}`);
+      throw new RectoError('CONFLICT', `Entry exists: ${destination}`);
     if (this.nodes.has(destination)) await this.remove(destination, { recursive: true });
     this.ensureParents(destination);
     const affected = [...this.nodes.entries()].filter(([key]) => key === source || key.startsWith(`${source}/`));
@@ -168,9 +167,9 @@ export class MemoryWorkspace implements GuardedWorkspace {
 
   async remove(path: WorkspacePath, options?: Readonly<{ recursive?: boolean }>): Promise<void> {
     const children = [...this.nodes.keys()].filter((key) => key.startsWith(`${path}/`));
-    if (children.length && !options?.recursive) throw new MarkrootError('CONFLICT', `Directory is not empty: ${path}`);
+    if (children.length && !options?.recursive) throw new RectoError('CONFLICT', `Directory is not empty: ${path}`);
     if (!this.nodes.delete(path) && children.length === 0)
-      throw new MarkrootError('NOT_FOUND', `Entry not found: ${path}`);
+      throw new RectoError('NOT_FOUND', `Entry not found: ${path}`);
     for (const child of children) this.nodes.delete(child);
   }
 
@@ -227,7 +226,7 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
     readonly root: FileSystemDirectoryHandle,
     options: FileSystemAccessWorkspaceOptions = {},
   ) {
-    this.lockName = `markroot:workspace:${options.id ?? root.name}`;
+    this.lockName = `recto:workspace:${options.id ?? root.name}`;
   }
 
   /** Stops all further access, including in-flight Git scans of a folder the user switched away from. */
@@ -315,7 +314,7 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
     try {
       await this.fileHandle(path, false, context);
     } catch (error) {
-      if (error instanceof MarkrootError && error.code === 'NOT_FOUND') existed = false;
+      if (error instanceof RectoError && error.code === 'NOT_FOUND') existed = false;
       else throw error;
     }
     try {
@@ -345,13 +344,13 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
       if (expectedVersion !== undefined) {
         const current = await this.stat(path, context);
         if (current.version !== expectedVersion)
-          throw new MarkrootError('CONFLICT', `File changed outside Markroot: ${path}`);
+          throw new RectoError('CONFLICT', `File changed outside Recto: ${path}`);
         // `mtime:size` misses same-size edits within the timestamp resolution; re-check the content we last saw.
         const known = this.knownContent.get(path);
         if (known?.version === expectedVersion) {
           const file = await (await this.fileHandle(path, false, context)).getFile();
           if ((await contentHash(new Uint8Array(await file.arrayBuffer()))) !== known.hash)
-            throw new MarkrootError('CONFLICT', `File changed outside Markroot: ${path}`);
+            throw new RectoError('CONFLICT', `File changed outside Recto: ${path}`);
         }
       }
       const bytes = new TextEncoder().encode(content);
@@ -370,7 +369,7 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
       return { path, kind: 'file', size: file.size, modifiedAt: file.lastModified, version: fileVersion(file) };
     } catch (error) {
       if (
-        !(error instanceof MarkrootError && error.code === 'NOT_FOUND') &&
+        !(error instanceof RectoError && error.code === 'NOT_FOUND') &&
         !hasDomExceptionName(error, 'TypeMismatchError')
       )
         throw error;
@@ -394,7 +393,7 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
       await this.directory(path, false, context);
       return false;
     } catch (error) {
-      if (!(error instanceof MarkrootError && error.code === 'NOT_FOUND')) throw error;
+      if (!(error instanceof RectoError && error.code === 'NOT_FOUND')) throw error;
     }
     if (options?.recursive) {
       await this.directory(path, true, context);
@@ -412,21 +411,21 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
     context?: OperationContext,
   ): Promise<void> {
     if (source === destination || destination.startsWith(`${source}/`))
-      throw new MarkrootError('INVALID_PATH', 'Cannot move an entry into itself.');
+      throw new RectoError('INVALID_PATH', 'Cannot move an entry into itself.');
     const { kind } = await this.stat(source, context);
     let targetExists = true;
     try {
       await this.stat(destination, context);
     } catch (error) {
-      if (error instanceof MarkrootError && error.code === 'NOT_FOUND') targetExists = false;
+      if (error instanceof RectoError && error.code === 'NOT_FOUND') targetExists = false;
       else throw error;
     }
-    if (targetExists && !options?.overwrite) throw new MarkrootError('CONFLICT', `Entry exists: ${destination}`);
+    if (targetExists && !options?.overwrite) throw new RectoError('CONFLICT', `Entry exists: ${destination}`);
     const [parent, name] = splitPath(destination);
     if (parent) await this.createDirectory(parent, { recursive: true }, context);
     if (!targetExists) return this.relocate(source, kind, destination, context);
     // Never delete the destination before the source is safely staged beside it.
-    const staging = workspacePath(`${parent ? `${parent}/` : ''}.${name}.markroot-move-${crypto.randomUUID()}`);
+    const staging = workspacePath(`${parent ? `${parent}/` : ''}.${name}.recto-move-${crypto.randomUUID()}`);
     await this.relocate(source, kind, staging, context);
     await this.remove(destination, { recursive: true }, context);
     await this.relocate(staging, kind, destination, context);
@@ -554,13 +553,12 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
       if (key === path || key.startsWith(`${path}/`)) this.directories.delete(key);
   }
 
-  /** Retries once without cached handles when a directory was renamed or deleted outside Markroot. */
+  /** Retries once without cached handles when a directory was renamed or deleted outside Recto. */
   private async withFreshDirectories<T>(path: WorkspacePath | undefined, run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {
-      if (!path || !(error instanceof MarkrootError && error.code === 'NOT_FOUND') || !this.directories.size)
-        throw error;
+      if (!path || !(error instanceof RectoError && error.code === 'NOT_FOUND') || !this.directories.size) throw error;
       this.forgetDirectories(path.split('/')[0]!);
       return run();
     }
@@ -607,15 +605,15 @@ function encode(value: string | Uint8Array): Uint8Array {
   return typeof value === 'string' ? new TextEncoder().encode(value) : value.slice();
 }
 
-function mapFsError(cause: unknown, path: WorkspacePath): MarkrootError | DOMException {
+function mapFsError(cause: unknown, path: WorkspacePath): RectoError | DOMException {
   const name = errorName(cause) ?? '';
   if (cause instanceof DOMException && name === 'AbortError') return cause;
-  if (name === 'NotFoundError' || (cause instanceof MarkrootError && cause.code === 'NOT_FOUND'))
-    return new MarkrootError('NOT_FOUND', `Entry not found: ${path}`, undefined, { cause });
+  if (name === 'NotFoundError' || (cause instanceof RectoError && cause.code === 'NOT_FOUND'))
+    return new RectoError('NOT_FOUND', `Entry not found: ${path}`, undefined, { cause });
   if (name === 'NotAllowedError' || name === 'SecurityError')
-    return new MarkrootError('PERMISSION_DENIED', `Permission denied: ${path}`, undefined, { cause });
-  if (cause instanceof MarkrootError) return cause;
-  return new MarkrootError('WORKSPACE_ERROR', `Workspace operation failed: ${path}`, undefined, { cause });
+    return new RectoError('PERMISSION_DENIED', `Permission denied: ${path}`, undefined, { cause });
+  if (cause instanceof RectoError) return cause;
+  return new RectoError('WORKSPACE_ERROR', `Workspace operation failed: ${path}`, undefined, { cause });
 }
 
 function fileVersion(file: File): string {

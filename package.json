@@ -1,11 +1,11 @@
 {
-  "name": "markroot",
+  "name": "recto",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "scripts": {
-    "dev": "pnpm --filter @markroot/web dev",
+    "dev": "pnpm --filter @recto/web dev",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "vitest run",

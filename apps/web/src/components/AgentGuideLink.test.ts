@@ -17,13 +17,9 @@ async function flush() {
 }
 
 it('resolves the guide next to the app, under any deployment path', () => {
-  expect(agentGuideUrl('https://mgravey.com/Markroot/?example#intro')).toBe(
-    'https://mgravey.com/Markroot/agent-guide.md',
-  );
-  expect(agentGuideUrl('https://www.mgravey.com/markroot/')).toBe('https://www.mgravey.com/markroot/agent-guide.md');
-  expect(agentGuideUrl('https://www.mgravey.com/markroot/index.html')).toBe(
-    'https://www.mgravey.com/markroot/agent-guide.md',
-  );
+  expect(agentGuideUrl('https://recto.md/?example#intro')).toBe('https://recto.md/agent-guide.md');
+  expect(agentGuideUrl('https://example.org/editor/')).toBe('https://example.org/editor/agent-guide.md');
+  expect(agentGuideUrl('https://example.org/editor/index.html')).toBe('https://example.org/editor/agent-guide.md');
 });
 
 it('opens the guide in a new tab and copies its absolute address', async () => {

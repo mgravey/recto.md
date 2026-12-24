@@ -1,7 +1,7 @@
-import { documentBlockAt, type DocumentSnapshot } from '@markroot/document';
-import type { SourceRange } from '@markroot/core';
-import type { DocumentOutlineItem } from '@markroot/rendering';
-import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
+import { documentBlockAt, type DocumentSnapshot } from '@recto/document';
+import type { SourceRange } from '@recto/core';
+import type { DocumentOutlineItem } from '@recto/rendering';
+import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@recto/review';
 import { blockProgress } from '../components/scroll-sync.js';
 import type { PairedPointerStore } from './pointer-store.js';
 import type { ScrollStore } from './scroll-store.js';

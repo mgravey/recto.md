@@ -8,13 +8,13 @@ import {
 } from './preview-utils.js';
 
 describe('preview local resources', () => {
-  it('protects only Markroot-created object URLs while HTML is sanitized', () => {
-    const local = 'blob:http://127.0.0.1:5173/markroot-local-image';
+  it('protects only Recto-created object URLs while HTML is sanitized', () => {
+    const local = 'blob:http://127.0.0.1:5173/recto-local-image';
     const other = 'blob:http://127.0.0.1:5173/untrusted-image';
     const html = `<figure><img src="${local}" alt="Local"><img src="${other}" alt="Other"></figure>`;
 
     expect(protectLocalObjectUrls(html, [local])).toBe(
-      `<figure><img data-markroot-object-url="0" alt="Local"><img src="${other}" alt="Other"></figure>`,
+      `<figure><img data-recto-object-url="0" alt="Local"><img src="${other}" alt="Other"></figure>`,
     );
   });
 

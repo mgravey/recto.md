@@ -1,8 +1,8 @@
-import { resolveWorkspaceReference, throwIfAborted, type OperationContext, type WorkspacePath } from '@markroot/core';
-import { documentResourceReferences, IMAGE_REFERENCE, type DocumentResourceReference } from '@markroot/rendering';
-import type { DocumentSnapshot } from '@markroot/document';
-import type { ExportFormat, ExportResource, parseExportOptions } from '@markroot/export';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { resolveWorkspaceReference, throwIfAborted, type OperationContext, type WorkspacePath } from '@recto/core';
+import { documentResourceReferences, IMAGE_REFERENCE, type DocumentResourceReference } from '@recto/rendering';
+import type { DocumentSnapshot } from '@recto/document';
+import type { ExportFormat, ExportResource, parseExportOptions } from '@recto/export';
+import type { GuardedWorkspace } from '@recto/workspace';
 import { isPdfFigurePath, renderPdfFigurePreview } from './pdf-preview.js';
 import {
   applySvgColorScheme,
@@ -34,7 +34,7 @@ function themedStaticSvgBlob(blob: Blob, colorScheme: SvgColorScheme): Blob {
   return result;
 }
 
-export { IMAGE_REFERENCE } from '@markroot/rendering';
+export { IMAGE_REFERENCE } from '@recto/rendering';
 const NON_LOCAL_REFERENCE = /^(?:https?:|data:|blob:|#)/i;
 
 /**

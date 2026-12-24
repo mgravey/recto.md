@@ -1,5 +1,5 @@
-import type { AuthorIdentity } from '@markroot/core';
-import type { ReviewDraft } from '@markroot/review';
+import type { AuthorIdentity } from '@recto/core';
+import type { ReviewDraft } from '@recto/review';
 import type { AttributionInput, AttributionVersion } from '../review-attribution.js';
 import type { ReviewWorkerRequest, ReviewWorkerResponse } from './review.protocol.js';
 
@@ -74,7 +74,7 @@ function runReviewWorker(
 }
 
 function defaultWorker(): Worker {
-  return new Worker(new URL('./review.worker.ts', import.meta.url), { type: 'module', name: 'markroot-review-diff' });
+  return new Worker(new URL('./review.worker.ts', import.meta.url), { type: 'module', name: 'recto-review-diff' });
 }
 function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Review cancelled.', 'AbortError');

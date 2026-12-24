@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Search } from 'lucide-react';
-import type { CitationRecord } from '@markroot/citations';
+import type { CitationRecord } from '@recto/citations';
 
 export const CitationsPanel = memo(function CitationsPanel({
   records,

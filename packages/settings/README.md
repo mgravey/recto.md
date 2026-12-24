@@ -1,7 +1,7 @@
 # Settings
 
 Browser settings, recent projects, workspace identities and recovery drafts live
-in the `markroot` IndexedDB database. `setSettingsBackend()` replaces persistence
+in the `recto` IndexedDB database. `setSettingsBackend()` replaces persistence
 for tests and embedding; swapping it closes and clears the cached connection.
 
 Registry operations stage writes while comparing directory handles outside IDB

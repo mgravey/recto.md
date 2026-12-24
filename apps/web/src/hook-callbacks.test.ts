@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { MemoryWorkspace } from '@recto/workspace';
 import { mountHook } from './hooks/hook-test-utils.js';
 import { useComments } from './hooks/useComments.js';
 

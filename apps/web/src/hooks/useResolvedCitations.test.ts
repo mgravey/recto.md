@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import type { CitationRecord, CitationRequest, CitationResolver } from '@markroot/citations';
+import { workspacePath } from '@recto/core';
+import type { CitationRecord, CitationRequest, CitationResolver } from '@recto/citations';
 import { mountHook } from './hook-test-utils.js';
 import { useResolvedCitations } from './useResolvedCitations.js';
 

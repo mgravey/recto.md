@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { engineLabel, routeRequest, scopePath, type OfflineManifest } from './offline-protocol.js';
 
-const scope = new URL('https://www.example.com/markroot/');
+const scope = new URL('https://www.example.com/recto/');
 const manifest: OfflineManifest = {
   version: 'v1',
   shell: ['index.html', 'assets/index-abc.js', 'favicon.svg', 'agent-guide.md', 'llms.txt'],
@@ -11,9 +11,9 @@ const route = (url: string, init: Partial<{ method: string; mode: RequestMode; p
   routeRequest({ url, method: 'GET', mode: 'cors', prefetch: false, ...init }, scope, manifest);
 
 it('resolves paths only inside the service-worker scope', () => {
-  expect(scopePath(new URL('https://www.example.com/markroot/assets/a.js'), scope)).toBe('assets/a.js');
+  expect(scopePath(new URL('https://www.example.com/recto/assets/a.js'), scope)).toBe('assets/a.js');
   expect(scopePath(new URL('https://www.example.com/other/a.js'), scope)).toBeUndefined();
-  expect(scopePath(new URL('https://cdn.example.com/markroot/a.js'), scope)).toBeUndefined();
+  expect(scopePath(new URL('https://cdn.example.com/recto/a.js'), scope)).toBeUndefined();
 });
 
 it.each(['agent-guide.md', 'llms.txt', 'agent-guide.md?v=2'])(
@@ -24,20 +24,20 @@ it.each(['agent-guide.md', 'llms.txt', 'agent-guide.md?v=2'])(
 );
 
 it('routes navigations, shell assets, engines and everything else', () => {
-  expect(route('https://www.example.com/markroot/', { mode: 'navigate' })).toBe('navigation');
-  expect(route('https://www.example.com/markroot/?example', { mode: 'navigate' })).toBe('navigation');
-  expect(route('https://www.example.com/markroot/index.html?example', { mode: 'navigate' })).toBe('shell');
-  expect(route('https://www.example.com/markroot/assets/index-abc.js')).toBe('shell');
-  expect(route('https://www.example.com/markroot/assets/index-abc.js?v=2')).toBe('shell');
-  expect(route('https://www.example.com/markroot/assets/pandoc-abc.wasm')).toBe('engine');
-  expect(route('https://www.example.com/markroot/assets/new-chunk.js')).toBe('network');
+  expect(route('https://www.example.com/recto/', { mode: 'navigate' })).toBe('navigation');
+  expect(route('https://www.example.com/recto/?example', { mode: 'navigate' })).toBe('navigation');
+  expect(route('https://www.example.com/recto/index.html?example', { mode: 'navigate' })).toBe('shell');
+  expect(route('https://www.example.com/recto/assets/index-abc.js')).toBe('shell');
+  expect(route('https://www.example.com/recto/assets/index-abc.js?v=2')).toBe('shell');
+  expect(route('https://www.example.com/recto/assets/pandoc-abc.wasm')).toBe('engine');
+  expect(route('https://www.example.com/recto/assets/new-chunk.js')).toBe('network');
   expect(route('https://images.example.org/figure.png')).toBe('network');
 });
 
 it('never intercepts writes, foreign navigations or explicit engine prefetches', () => {
-  expect(route('https://www.example.com/markroot/index.html', { method: 'POST' })).toBe('network');
+  expect(route('https://www.example.com/recto/index.html', { method: 'POST' })).toBe('network');
   expect(route('https://www.example.com/elsewhere/', { mode: 'navigate' })).toBe('network');
-  expect(route('https://www.example.com/markroot/assets/pandoc-abc.wasm', { prefetch: true })).toBe('network');
+  expect(route('https://www.example.com/recto/assets/pandoc-abc.wasm', { prefetch: true })).toBe('network');
 });
 
 it('labels the known export engines', () => {

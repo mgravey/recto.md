@@ -2,9 +2,9 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { BasicDocumentEngine } from '@markroot/rendering';
-import type { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { BasicDocumentEngine } from '@recto/rendering';
+import type { MemoryWorkspace } from '@recto/workspace';
 import { App } from './App.js';
 import type { AgentTabState } from './agent-channel.js';
 import { SourceEditor } from './components/SourceEditor.js';
@@ -13,8 +13,8 @@ import { deferred } from './hooks/hook-test-utils.js';
 const path = workspacePath('paper.qmd');
 let disk: MemoryWorkspace;
 vi.mock('./components/SourceEditor.js', () => ({ SourceEditor: vi.fn(() => null) }));
-vi.mock('@markroot/settings', async (original) => {
-  const actual = await original<typeof import('@markroot/settings')>();
+vi.mock('@recto/settings', async (original) => {
+  const actual = await original<typeof import('@recto/settings')>();
   return {
     ...actual,
     loadSettings: vi.fn().mockResolvedValue(actual.defaultSettings()),
@@ -25,8 +25,8 @@ vi.mock('@markroot/settings', async (original) => {
     loadPendingSession: vi.fn().mockResolvedValue(undefined),
   };
 });
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),

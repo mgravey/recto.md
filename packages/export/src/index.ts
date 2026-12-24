@@ -1,7 +1,7 @@
 /// <reference path="./assets.d.ts" />
-import { addBibliography, normalizeFrontmatterForPandoc } from '@markroot/metadata';
-import { stripCommentMarkup } from '@markroot/comments';
-import { MarkrootError, throwIfAborted, type OperationContext } from '@markroot/core';
+import { addBibliography, normalizeFrontmatterForPandoc } from '@recto/metadata';
+import { stripCommentMarkup } from '@recto/comments';
+import { RectoError, throwIfAborted, type OperationContext } from '@recto/core';
 import typstCompilerWasmUrl from '@myriaddreamin/typst-ts-web-compiler/wasm?url';
 import sourceSerifUrl from './assets/SourceSerif4-Regular.ttf?url';
 import justifiedReferenceDocxUrl from './assets/JustifiedReference.docx?url';
@@ -118,7 +118,7 @@ export class BrowserDocumentExporter implements Exporter {
           const response = await fetch(justifiedReferenceDocxUrl);
           if (!response.ok)
             throw new Error(`Bundled justified DOCX reference could not be loaded (${response.status}).`);
-          referenceDocx = 'markroot-justified-reference.docx';
+          referenceDocx = 'recto-justified-reference.docx';
           files = { ...prepared.files, [referenceDocx]: await response.blob() };
         }
         const result = (await convert(
@@ -186,7 +186,7 @@ export class BrowserDocumentExporter implements Exporter {
       return finish(request, new Blob([copied], { type: 'application/pdf' }), typstResult.warnings);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
-      throw new MarkrootError('EXPORT_ERROR', `${request.format.toUpperCase()} export failed: ${detail}`, undefined, {
+      throw new RectoError('EXPORT_ERROR', `${request.format.toUpperCase()} export failed: ${detail}`, undefined, {
         cause,
       });
     }
@@ -240,7 +240,7 @@ function mappedPath(path: string | undefined, prepared: PreparedPandocInput): st
 }
 
 function withHtmlJustification(html: string, justified: boolean): string {
-  const style = `<style data-markroot-export>p { text-align: ${justified ? 'justify' : 'start'}; }</style>`;
+  const style = `<style data-recto-export>p { text-align: ${justified ? 'justify' : 'start'}; }</style>`;
   return /<\/head\s*>/i.test(html) ? html.replace(/<\/head\s*>/i, `${style}</head>`) : `${style}${html}`;
 }
 
@@ -253,7 +253,7 @@ function finish(request: ExportRequest, blob: Blob, warnings: readonly unknown[]
   };
 }
 
-const EXTRA_BIBLIOGRAPHY = 'markroot-resolved-citations.bib';
+const EXTRA_BIBLIOGRAPHY = 'recto-resolved-citations.bib';
 /** Cross-references must be resolved before citeproc, or Pandoc prints them as missing citations. */
 const PANDOC_FILTERS = [CROSSREF_FILTER_FILE, 'citeproc'];
 
@@ -276,7 +276,7 @@ export function preparePandocInput(source: string, resources: readonly ExportRes
   const paths = new Map<string, string>();
   for (const resource of resources) {
     if (!resource.path || paths.has(resource.path)) continue;
-    const filename = `markroot-resource-${paths.size + 1}${resourceExtension(resource)}`;
+    const filename = `recto-resource-${paths.size + 1}${resourceExtension(resource)}`;
     paths.set(resource.path, filename);
     files[filename] = resource.content;
   }

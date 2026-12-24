@@ -13,7 +13,7 @@ export type OfflineState =
   /** No service worker: development server, unsupported browser, or registration not attempted yet. */
   | { readonly phase: 'unavailable' }
   | { readonly phase: 'installing' }
-  /** The app shell is cached; Markroot opens without a network connection. */
+  /** The app shell is cached; Recto opens without a network connection. */
   | { readonly phase: 'ready' }
   /** A newer version is cached and waits for a reload. */
   | { readonly phase: 'update-ready' }

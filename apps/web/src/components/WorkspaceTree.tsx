@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight, Copy, File, FileCode2, Folder, FolderOpen, Image as ImageIcon } from 'lucide-react';
-import type { WorkspacePath } from '@markroot/core';
-import type { GitFileStatus } from '@markroot/git';
-import type { WorkspaceEntry } from '@markroot/workspace';
+import type { WorkspacePath } from '@recto/core';
+import type { GitFileStatus } from '@recto/git';
+import type { WorkspaceEntry } from '@recto/workspace';
 import { isTextFile } from '../workspace-files.js';
 
 interface Props {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
 import {
   AGENT_ACTIVATION_MAX_AGE_MS,
   AGENT_CONNECT_PATH,
@@ -50,7 +50,7 @@ describe('detectIncomingAgentRequest', () => {
     });
   });
 
-  it('detects a fresh request file in .markroot/agent/requests/ and respects file modification timestamps', async () => {
+  it('detects a fresh request file in .recto/agent/requests/ and respects file modification timestamps', async () => {
     const workspace = new MemoryWorkspace();
     await workspace.writeFile(
       workspacePath(`${AGENT_REQUESTS}/req-1.json`),

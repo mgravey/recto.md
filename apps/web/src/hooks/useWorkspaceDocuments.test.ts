@@ -11,16 +11,16 @@ import {
   rememberProjectFile,
   renameProject,
   forgetProject,
-} from '@markroot/settings';
-import { FileSystemAccessWorkspace, ensureDirectoryPermission, MemoryWorkspace } from '@markroot/workspace';
-import { workspacePath } from '@markroot/core';
+} from '@recto/settings';
+import { FileSystemAccessWorkspace, ensureDirectoryPermission, MemoryWorkspace } from '@recto/workspace';
+import { workspacePath } from '@recto/core';
 import { resolveWorkspaceLink } from '../components/preview-utils.js';
 import { useComments } from './useComments.js';
 import { useWorkspaceDocuments } from './useWorkspaceDocuments.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
-vi.mock('@markroot/settings', async (original) => ({
-  ...(await original<typeof import('@markroot/settings')>()),
+vi.mock('@recto/settings', async (original) => ({
+  ...(await original<typeof import('@recto/settings')>()),
   loadSettings: vi.fn(),
   loadRecentWorkspace: vi.fn(),
   listRecentProjects: vi.fn().mockResolvedValue([]),
@@ -37,8 +37,8 @@ vi.mock('@markroot/settings', async (original) => ({
   loadPendingSession: vi.fn().mockResolvedValue(undefined),
   saveRecentWorkspace: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),
@@ -200,7 +200,7 @@ describe('workspace restore and links', () => {
     expect(hook.current.snapshot?.path).toBe('notes/b q.qmd');
     expect(rememberProjectFile).toHaveBeenCalledExactlyOnceWith('folder-id', 'notes/b q.qmd');
     act(() => hook.current.openWorkspaceLink('image.png'));
-    expect(options.setNotice).toHaveBeenLastCalledWith('image.png cannot be opened in Markroot.');
+    expect(options.setNotice).toHaveBeenLastCalledWith('image.png cannot be opened in Recto.');
     act(() => hook.current.openWorkspaceLink('absent.md'));
     expect(options.setNotice).toHaveBeenLastCalledWith('absent.md is not a file in this folder.');
     expect(options.reportError).not.toHaveBeenCalled();

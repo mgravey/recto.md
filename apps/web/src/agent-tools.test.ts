@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
 import { AgentToolError, type AgentTabState } from './agent-channel.js';
 import {
   agentHandlers,

@@ -86,8 +86,8 @@ describe('sidecar anchors', () => {
 
 describe('legacy migration reader', () => {
   it('extracts threads and clean ranges without keeping inline markers', () => {
-    const marked = `${source.slice(0, from)}<!-- markroot:anchor:v1 id=abc-123 edge=start -->this<!-- markroot:anchor:v1 id=abc-123 edge=end -->${source.slice(from + 4)}`;
-    const embedded = `${marked}\n<!-- markroot:threads:v1\n${JSON.stringify({ version: 1, threads: [thread] })}\n-->\n`;
+    const marked = `${source.slice(0, from)}<!-- recto:anchor:v1 id=abc-123 edge=start -->this<!-- recto:anchor:v1 id=abc-123 edge=end -->${source.slice(from + 4)}`;
+    const embedded = `${marked}\n<!-- recto:threads:v1\n${JSON.stringify({ version: 1, threads: [thread] })}\n-->\n`;
     const parsed = parseComments(embedded);
     expect(parsed.cleanSource).toBe(source);
     expect(parsed.ranges.get(thread.id)).toEqual({ from, to: from + 4 });
@@ -98,6 +98,6 @@ describe('legacy migration reader', () => {
   it('preserves ordinary Markdown byte-for-byte and refuses malformed legacy data', () => {
     const plain = 'text  \n\n<!-- ordinary comment -->\n\n';
     expect(parseComments(plain).cleanSource).toBe(plain);
-    expect(() => parseComments('text\n<!-- markroot:threads:v1\n{broken}\n-->\n')).toThrow();
+    expect(() => parseComments('text\n<!-- recto:threads:v1\n{broken}\n-->\n')).toThrow();
   });
 });

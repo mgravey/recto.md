@@ -1,5 +1,5 @@
 ---
-title: "Markroot compatibility fixture"
+title: "Recto compatibility fixture"
 bibliography: references.bib
 csl: style.csl
 crossref:

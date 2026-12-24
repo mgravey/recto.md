@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { errorName, isAbortError } from '@markroot/core';
-import type { MarkrootSettings } from '@markroot/settings';
+import { errorName, isAbortError } from '@recto/core';
+import type { RectoSettings } from '@recto/settings';
 import type { AiModelSetupState } from '../panels/SettingsPanel.js';
 import {
   AudioChunkAccumulator,
@@ -46,8 +46,8 @@ export function voiceShortcutHint(): string {
 }
 
 interface Options {
-  readonly settings: MarkrootSettings;
-  readonly updateSettings: (next: MarkrootSettings) => void;
+  readonly settings: RectoSettings;
+  readonly updateSettings: (next: RectoSettings) => void;
   readonly selectedText: string;
   /** Pre-warm a reusable Gemini Nano session while the Comments panel is open. */
   readonly warm?: boolean;

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="Recto">
+  <title>Recto</title>
+  <path fill="#ef9163" d="M4 9Q19 9 32 20V92Q19 81 4 81Z"/>
+  <path fill="#006f62" fill-rule="evenodd" d="M38 20Q55 9 71 9C102 9 100 48 73 56C85 58 83 77 98 76L98 81Q91 83 83 83C64 83 68 58 56 62V85Q46 87 38 92ZM56 25V51C83 47 83 13 56 25Z"/>
+</svg>

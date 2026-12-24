@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DocumentOutlineItem } from '@markroot/rendering';
+import type { DocumentOutlineItem } from '@recto/rendering';
 import { filterOutlineItems } from './DocumentOutline.js';
 
 const items: readonly DocumentOutlineItem[] = [

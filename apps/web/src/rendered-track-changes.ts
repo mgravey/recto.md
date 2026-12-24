@@ -1,5 +1,5 @@
 import { editorTrackChanges } from './editor-track-changes.js';
-import type { SourceRange } from '@markroot/core';
+import type { SourceRange } from '@recto/core';
 
 interface RenderedTextRun {
   readonly node?: Text;

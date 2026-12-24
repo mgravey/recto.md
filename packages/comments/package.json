@@ -1,5 +1,5 @@
 {
-  "name": "@markroot/comments",
+  "name": "@recto/comments",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@markroot/core": "workspace:*",
-    "@markroot/workspace": "workspace:*",
+    "@recto/core": "workspace:*",
+    "@recto/workspace": "workspace:*",
     "yaml": "^2.9.1"
   },
   "scripts": {

@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { GitCompare } from 'lucide-react';
-import type { ReviewDraft } from '@markroot/review';
+import type { ReviewDraft } from '@recto/review';
 
 interface Props {
   draft: ReviewDraft | undefined;

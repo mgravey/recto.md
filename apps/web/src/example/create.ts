@@ -1,6 +1,6 @@
-import { CommentStore, commentRevision } from '@markroot/comments';
-import { IsomorphicGitRepository } from '@markroot/git';
-import { listTree, MemoryWorkspace } from '@markroot/workspace';
+import { CommentStore, commentRevision } from '@recto/comments';
+import { IsomorphicGitRepository } from '@recto/git';
+import { listTree, MemoryWorkspace } from '@recto/workspace';
 import { examplePaper, suggestionBranch } from './project.js';
 import paper from './project/paper.qmd?raw';
 import bibliography from './project/references.bib?raw';

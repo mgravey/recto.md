@@ -1,5 +1,5 @@
 import { diffChars, diffWordsWithSpace, type Change } from 'diff';
-import { MarkrootError, type AuthorIdentity, type SourceRange } from '@markroot/core';
+import { RectoError, type AuthorIdentity, type SourceRange } from '@recto/core';
 
 export type ReviewDecision = 'pending' | 'accept' | 'reject';
 export interface ReviewSegment {
@@ -126,10 +126,10 @@ export function decideChange(
 }
 
 export function materializeReview(draft: ReviewDraft): string {
-  if (draft.tooLarge) throw new MarkrootError('CONFLICT', 'The comparison is too large to review change by change.');
+  if (draft.tooLarge) throw new RectoError('CONFLICT', 'The comparison is too large to review change by change.');
   const changes = new Map(draft.changes.map((change) => [change.id, change]));
   const pending = draft.changes.filter((change) => change.decision === 'pending');
-  if (pending.length) throw new MarkrootError('CONFLICT', `${pending.length} review changes still need a decision.`);
+  if (pending.length) throw new RectoError('CONFLICT', `${pending.length} review changes still need a decision.`);
   return draft.pieces
     .map((piece) => {
       if (piece.common !== undefined) return piece.common;

@@ -17,21 +17,21 @@ export function unsupportedReason(environment: {
 export function UnsupportedBrowser({ reason, onExample }: { reason: UnsupportedReason; onExample?(): void }) {
   return (
     <main className="unsupported-browser">
-      <BrandMark className="welcome-symbol" />
+      <BrandMark className="welcome-symbol" motion="intro" />
       {reason === 'insecure-context' ? (
         <>
-          <h1>Markroot needs a secure connection</h1>
+          <h1>Recto needs a secure connection</h1>
           <p>
-            Browsers only allow folder access on pages served over HTTPS or from localhost. Open Markroot from its HTTPS
+            Browsers only allow folder access on pages served over HTTPS or from localhost. Open Recto from its HTTPS
             address instead.
           </p>
         </>
       ) : (
         <>
-          <h1>Try Markroot without opening a folder</h1>
+          <h1>Try Recto without opening a folder</h1>
           <p>
-            Edit a sample paper, review suggestions and export a copy here. To work with your own folder, open Markroot
-            in desktop Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
+            Edit a sample paper, review suggestions and export a copy here. To work with your own folder, open Recto in
+            desktop Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
           </p>
           {onExample && (
             <button className="primary" onClick={onExample}>

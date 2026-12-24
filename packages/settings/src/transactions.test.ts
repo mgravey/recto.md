@@ -133,7 +133,7 @@ it('atomically assigns workspace ids across tabs without Web Locks, including as
   expect(db.values.get('workspace-ids')).toHaveLength(2);
   // Every registry write commits in a transaction that first re-checked its scope's version.
   for (const put of db.operations.filter((operation) => operation.kind === 'put')) {
-    expect(db.operations).toContainEqual({ ...put, kind: 'get', key: 'storage-version:markroot:workspace-ids' });
+    expect(db.operations).toContainEqual({ ...put, kind: 'get', key: 'storage-version:recto:workspace-ids' });
   }
 });
 
@@ -156,7 +156,7 @@ it('wraps the complete registry read and write in a shared Web Lock', async () =
     },
   });
   await settings.workspaceIdFor(folder('a'));
-  expect(request).toHaveBeenCalledWith('markroot:workspace-ids', { mode: 'exclusive' }, expect.any(Function));
+  expect(request).toHaveBeenCalledWith('recto:workspace-ids', { mode: 'exclusive' }, expect.any(Function));
 });
 
 it('migrates and remembers projects in atomic cross-tab transactions without Web Locks', async () => {
@@ -178,7 +178,7 @@ it('migrates and remembers projects in atomic cross-tab transactions without Web
   expect(db.values.get('workspace-ids')).toHaveLength(3);
   expect(db.values.has('recent-workspace')).toBe(false);
   for (const put of db.operations.filter((operation) => operation.kind === 'put'))
-    expect(db.operations).toContainEqual({ ...put, kind: 'get', key: 'storage-version:markroot:workspace-ids' });
+    expect(db.operations).toContainEqual({ ...put, kind: 'get', key: 'storage-version:recto:workspace-ids' });
 });
 
 it.each(['save', 'delete'] as const)(

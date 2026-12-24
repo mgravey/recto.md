@@ -14,7 +14,7 @@ interface Options {
 }
 
 /**
- * Passively watches `.markroot/agent/` while the folder's agent channel is off so Markroot can prompt the person to
+ * Passively watches `.recto/agent/` while the folder's agent channel is off so Recto can prompt the person to
  * activate the channel as soon as an AI agent tries to connect or send a request.
  */
 export function useAgentActivationPrompt({ enabled, workspace, intervalMs = 1500, now }: Options) {

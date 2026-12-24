@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { errorName, type AuthorIdentity, type SourceRange, type WorkspacePath } from '@markroot/core';
-import type { DocumentSession, DocumentSnapshot } from '@markroot/document';
+import { errorName, type AuthorIdentity, type SourceRange, type WorkspacePath } from '@recto/core';
+import type { DocumentSession, DocumentSnapshot } from '@recto/document';
 import {
   CommentStore,
   commentRevision,
@@ -9,9 +9,9 @@ import {
   parseComments,
   type BrokenCommentThread,
   type CommentThread,
-} from '@markroot/comments';
-import type { IsomorphicGitRepository } from '@markroot/git';
-import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
+} from '@recto/comments';
+import type { IsomorphicGitRepository } from '@recto/git';
+import { readTextForComparison, type GuardedWorkspace } from '@recto/workspace';
 import { AgentToolError } from '../agent-channel.js';
 import { useEvent } from './useEvent.js';
 
@@ -215,7 +215,7 @@ export function useComments({
           const current = session.snapshot().dirty || legacy.current.length ? await saveDocument() : session.snapshot();
           if (!current) return { result: undefined };
           if ((await readTextForComparison(workspace, current.path)) !== current.source)
-            throw new Error('The document changed outside Markroot. Reload it before commenting.');
+            throw new Error('The document changed outside Recto. Reload it before commenting.');
           await operation(store, current, await revisionOf(current.source));
           return { path: current.path, result: undefined };
         },
@@ -246,8 +246,7 @@ export function useComments({
   const createAgentComment = useEvent(
     async (path: WorkspacePath, selectRange: (source: string) => SourceRange, body: string, author: AuthorIdentity) => {
       const commentStore = agentStore();
-      const needsSave = () =>
-        new AgentToolError('unsaved-changes', `Save ${path} in Markroot before adding a comment.`);
+      const needsSave = () => new AgentToolError('unsaved-changes', `Save ${path} in Recto before adding a comment.`);
       const open = session?.path === path ? session : undefined;
       function checkOpenSource(source: string) {
         const current = open?.snapshot();
@@ -274,7 +273,7 @@ export function useComments({
     const notFound = () =>
       new AgentToolError(
         'thread-not-found',
-        `No available comment thread has ID ${id}. Save embedded comments in Markroot before replying.`,
+        `No available comment thread has ID ${id}. Save embedded comments in Recto before replying.`,
       );
     return write(commentStore, async () => {
       const path = await commentStore.threadDocument(id);
@@ -408,7 +407,7 @@ function withLegacy(sidecars: readonly CommentThread[], legacy: readonly Comment
 }
 
 function isMissing(error: unknown): boolean {
-  return errorName(error) === 'MarkrootError' && (error as { code?: string }).code === 'NOT_FOUND';
+  return errorName(error) === 'RectoError' && (error as { code?: string }).code === 'NOT_FOUND';
 }
 
 export function brokenCommentsNotice(broken: readonly BrokenCommentThread[], path: WorkspacePath): string | undefined {
@@ -418,5 +417,5 @@ export function brokenCommentsNotice(broken: readonly BrokenCommentThread[], pat
     .slice(0, 3)
     .map((item) => `${item.id} (${item.error})`)
     .join('; ');
-  return `${relevant.length} comment thread(s) could not be read and are hidden: ${listed}${relevant.length > 3 ? '; …' : ''}. Repair the files under .markroot/comments.`;
+  return `${relevant.length} comment thread(s) could not be read and are hidden: ${listed}${relevant.length > 3 ? '; …' : ''}. Repair the files under .recto/comments.`;
 }

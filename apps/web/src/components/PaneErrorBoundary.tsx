@@ -56,7 +56,7 @@ export class PaneErrorBoundary extends Component<Props, State> {
         <strong>{this.props.label} could not be displayed.</strong>
         <p>
           {chunk
-            ? 'Markroot was updated since this page loaded. Reload to get the latest version.'
+            ? 'Recto was updated since this page loaded. Reload to get the latest version.'
             : error instanceof Error
               ? error.message
               : String(error)}

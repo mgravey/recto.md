@@ -1,8 +1,8 @@
 import { observePaperLines, paperScale } from './paper-lines.js';
 import { useEffect, useRef, type CSSProperties } from 'react';
-import type { ParsedComments } from '@markroot/comments';
-import type { SourceRange } from '@markroot/core';
-import { documentBlockAt, type DocumentBlock } from '@markroot/document';
+import type { ParsedComments } from '@recto/comments';
+import type { SourceRange } from '@recto/core';
+import { documentBlockAt, type DocumentBlock } from '@recto/document';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { centerPoint, fontStack, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
 import { alignedRenderedToSource, alignedSourceToRendered, wordRangeAtOffset } from './inline-source-map.js';
@@ -653,9 +653,7 @@ export function Preview({
         {
           '--paper-zoom': paperZoom / 100,
           '--viewer-font':
-            paper && fontFamily === 'serif'
-              ? `"Markroot Paper Serif", ${fontStack(fontFamily)}`
-              : fontStack(fontFamily),
+            paper && fontFamily === 'serif' ? `"Recto Paper Serif", ${fontStack(fontFamily)}` : fontStack(fontFamily),
           '--viewer-size': `${fontSize}${paper ? 'pt' : 'px'}`,
           lineHeight: lineHeight || (paper ? 1.32 : 1.72),
         } as CSSProperties
@@ -2261,9 +2259,9 @@ function prepareFigureImages(root: HTMLElement, options: FigurePrepareOptions): 
 }
 
 function restoreLocalObjectUrls(root: HTMLElement, objectUrls: readonly string[]): void {
-  for (const element of root.querySelectorAll<HTMLElement>('[data-markroot-object-url]')) {
-    const index = Number.parseInt(element.dataset.markrootObjectUrl ?? '', 10);
-    element.removeAttribute('data-markroot-object-url');
+  for (const element of root.querySelectorAll<HTMLElement>('[data-recto-object-url]')) {
+    const index = Number.parseInt(element.dataset.rectoObjectUrl ?? '', 10);
+    element.removeAttribute('data-recto-object-url');
     if (element.tagName !== 'IMG' || !Number.isInteger(index) || index < 0 || index >= objectUrls.length) continue;
     (element as HTMLImageElement).src = objectUrls[index]!;
   }

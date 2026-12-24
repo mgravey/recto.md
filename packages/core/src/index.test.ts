@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   errorName,
   isAbortError,
-  MarkrootError,
+  RectoError,
   relativeWorkspaceReference,
   resolveWorkspaceReference,
   workspacePath,
@@ -28,7 +28,7 @@ describe('workspace references', () => {
   });
 
   it('rejects references that escape the workspace', () => {
-    expect(() => resolveWorkspaceReference(workspacePath('paper.qmd'), '../secret.png')).toThrow(MarkrootError);
+    expect(() => resolveWorkspaceReference(workspacePath('paper.qmd'), '../secret.png')).toThrow(RectoError);
   });
 });
 

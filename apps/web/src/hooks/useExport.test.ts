@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { MemoryWorkspace } from '@recto/workspace';
 import { useExport } from './useExport.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
@@ -30,7 +30,7 @@ vi.mock('../workers/export-client.js', async () => {
     },
   };
 });
-vi.mock('@markroot/export', () => ({ parseExportOptions: () => ({ htmlCss: [], typstTemplatePartials: [] }) }));
+vi.mock('@recto/export', () => ({ parseExportOptions: () => ({ htmlCss: [], typstTemplatePartials: [] }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();

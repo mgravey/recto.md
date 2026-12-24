@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { MemoryWorkspace } from '@recto/workspace';
 import { AGENT_CONNECT_PATH } from '../agent-activation.js';
 import { mountHook } from './hook-test-utils.js';
 import { useAgentActivationPrompt } from './useAgentActivationPrompt.js';

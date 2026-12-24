@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { Check, GitBranch, GitCommitHorizontal, GitCompare, RefreshCw, Undo2, X } from 'lucide-react';
-import type { WorkspacePath } from '@markroot/core';
-import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@markroot/git';
+import type { WorkspacePath } from '@recto/core';
+import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@recto/git';
 
 interface Props {
   git: IsomorphicGitRepository | undefined;
@@ -190,7 +190,7 @@ export const GitPanel = memo(function GitPanel({
           </div>
         ))}
       </div>
-      <p className="microcopy">Local repository only. Markroot never contacts a remote.</p>
+      <p className="microcopy">Local repository only. Recto never contacts a remote.</p>
     </div>
   );
 });

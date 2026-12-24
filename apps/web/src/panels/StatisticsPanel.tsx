@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { DocumentStatistics, SectionStatistics, TextStatistics } from '@markroot/rendering';
+import type { DocumentStatistics, SectionStatistics, TextStatistics } from '@recto/rendering';
 
 interface Props {
   document: DocumentStatistics | undefined;

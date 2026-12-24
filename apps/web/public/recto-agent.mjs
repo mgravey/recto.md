@@ -12,7 +12,7 @@ const CALL_TIMEOUT = 120;
 const CONNECT_TIMEOUT = 60;
 const INBOX_TIMEOUT = 30;
 const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const HELP = `Usage: node markroot-agent.mjs [--dir <directory>] <command>
+const HELP = `Usage: node recto-agent.mjs [--dir <directory>] <command>
   state
   connect [--message <text>] [--timeout <seconds>]
   call <tool> [json-args] [--wait] [--timeout <seconds>]
@@ -24,7 +24,7 @@ const HELP = `Usage: node markroot-agent.mjs [--dir <directory>] <command>
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const printJson = (data) => console.log(JSON.stringify(data, null, 2));
 const notListening = () =>
-  new Error('not-listening: Markroot is not listening. Open the folder and enable the agent channel.');
+  new Error('not-listening: Recto is not listening. Open the folder and enable the agent channel.');
 
 async function isDirectory(path) {
   try {
@@ -38,13 +38,13 @@ async function isDirectory(path) {
 async function agentDirectory(explicit) {
   if (explicit !== undefined) {
     const path = resolve(explicit);
-    const nested = join(path, '.markroot', 'agent');
+    const nested = join(path, '.recto', 'agent');
     return (await isDirectory(nested)) ? nested : path;
   }
   for (let current = process.cwd(); ; current = dirname(current)) {
-    const dir = join(current, '.markroot', 'agent');
+    const dir = join(current, '.recto', 'agent');
     if (await isDirectory(dir)) return dir;
-    if (current === dirname(current)) return join(process.cwd(), '.markroot', 'agent');
+    if (current === dirname(current)) return join(process.cwd(), '.recto', 'agent');
   }
 }
 
@@ -68,7 +68,7 @@ async function liveState(dir) {
   ) {
     throw notListening();
   }
-  if (state.protocol !== PROTOCOL) throw new Error(`unsupported-protocol: Markroot uses protocol ${state.protocol}.`);
+  if (state.protocol !== PROTOCOL) throw new Error(`unsupported-protocol: Recto uses protocol ${state.protocol}.`);
   return state;
 }
 
@@ -144,7 +144,7 @@ async function connectToTab(dir, details, timeout, signal) {
     const current = await readJson(connectPath);
     if (current?.id === id) await rm(connectPath, { force: true });
   }
-  if (!state) throw new Error('not-listening: Markroot did not activate the agent channel in time.');
+  if (!state) throw new Error('not-listening: Recto did not activate the agent channel in time.');
   return { listening: true, session: state.session };
 }
 
@@ -185,7 +185,7 @@ async function callTool(dir, tool, args, timeout, signal, wait = false) {
         if (value !== undefined) return value;
         const current = await liveState(dir);
         if (current.session !== session) {
-          throw new Error('stale-session: Markroot reconnected while waiting for the response.');
+          throw new Error('stale-session: Recto reconnected while waiting for the response.');
         }
         return undefined;
       },
@@ -196,13 +196,13 @@ async function callTool(dir, tool, args, timeout, signal, wait = false) {
     await rm(temporary, { force: true });
     await rm(request, { force: true });
   }
-  if (reply === undefined) throw new Error(`timeout: Markroot did not answer "${tool}" in ${timeout / 1000} seconds.`);
+  if (reply === undefined) throw new Error(`timeout: Recto did not answer "${tool}" in ${timeout / 1000} seconds.`);
   await rm(response, { force: true });
   if (reply?.protocol !== PROTOCOL || reply.id !== id || typeof reply.ok !== 'boolean') {
-    throw new Error('invalid-response: Markroot returned an invalid response.');
+    throw new Error('invalid-response: Recto returned an invalid response.');
   }
   if (!reply.ok)
-    throw new Error(`${reply.error?.code ?? 'failed'}: ${reply.error?.message ?? 'The Markroot tool failed.'}`);
+    throw new Error(`${reply.error?.code ?? 'failed'}: ${reply.error?.message ?? 'The Recto tool failed.'}`);
   return reply.result ?? null;
 }
 
@@ -245,15 +245,15 @@ async function doneInbox(dir, id) {
 
 const NO_ARGS = { type: 'object', properties: {}, additionalProperties: false };
 const STATUS = {
-  name: 'markroot_status',
-  description: 'Check whether the Markroot tab is listening for this folder.',
+  name: 'recto_status',
+  description: 'Check whether the Recto tab is listening for this folder.',
   inputSchema: NO_ARGS,
   annotations: { readOnlyHint: true },
 };
 const CONNECT_TOOL = {
-  name: 'markroot_connect',
+  name: 'recto_connect',
   description:
-    'Ask the open Markroot tab to prompt the person to activate the agent channel for this folder, then wait until it is listening.',
+    'Ask the open Recto tab to prompt the person to activate the agent channel for this folder, then wait until it is listening.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -296,9 +296,9 @@ async function mcpCall(dir, params, signal) {
     const { name, arguments: args = {} } = params ?? {};
     if (!isObject(args)) throw new Error('invalid-args: Tool arguments must be an object.');
     let result;
-    if (name === 'markroot_connect') {
+    if (name === 'recto_connect') {
       result = await connectToTab(dir, args, timeoutMs(args.timeout, CONNECT_TIMEOUT), signal);
-    } else if (name === 'markroot_status' || INBOX_TOOLS.some((tool) => tool.name === name)) {
+    } else if (name === 'recto_status' || INBOX_TOOLS.some((tool) => tool.name === name)) {
       await liveState(dir);
       if (name === 'inbox_wait') result = await waitInbox(dir, timeoutMs(args.timeout, INBOX_TIMEOUT), signal);
       else if (name === 'inbox_done') result = await doneInbox(dir, args.id);
@@ -340,7 +340,7 @@ async function serveMcp(dir) {
           result = {
             protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_VERSIONS[0],
             capabilities: { tools: {} },
-            serverInfo: { name: 'markroot', version: '1.0.0' },
+            serverInfo: { name: 'recto', version: '1.0.0' },
           };
           break;
         case 'ping':

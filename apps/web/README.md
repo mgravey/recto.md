@@ -1,4 +1,4 @@
-# Markroot web app
+# Recto web app
 
 This React/TypeScript app opens local Markdown and Quarto documents in the browser.
 Run `pnpm dev` from the repository root to start it, and `pnpm check` before committing.
@@ -30,5 +30,5 @@ React, CodeMirror and KaTeX have separate vendor chunks for browser caching; the
 are still required by the initial app and are not counted as deferred code.
 
 Keep `base: './'` in Vite: lazy chunks, export workers and `export-smoke.html` must
-resolve from both the site root and `/markroot/`. Compare chunk sizes with `pnpm build`;
+resolve from both the site root and `/recto/`. Compare chunk sizes with `pnpm build`;
 keep optional bundle reports in `.bundle-analysis/` (ignored).

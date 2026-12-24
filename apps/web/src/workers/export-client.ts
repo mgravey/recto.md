@@ -1,5 +1,5 @@
-import type { OperationContext } from '@markroot/core';
-import type { ExportFormat, Exporter, ExportRequest, ExportResult } from '@markroot/export';
+import type { OperationContext } from '@recto/core';
+import type { ExportFormat, Exporter, ExportRequest, ExportResult } from '@recto/export';
 import type { ExportWorkerRequest, ExportWorkerResponse } from './export.protocol.js';
 
 interface PendingExport {
@@ -12,7 +12,7 @@ interface PendingExport {
 export type ExportWorkerFactory = () => Worker;
 
 const spawnExportWorker: ExportWorkerFactory = () =>
-  new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module', name: 'markroot-export' });
+  new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module', name: 'recto-export' });
 
 /**
  * Runs exports in a lazily created worker. terminate() only stops the current worker: the next export spawns a

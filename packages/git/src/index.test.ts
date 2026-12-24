@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { vi } from 'vitest';
 import { getConfig, init, readTree, resolveRef, setConfig, updateIndex } from 'isomorphic-git';
-import { MarkrootError, workspacePath } from '@markroot/core';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { RectoError, workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
 import { createGitFs, IsomorphicGitRepository } from './index.js';
 import { ensureGitBuffer } from './buffer-runtime.js';
 
@@ -11,7 +11,7 @@ describe('IsomorphicGitRepository', () => {
     const runtime = {} as typeof globalThis & { Buffer?: typeof Buffer };
     ensureGitBuffer(runtime);
     expect(runtime.Buffer).toBeDefined();
-    expect(runtime.Buffer.from('Markroot').toString('utf8')).toBe('Markroot');
+    expect(runtime.Buffer.from('Recto').toString('utf8')).toBe('Recto');
   });
 
   it('uses the workspace as the real repository store', async () => {
@@ -73,8 +73,8 @@ describe('IsomorphicGitRepository', () => {
     const workspace = new MemoryWorkspace();
     await init({ fs: createGitFs(workspace), dir: '/repo', defaultBranch: 'main' });
     const paper = workspacePath('paper.md');
-    const comment = workspacePath('.markroot/comments/thread/messages/reply.yaml');
-    const unrelated = workspacePath('.markroot/comments/other/thread.yaml');
+    const comment = workspacePath('.recto/comments/thread/messages/reply.yaml');
+    const unrelated = workspacePath('.recto/comments/other/thread.yaml');
     const author = { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' };
     await workspace.writeFile(paper, '# Paper\n');
     const repository = new IsomorphicGitRepository(workspace);
@@ -283,9 +283,9 @@ describe('IsomorphicGitRepository', () => {
   });
 
   it('excludes ignored untracked sidecars from candidates instead of failing every commit', async () => {
-    const { workspace, repository } = await repo({ 'paper.md': '# First\n', '.gitignore': '.markroot/\n*.log\n' });
+    const { workspace, repository } = await repo({ 'paper.md': '# First\n', '.gitignore': '.recto/\n*.log\n' });
     const paper = workspacePath('paper.md');
-    const sidecar = workspacePath('.markroot/comments/t/thread.yaml');
+    const sidecar = workspacePath('.recto/comments/t/thread.yaml');
     await workspace.writeFile(paper, '# Revised\n');
     await workspace.writeFile(sidecar, 'id: t\n');
     const candidate = await repository.prepareCommitCandidate(paper, [sidecar]);
@@ -375,12 +375,12 @@ describe('IsomorphicGitRepository', () => {
     const read = workspace.readBytes.bind(workspace);
     let lockReads = 0;
     const spy = vi.spyOn(workspace, 'readBytes').mockImplementation(async (path) => {
-      if (path === lock && ++lockReads === 3) throw new MarkrootError('PERMISSION_DENIED', 'cannot verify owner');
+      if (path === lock && ++lockReads === 3) throw new RectoError('PERMISSION_DENIED', 'cannot verify owner');
       return read(path);
     });
     await repository.stage(workspacePath('paper.md'));
     spy.mockRestore();
-    expect(await workspace.readFile(lock)).toMatch(/^markroot:/);
+    expect(await workspace.readFile(lock)).toMatch(/^recto:/);
   });
 
   it('cleans up an owned token after a failed mutation', async () => {
@@ -467,7 +467,7 @@ describe('IsomorphicGitRepository', () => {
     expect(await repository.diff(workspacePath('missing.md'))).not.toContain('@@');
     const read = workspace.readBytes.bind(workspace);
     vi.spyOn(workspace, 'readBytes').mockImplementation(async (path) => {
-      if (path === 'paper.md') throw new MarkrootError('PERMISSION_DENIED', 'denied');
+      if (path === 'paper.md') throw new RectoError('PERMISSION_DENIED', 'denied');
       return read(path);
     });
     await expect(repository.diff(workspacePath('paper.md'))).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });

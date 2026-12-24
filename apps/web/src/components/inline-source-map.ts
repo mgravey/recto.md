@@ -1,4 +1,4 @@
-import type { SourceRange } from '@markroot/core';
+import type { SourceRange } from '@recto/core';
 
 interface ProjectedSource {
   readonly text: string;

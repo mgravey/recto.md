@@ -1,5 +1,5 @@
-import type { OperationContext, WorkspacePath } from '@markroot/core';
-import type { ProjectWorkspace } from '@markroot/workspace';
+import type { OperationContext, WorkspacePath } from '@recto/core';
+import type { ProjectWorkspace } from '@recto/workspace';
 
 export interface CitationRecord {
   readonly key: string;

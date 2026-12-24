@@ -347,7 +347,7 @@ export class UndoTree {
     if (match) this.checkout(match.id);
     else {
       this.groupable = false;
-      this.record(textEdit(this.text, text), { origin: 'external', label: 'Changed outside Markroot' });
+      this.record(textEdit(this.text, text), { origin: 'external', label: 'Changed outside Recto' });
       this.groupable = false;
     }
     return this.currentId;

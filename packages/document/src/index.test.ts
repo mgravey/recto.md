@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { workspacePath } from '@markroot/core';
+import { workspacePath } from '@recto/core';
 import { documentBlockAt, DocumentSession, mapDocumentBlocks, searchDocument, splitLines } from './index.js';
 
 describe('DocumentSession', () => {

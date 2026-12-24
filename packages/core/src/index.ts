@@ -11,7 +11,7 @@ export function workspacePath(value: string): WorkspacePath {
     normalized.endsWith('/') ||
     normalized.split('/').some((part) => !part || part === '.' || part === '..')
   ) {
-    throw new MarkrootError('INVALID_PATH', `Unsafe workspace path: ${value}`);
+    throw new RectoError('INVALID_PATH', `Unsafe workspace path: ${value}`);
   }
   return normalized as WorkspacePath;
 }
@@ -24,7 +24,7 @@ export function resolveWorkspaceReference(documentPath: WorkspacePath, reference
   try {
     decoded = decodeURIComponent(pathOnly);
   } catch (cause) {
-    throw new MarkrootError('INVALID_PATH', `Invalid encoded workspace reference: ${reference}`, undefined, { cause });
+    throw new RectoError('INVALID_PATH', `Invalid encoded workspace reference: ${reference}`, undefined, { cause });
   }
   const absoluteFromRoot = decoded.startsWith('/');
   const parts = absoluteFromRoot ? [] : documentPath.split('/').slice(0, -1);
@@ -32,7 +32,7 @@ export function resolveWorkspaceReference(documentPath: WorkspacePath, reference
     if (!part || part === '.') continue;
     if (part === '..') {
       if (!parts.length)
-        throw new MarkrootError('INVALID_PATH', `Workspace reference escapes the selected folder: ${reference}`);
+        throw new RectoError('INVALID_PATH', `Workspace reference escapes the selected folder: ${reference}`);
       parts.pop();
     } else parts.push(part);
   }
@@ -61,7 +61,7 @@ export type ErrorCode =
   | 'RENDER_ERROR'
   | 'EXPORT_ERROR';
 
-export class MarkrootError extends Error {
+export class RectoError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
@@ -69,7 +69,7 @@ export class MarkrootError extends Error {
     options?: ErrorOptions,
   ) {
     super(message, options);
-    this.name = 'MarkrootError';
+    this.name = 'RectoError';
   }
 }
 
@@ -101,7 +101,7 @@ export interface AuthorIdentity {
 }
 
 export function throwIfAborted(context?: OperationContext): void {
-  if (context?.signal?.aborted) throw new MarkrootError('ABORTED', 'Operation cancelled.');
+  if (context?.signal?.aborted) throw new RectoError('ABORTED', 'Operation cancelled.');
 }
 
 /** Reads `error.name` without `instanceof`, so DOMExceptions from other realms (workers, test environments) still match. */

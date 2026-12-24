@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement, type ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
-import type { ReviewChange, ReviewDraft } from '@markroot/review';
+import type { ReviewChange, ReviewDraft } from '@recto/review';
 import { button, click, mountUi } from '../../test/ui-test-utils.js';
 import { ReviewPanel } from './ReviewPanel.js';
 

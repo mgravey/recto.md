@@ -30,8 +30,8 @@ import {
   type WalkerEntry,
 } from 'isomorphic-git';
 import { createTwoFilesPatch } from 'diff';
-import { MarkrootError, workspacePath, type AuthorIdentity, type WorkspacePath } from '@markroot/core';
-import type { MemoryWorkspace, ProjectWorkspace, WorkspaceStat } from '@markroot/workspace';
+import { RectoError, workspacePath, type AuthorIdentity, type WorkspacePath } from '@recto/core';
+import type { MemoryWorkspace, ProjectWorkspace, WorkspaceStat } from '@recto/workspace';
 
 const DIR = '/repo';
 const INDEX_LOCK = workspacePath('.git/index.lock');
@@ -121,13 +121,13 @@ export class IsomorphicGitRepository implements GitRepository {
     try {
       dotGit = await this.workspace.stat(workspacePath('.git'));
     } catch (cause) {
-      throw new MarkrootError('GIT_ERROR', 'The selected folder is not a Git repository.', undefined, { cause });
+      throw new RectoError('GIT_ERROR', 'The selected folder is not a Git repository.', undefined, { cause });
     }
     if (dotGit.kind !== 'directory')
-      throw new MarkrootError('NOT_SUPPORTED', 'Linked worktrees and gitdir files are not supported in this release.');
+      throw new RectoError('NOT_SUPPORTED', 'Linked worktrees and gitdir files are not supported in this release.');
     const config = await this.workspace.readFile(workspacePath('.git/config')).catch(() => '');
     if (/objectFormat\s*=\s*sha256/i.test(config))
-      throw new MarkrootError('NOT_SUPPORTED', 'SHA-256 repositories are not supported in this release.');
+      throw new RectoError('NOT_SUPPORTED', 'SHA-256 repositories are not supported in this release.');
   }
 
   async fingerprint(): Promise<string> {
@@ -164,7 +164,7 @@ export class IsomorphicGitRepository implements GitRepository {
     try {
       current = await this.workspace.readBytes(path);
     } catch (error) {
-      if (!(error instanceof MarkrootError && error.code === 'NOT_FOUND')) throw error;
+      if (!(error instanceof RectoError && error.code === 'NOT_FOUND')) throw error;
     }
     return createPatch(path, base, current, 'working tree');
   }
@@ -185,7 +185,7 @@ export class IsomorphicGitRepository implements GitRepository {
     for (const path of requested)
       if (!tracked.has(path) && (await isIgnored({ fs: this.fs, dir: DIR, filepath: path }))) ignored.push(path);
     if (ignored.includes(openPath))
-      throw new MarkrootError(
+      throw new RectoError(
         'GIT_ERROR',
         `${openPath} is ignored by .gitignore and is not tracked, so it cannot be committed.`,
       );
@@ -210,13 +210,13 @@ export class IsomorphicGitRepository implements GitRepository {
     if (!author.email) throw new Error('A Git author email is required.');
     return this.withMutation(async () => {
       if ((await this.fingerprint()) !== candidate.repositoryFingerprint)
-        throw new MarkrootError(
+        throw new RectoError(
           'CONFLICT',
           'The repository changed while the commit message was being prepared. Generate it again.',
         );
       const openBytes = await this.workspace.readBytes(candidate.openPath).catch(() => undefined);
       if (!openBytes || (await hashBlob({ object: openBytes })).oid !== candidate.openFileOid)
-        throw new MarkrootError(
+        throw new RectoError(
           'CONFLICT',
           'The open file changed while the commit message was being prepared. Save and generate it again.',
         );
@@ -227,7 +227,7 @@ export class IsomorphicGitRepository implements GitRepository {
         for (const path of candidate.worktreePaths ?? [candidate.openPath]) await this.stageUnlocked(path);
         const staged = await this.candidateDiff();
         if ((await hashBlob({ object: staged.diff })).oid !== candidate.diffOid)
-          throw new MarkrootError(
+          throw new RectoError(
             'CONFLICT',
             'The staged changes no longer match the proposed commit. Generate the message again.',
           );
@@ -254,7 +254,7 @@ export class IsomorphicGitRepository implements GitRepository {
     await this.withMutation(async () => {
       const tracked = (await listFiles({ fs: this.fs, dir: DIR })).includes(path);
       if (!tracked && (await isIgnored({ fs: this.fs, dir: DIR, filepath: path })))
-        throw new MarkrootError('GIT_ERROR', `${path} is ignored by .gitignore.`);
+        throw new RectoError('GIT_ERROR', `${path} is ignored by .gitignore.`);
       await this.stageUnlocked(path);
     });
   }
@@ -303,7 +303,7 @@ export class IsomorphicGitRepository implements GitRepository {
   async renameBranch(from: string, to: string): Promise<void> {
     const source = from.trim();
     const target = to.trim();
-    if (!source || !target) throw new MarkrootError('GIT_ERROR', 'Both branch names are required.');
+    if (!source || !target) throw new RectoError('GIT_ERROR', 'Both branch names are required.');
     if (source === target) return;
     await this.withMutation(async () => {
       await renameBranch({ fs: this.fs, dir: DIR, oldref: source, ref: target });
@@ -325,7 +325,7 @@ export class IsomorphicGitRepository implements GitRepository {
 
   async previewMerge(theirs: string): Promise<MergePreview> {
     const ours = await this.currentBranch();
-    if (!ours) throw new MarkrootError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
+    if (!ours) throw new RectoError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
     try {
       const result = await merge({ fs: this.fs, dir: DIR, ours, theirs, dryRun: true, abortOnConflict: true });
       return { ours, theirs, clean: true, result };
@@ -337,9 +337,9 @@ export class IsomorphicGitRepository implements GitRepository {
   async merge(theirs: string, author: AuthorIdentity, message?: string): Promise<string | undefined> {
     if (!author.email) throw new Error('A Git author email is required.');
     const ours = await this.currentBranch();
-    if (!ours) throw new MarkrootError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
+    if (!ours) throw new RectoError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
     return this.withMutation(async () => {
-      if (await this.dirty()) throw new MarkrootError('CONFLICT', 'Commit or discard local changes before merging.');
+      if (await this.dirty()) throw new RectoError('CONFLICT', 'Commit or discard local changes before merging.');
       const before = await resolveRef({ fs: this.fs, dir: DIR, ref: ours });
       // isomorphic-git only moves the branch (and writes the merge commit); index and files stay behind.
       const result = await merge({
@@ -376,7 +376,7 @@ export class IsomorphicGitRepository implements GitRepository {
     await this.validate();
     const run = async () => {
       const conflict = () =>
-        new MarkrootError(
+        new RectoError(
           'CONFLICT',
           'Another Git process is using this repository (.git/index.lock exists). If none is running, delete .git/index.lock and try again.',
         );
@@ -384,7 +384,7 @@ export class IsomorphicGitRepository implements GitRepository {
         await this.workspace.stat(INDEX_LOCK).then(
           () => true,
           (error: unknown) => {
-            if (error instanceof MarkrootError && error.code === 'NOT_FOUND') return false;
+            if (error instanceof RectoError && error.code === 'NOT_FOUND') return false;
             throw error;
           },
         )
@@ -394,7 +394,7 @@ export class IsomorphicGitRepository implements GitRepository {
         try {
           return new TextDecoder().decode(await this.workspace.readBytes(INDEX_LOCK));
         } catch (error) {
-          if (error instanceof MarkrootError && error.code === 'NOT_FOUND') return undefined;
+          if (error instanceof RectoError && error.code === 'NOT_FOUND') return undefined;
           throw error;
         }
       };
@@ -402,7 +402,7 @@ export class IsomorphicGitRepository implements GitRepository {
       // check and write (or ownership read and remove). Recheck as late as possible, verify our
       // unique token after writing, and never remove a lock whose ownership we cannot prove.
       if ((await readOwner()) !== undefined) throw conflict();
-      const token = `markroot:${crypto.randomUUID()}`;
+      const token = `recto:${crypto.randomUUID()}`;
       await this.workspace.writeBytes(INDEX_LOCK, new TextEncoder().encode(token));
       try {
         if ((await readOwner()) !== token) throw conflict();
@@ -575,7 +575,7 @@ export function createGitFs(workspace: ProjectWorkspace, options: GitFsOptions =
     return clean && clean !== '.' ? workspacePath(clean) : undefined;
   };
   const nodeError = (error: unknown): never => {
-    const source = error instanceof MarkrootError ? error : new MarkrootError('WORKSPACE_ERROR', String(error));
+    const source = error instanceof RectoError ? error : new RectoError('WORKSPACE_ERROR', String(error));
     const wrapped = Object.assign(new Error(source.message), {
       code: source.code === 'NOT_FOUND' ? 'ENOENT' : source.code === 'CONFLICT' ? 'EEXIST' : 'EIO',
     });

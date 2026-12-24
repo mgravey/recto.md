@@ -1,5 +1,5 @@
-import type { ParsedComments } from '@markroot/comments';
-import type { AuthorIdentity, SourceRange, WorkspacePath } from '@markroot/core';
+import type { ParsedComments } from '@recto/comments';
+import type { AuthorIdentity, SourceRange, WorkspacePath } from '@recto/core';
 import { AgentToolError, lineAndColumn, type AgentArgs } from './agent-channel.js';
 import type { AgentTool, AgentToolDependencies } from './agent-tools.js';
 

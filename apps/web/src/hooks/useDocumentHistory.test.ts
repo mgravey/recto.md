@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { historyKey, UndoTree, type HistoryBackend, type HistoryJSON } from '@markroot/history';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { historyKey, UndoTree, type HistoryBackend, type HistoryJSON } from '@recto/history';
 import { isHistoryShortcut, useDocumentHistory } from './useDocumentHistory.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 

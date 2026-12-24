@@ -1,4 +1,4 @@
-import type { SourceRange } from '@markroot/core';
+import type { SourceRange } from '@recto/core';
 
 export type PointerOrigin = 'source' | 'preview';
 

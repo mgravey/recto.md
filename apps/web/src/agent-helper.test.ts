@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const helper = fileURLToPath(new URL('../public/markroot-agent.mjs', import.meta.url));
+const helper = fileURLToPath(new URL('../public/recto-agent.mjs', import.meta.url));
 const exec = promisify(execFile);
 const tool = {
   name: 'state',
@@ -31,7 +31,7 @@ function inboxItem(id: string, createdAt: string) {
   };
 }
 
-describe('Markroot agent helper', () => {
+describe('Recto agent helper', () => {
   let project: string;
   let dir: string;
 
@@ -44,8 +44,8 @@ describe('Markroot agent helper', () => {
   const cli = (...args: string[]) => exec(process.execPath, [helper, ...args], { cwd: project, timeout: 5000 });
 
   beforeEach(async () => {
-    project = await mkdtemp(join(tmpdir(), 'markroot-agent-'));
-    dir = join(project, '.markroot', 'agent');
+    project = await mkdtemp(join(tmpdir(), 'recto-agent-'));
+    dir = join(project, '.recto', 'agent');
     await Promise.all(
       ['requests', 'responses', 'inbox'].map((subdir) => mkdir(join(dir, subdir), { recursive: true })),
     );
@@ -134,7 +134,7 @@ describe('Markroot agent helper', () => {
 
   it('refuses a stale or missing heartbeat and aborts a call when the tab disappears', async () => {
     await json('state.json', state(31_000));
-    const offline = { code: 1, stderr: expect.stringContaining('Markroot is not listening') };
+    const offline = { code: 1, stderr: expect.stringContaining('Recto is not listening') };
     await expect(cli('state')).rejects.toMatchObject(offline);
     await expect(cli('call', 'state')).rejects.toMatchObject(offline);
     expect(await readdir(join(dir, 'requests'))).toEqual([]);
@@ -212,22 +212,17 @@ describe('Markroot agent helper', () => {
       ).toMatchObject({
         protocolVersion: '2025-06-18',
         capabilities: { tools: {} },
-        serverInfo: { name: 'markroot' },
+        serverInfo: { name: 'recto' },
       });
       send({ method: 'notifications/initialized' });
       expect(await rpc('tools/list')).toMatchObject({
-        tools: [
-          { name: 'markroot_status' },
-          { name: 'markroot_connect' },
-          { name: 'inbox_wait' },
-          { name: 'inbox_done' },
-        ],
+        tools: [{ name: 'recto_status' }, { name: 'recto_connect' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
       });
       await json('tools.json', { protocol: 1, tools: [tool, { ...tool, name: 'inbox_done', readOnly: false }] });
       expect(await rpc('tools/list')).toEqual({
         tools: [
           expect.objectContaining({ name: 'state', annotations: { readOnlyHint: true } }),
-          expect.objectContaining({ name: 'markroot_connect' }),
+          expect.objectContaining({ name: 'recto_connect' }),
           expect.objectContaining({ name: 'inbox_wait' }),
           expect.objectContaining({ name: 'inbox_done' }),
         ],
@@ -251,11 +246,11 @@ describe('Markroot agent helper', () => {
 
       await rm(join(dir, 'state.json'));
       expect(await rpc('tools/list')).toMatchObject({
-        tools: [{ name: 'state' }, { name: 'markroot_connect' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
+        tools: [{ name: 'state' }, { name: 'recto_connect' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
       });
       expect(await rpc('tools/call', { name: 'state' })).toMatchObject({
         isError: true,
-        content: [{ type: 'text', text: expect.stringContaining('Markroot is not listening') }],
+        content: [{ type: 'text', text: expect.stringContaining('Recto is not listening') }],
       });
       expect(messages.size).toBe(id);
     } finally {

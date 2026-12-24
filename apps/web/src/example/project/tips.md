@@ -21,6 +21,6 @@ Open [the paper](paper.qmd) to try these features. Download the project to keep 
 
 - `references.bib` holds the bibliography. The dataset is fictional. The Newton paper is real.
 - `figures/tea-cooling.svg` uses CSS to animate the chart. It adapts to light and dark themes and shows the complete chart immediately when reduced motion is enabled.
-- Comments are saved in `.markroot/comments/`, next to your documents.
+- Comments are saved in `.recto/comments/`, next to your documents.
 
 When you are ready, open a folder of your own and start writing.

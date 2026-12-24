@@ -5,8 +5,8 @@ import { keymap } from 'prosemirror-keymap';
 import { defaultMarkdownParser, defaultMarkdownSerializer } from 'prosemirror-markdown';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import type { DocumentBlock, DocumentSnapshot } from '@markroot/document';
-import { maskMarkdownHtmlComments } from '@markroot/rendering';
+import type { DocumentBlock, DocumentSnapshot } from '@recto/document';
+import { maskMarkdownHtmlComments } from '@recto/rendering';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { centerPoint, fontStack, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
 

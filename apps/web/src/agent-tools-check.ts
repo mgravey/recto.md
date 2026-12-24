@@ -1,4 +1,4 @@
-import { workspacePath } from '@markroot/core';
+import { workspacePath } from '@recto/core';
 import { AgentToolError } from './agent-channel.js';
 import type { AgentTool, AgentToolDependencies } from './agent-tools.js';
 

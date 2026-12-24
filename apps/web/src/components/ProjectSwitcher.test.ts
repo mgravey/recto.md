@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RecentProject } from '@markroot/settings';
+import type { RecentProject } from '@recto/settings';
 import { ProjectSwitcher, RecentProjects } from './ProjectSwitcher.js';
 
 const projects: readonly RecentProject[] = ['paper', 'notes'].map((name) => ({

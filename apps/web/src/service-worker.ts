@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// Bundled on its own into dist/sw.js by the `markroot-service-worker` Vite plugin (see vite.config.ts).
+// Bundled on its own into dist/sw.js by the `recto-service-worker` Vite plugin (see vite.config.ts).
 import {
   ENGINE_CACHE,
   PREFETCH_HEADER,
@@ -10,10 +10,10 @@ import {
   type ServiceWorkerMessage,
 } from './offline-protocol.js';
 
-declare const __MARKROOT_OFFLINE_MANIFEST__: OfflineManifest;
+declare const __RECTO_OFFLINE_MANIFEST__: OfflineManifest;
 declare const self: ServiceWorkerGlobalScope;
 
-const manifest = __MARKROOT_OFFLINE_MANIFEST__;
+const manifest = __RECTO_OFFLINE_MANIFEST__;
 const shellCache = shellCacheName(manifest.version);
 const scope = () => new URL(self.registration.scope);
 const absolute = (path: string) => new URL(path, scope()).href;

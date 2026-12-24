@@ -2,9 +2,9 @@
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSelector, locateComments, type CommentThread } from '@markroot/comments';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession, type DocumentBlock } from '@markroot/document';
+import { createSelector, locateComments, type CommentThread } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import { DocumentSession, type DocumentBlock } from '@recto/document';
 import { PairedPointerStore } from '../hooks/pointer-store.js';
 import { Preview } from './Preview.js';
 
@@ -131,7 +131,7 @@ describe('Preview', () => {
     const sheets = shadow.querySelector('.paper-sheets')!;
     expect(host.classList.contains('paper')).toBe(true);
     expect(host.style.lineHeight).toBe('1.32');
-    expect(host.style.getPropertyValue('--viewer-font')).toContain('Markroot Paper Serif');
+    expect(host.style.getPropertyValue('--viewer-font')).toContain('Recto Paper Serif');
     expect(sheets.getAttribute('aria-hidden')).toBe('true');
     expect(sheets.childElementCount).toBe(2);
     expect(shadow.querySelector('p')).toBe(paragraph);
@@ -187,7 +187,7 @@ describe('Preview', () => {
   });
 
   it('sanitizes HTML, gates remote images, and shows a fallback for broken local figures', () => {
-    const local = 'blob:http://localhost/markroot-figure';
+    const local = 'blob:http://localhost/recto-figure';
     const remote = 'https://example.org/graph.png';
     const { host, shadow, render } = mount({
       html: `<p onclick="alert(1)" style="color:red">A result.</p>
@@ -709,8 +709,8 @@ describe('Preview', () => {
   });
 
   it('shows a single Pause / Play / Reload button only for animated SVGs and updates theme without restarting', () => {
-    const animatedUrl = 'blob:http://localhost/markroot-animated-svg';
-    const staticUrl = 'blob:http://localhost/markroot-static-svg';
+    const animatedUrl = 'blob:http://localhost/recto-animated-svg';
+    const staticUrl = 'blob:http://localhost/recto-static-svg';
     const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
       <style>
         text { fill: #202124; }

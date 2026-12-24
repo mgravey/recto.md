@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DocumentSession } from '@markroot/document';
-import { workspacePath } from '@markroot/core';
+import { DocumentSession } from '@recto/document';
+import { workspacePath } from '@recto/core';
 import { BasicDocumentEngine, DocumentStatisticsCalculator, countWords, documentStatistics } from './index.js';
 
 const citation = {

@@ -1,10 +1,5 @@
 import { parseDocument, visit } from 'yaml';
-import {
-  relativeWorkspaceReference,
-  resolveWorkspaceReference,
-  workspacePath,
-  type WorkspacePath,
-} from '@markroot/core';
+import { relativeWorkspaceReference, resolveWorkspaceReference, workspacePath, type WorkspacePath } from '@recto/core';
 import {
   closesCodeFence,
   mapDocumentBlocks,
@@ -12,7 +7,7 @@ import {
   splitLines,
   type DocumentBlock,
   type DocumentSnapshot,
-} from '@markroot/document';
+} from '@recto/document';
 
 /** Shared by the preview renderer and app resource collector; paths never escape the selected workspace. */
 export interface DocumentResourceReference {
@@ -426,7 +421,7 @@ function chunkFigure(chunk: StaticChunk): string {
   }
   return [
     `::: {${attributes[0]!}}`,
-    '*Figure not available: Markroot does not run code.*',
+    '*Figure not available: Recto does not run code.*',
     ...(caption ? ['', caption] : []),
     ':::',
   ].join('\n');

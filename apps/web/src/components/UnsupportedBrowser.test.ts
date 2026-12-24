@@ -19,6 +19,6 @@ it('names the browsers to use', () => {
   expect(container.textContent).toContain('Google Chrome, Microsoft Edge');
   expect(container.textContent).toContain('Firefox and Safari do not offer folder access yet');
   act(() => root.render(createElement(UnsupportedBrowser, { reason: 'insecure-context' })));
-  expect(container.querySelector('h1')?.textContent).toBe('Markroot needs a secure connection');
+  expect(container.querySelector('h1')?.textContent).toBe('Recto needs a secure connection');
   act(() => root.unmount());
 });

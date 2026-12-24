@@ -1,6 +1,6 @@
-import { workspacePath, type SourceRange, type WorkspacePath } from '@markroot/core';
-import type { DocumentSnapshot } from '@markroot/document';
-import type { ExportFormat } from '@markroot/export';
+import { workspacePath, type SourceRange, type WorkspacePath } from '@recto/core';
+import type { DocumentSnapshot } from '@recto/document';
+import type { ExportFormat } from '@recto/export';
 import {
   AgentToolError,
   MAX_SELECTION_TEXT,
@@ -95,7 +95,7 @@ export interface AgentToolDependencies {
   readonly exportDocument: (format: ExportFormat, path: WorkspacePath) => Promise<ExportOutcome>;
   readonly exportBusy: () => boolean;
   readonly notify: (message: string) => void;
-  /** Opens Markroot search on a literal phrase and returns the number of source matches. */
+  /** Opens Recto search on a literal phrase and returns the number of source matches. */
   readonly search: (query: string) => number;
   readonly checkDisk: () => Promise<string | undefined>;
   readonly checkState: () =>
@@ -106,7 +106,7 @@ export interface AgentToolDependencies {
 }
 
 /**
- * One tool an agent can call. The same definition serves the file channel (`.markroot/agent/requests/`) and WebMCP
+ * One tool an agent can call. The same definition serves the file channel (`.recto/agent/requests/`) and WebMCP
  * (`document.modelContext`), so both kinds of agent see the same tools.
  */
 export interface AgentTool {
@@ -177,7 +177,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       title: 'Save the open document',
       description: 'Saves the open document. result.saved is false if there was nothing to save.',
       inputSchema: NO_ARGS,
-      notice: () => 'An AI agent asked Markroot to save the open document.',
+      notice: () => 'An AI agent asked Recto to save the open document.',
       async run() {
         const current = deps.snapshot();
         if (!current) throw new AgentToolError('no-document', 'No document is open.');
@@ -185,7 +185,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
         await deps.save();
         const after = deps.snapshot();
         if (after?.path === current.path && after.dirty && after.revision === current.revision)
-          throw new AgentToolError('not-saved', `${current.path} could not be saved. Markroot shows the reason.`);
+          throw new AgentToolError('not-saved', `${current.path} could not be saved. Recto shows the reason.`);
         return { path: current.path, saved: true };
       },
     },
@@ -193,7 +193,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       name: 'export',
       title: 'Export a document',
       description:
-        "Exports a document with Markroot's Pandoc/Typst engine and writes the file beside it. Unsaved edits are included for the open document.",
+        "Exports a document with Recto's Pandoc/Typst engine and writes the file beside it. Unsaved edits are included for the open document.",
       inputSchema: {
         type: 'object',
         properties: { format: { type: 'string', enum: EXPORT_FORMATS }, path: PATH_ARG },
@@ -223,7 +223,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
     {
       name: 'notify',
       title: 'Show a message',
-      description: "Shows a short message in Markroot's status line.",
+      description: "Shows a short message in Recto's status line.",
       inputSchema: {
         type: 'object',
         properties: { message: { type: 'string', minLength: 1, maxLength: MAX_NOTICE } },
@@ -242,7 +242,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       name: 'search',
       title: 'Search the open document',
       description:
-        'Opens Markroot search, highlights a literal phrase in both panes, and returns only the number of source matches.',
+        'Opens Recto search, highlights a literal phrase in both panes, and returns only the number of source matches.',
       inputSchema: {
         type: 'object',
         properties: { query: { type: 'string', minLength: 1, maxLength: MAX_QUERY } },

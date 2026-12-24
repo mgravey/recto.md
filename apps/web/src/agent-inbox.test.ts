@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
 import { AGENT_INBOX, AgentInbox, type AgentInboxContext } from './agent-inbox.js';
 import { agentSelection } from './agent-tools.js';
 

@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
-import { LocalCitationProvider } from '@markroot/citations';
-import { CommentStore, locateComments } from '@markroot/comments';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { BrowserDocumentExporter, parseExportOptions } from '@markroot/export';
-import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
-import { createReviewDraft } from '@markroot/review';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { LocalCitationProvider } from '@recto/citations';
+import { CommentStore, locateComments } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { BrowserDocumentExporter, parseExportOptions } from '@recto/export';
+import { BasicDocumentEngine, quartoExportSource } from '@recto/rendering';
+import { createReviewDraft } from '@recto/review';
+import { MemoryWorkspace } from '@recto/workspace';
 import {
   animatedSvgMarkupForBlob,
   collectDocumentResources,

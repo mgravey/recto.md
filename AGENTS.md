@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Markroot is a static, browser-only Markdown/QMD workspace: a pnpm monorepo with `apps/web` (React 19 + Vite) and
+Recto is a static, browser-only Markdown/QMD workspace: a pnpm monorepo with `apps/web` (React 19 + Vite) and
 domain packages in `packages/*`. Read `README.md` for features and `DOCUMENTATION.md` for architecture.
 
 ## Working rules
@@ -14,22 +14,22 @@ domain packages in `packages/*`. Read `README.md` for features and `DOCUMENTATIO
 - Changes under `.github/workflows/` cannot be pushed with the usual token (it lacks the `workflow` scope). Keep them
   on their own branch and tell the maintainer.
 - Tests run under jsdom with React DOM directly (no Testing Library); see `apps/web/src/hooks/hook-test-utils.ts`.
-  Match errors by `name` (`errorName`/`isAbortError` from `@markroot/core`), not `instanceof DOMException`, because
+  Match errors by `name` (`errorName`/`isAbortError` from `@recto/core`), not `instanceof DOMException`, because
   workers and jsdom use other realms.
 
 ## Agent guide
 
-`apps/web/public/agent-guide.md` is served to users' AI agents and describes Markroot's real behavior. When you change
+`apps/web/public/agent-guide.md` is served to users' AI agents and describes Recto's real behavior. When you change
 document syntax, front matter, citations, comment sidecars, image resolution or export, update the guide in the same
 change. `apps/web/src/agent-guide.test.ts` renders its examples and must keep passing.
 
 ## Watch item: browser support (re-check periodically)
 
-Markroot needs the File System Access API's directory picker (`window.showDirectoryPicker`, plus writable file handles
+Recto needs the File System Access API's directory picker (`window.showDirectoryPicker`, plus writable file handles
 and handle permissions) for local folders. The in-memory example can run without the picker over HTTPS or localhost.
-Checked 2026-12-18. Desktop Chromium browsers ship it (Chrome, Edge, Opera, Vivaldi, Arc;
+Checked 2026-12-24. Desktop Chromium browsers ship it (Chrome, Edge, Opera, Vivaldi, Arc;
 Brave behind `brave://flags/#file-system-access-api`). Chrome on Android also exposes the picker starting in version 132.
-Markroot's full workflow has yet to be verified on Android. Firefox and Safari only implement the Origin Private File
+Recto's full workflow has yet to be verified on Android. Firefox and Safari only implement the Origin Private File
 System, which cannot open a real user folder.
 
 When you work in this repository and have web access, check whether this has changed:
@@ -39,7 +39,7 @@ When you work in this repository and have web access, check whether this has cha
 - Vendor positions: `github.com/mozilla/standards-positions` and `github.com/WebKit/standards-positions`
   (search "File System Access").
 
-If another engine ships the picker, Markroot should mostly work there already, because detection is feature-based.
+If another engine ships the picker, Recto should mostly work there already, because detection is feature-based.
 To adopt it:
 
 1. Test the full flow in that browser: open folder, read/write, recent projects (handles stored in IndexedDB and
@@ -56,4 +56,4 @@ Relevant code: `apps/web/src/components/UnsupportedBrowser.tsx` (detection and m
 build and writes `offline-manifest.json`. The app shell is precached; the `.wasm` export engines are cached on first use
 or from Settings → Offline. Shared constants and routing live in `apps/web/src/offline-protocol.ts`; page-side state
 lives in `apps/web/src/offline.ts`. The service worker is not registered on the Vite dev server, so check offline
-behavior with `pnpm build` and `pnpm --filter @markroot/web exec vite preview`.
+behavior with `pnpm build` and `pnpm --filter @recto/web exec vite preview`.

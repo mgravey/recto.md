@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { workspacePath } from '@markroot/core';
+import { workspacePath } from '@recto/core';
 import { normalizeDoi, parseBibTeX } from './index.js';
 
 it('indexes BibTeX metadata', () => {

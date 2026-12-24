@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
 import { BasicDocumentEngine, maskMarkdownHtmlComments } from './index.js';
 
 describe('BasicDocumentEngine', () => {
@@ -33,7 +33,7 @@ describe('BasicDocumentEngine', () => {
           author: 'Doe, Jane and Roe, Richard',
           year: '2026',
           title: 'A Local-First Scholarly Workflow',
-          doi: '10.1234/markroot.2026',
+          doi: '10.1234/recto.2026',
         },
       ],
     });
@@ -50,11 +50,11 @@ describe('BasicDocumentEngine', () => {
     expect(result.html).toContain('data-source-offset');
     expect(result.html).toContain('blob:');
     expect(result.html).toContain('Doe &amp; Roe, 2026');
-    expect(result.html).toContain('data-doi-url="https://doi.org/10.1234/markroot.2026"');
+    expect(result.html).toContain('data-doi-url="https://doi.org/10.1234/recto.2026"');
     expect(result.html).toContain('class="doi-link"');
     expect(result.html).toContain('aria-label="References"');
     expect(result.html).toContain('class="crossref"');
-    expect(result.warnings).toContain('Code cells are never executed in Markroot; computed output may be unavailable.');
+    expect(result.warnings).toContain('Code cells are never executed in Recto; computed output may be unavailable.');
     result.objectUrls?.forEach((url) => URL.revokeObjectURL(url));
   });
 

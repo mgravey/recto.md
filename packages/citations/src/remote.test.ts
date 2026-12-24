@@ -13,7 +13,7 @@ import {
   remoteRequest,
 } from './remote.js';
 import { parseBibTeX } from './index.js';
-import { workspacePath } from '@markroot/core';
+import { workspacePath } from '@recto/core';
 
 const CROSSREF =
   ' @article{Rumpf_2022, title={From white to green}, volume={376}, DOI={10.1126/science.abn6697}, author={Rumpf, Sabine B. and Gravey, Mathieu}, year={2022} }';

@@ -7,7 +7,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function windows() {
   const source = new JSDOM(
     '<!doctype html><html><head><style id="app">body{color:red}</style></head><body></body></html>',
-    { url: 'https://markroot.example/app/' },
+    { url: 'https://recto.example/app/' },
   ).window;
   const target = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'about:blank' }).window;
   const close = vi.spyOn(target, 'close').mockImplementation(() => undefined);
@@ -17,16 +17,16 @@ function windows() {
 
 describe('detached viewer', () => {
   it('keeps the open workspace path visible in the second-window title', () => {
-    expect(detachedViewerTitle('chapters/results.qmd')).toBe('chapters/results.qmd — Markroot Viewer');
-    expect(detachedViewerTitle()).toBe('Markroot Viewer');
+    expect(detachedViewerTitle('chapters/results.qmd')).toBe('chapters/results.qmd — Recto Viewer');
+    expect(detachedViewerTitle()).toBe('Recto Viewer');
   });
 
   it('copies opener styles and prepares a themed root', () => {
     const { target, root } = windows();
-    expect(root.id).toBe('markroot-detached-root');
+    expect(root.id).toBe('recto-detached-root');
     expect(target.document.documentElement.dataset.theme).toBe('dark');
     expect(target.document.head.textContent).toContain('body{color:red}');
-    expect(target.document.querySelector('base')?.href).toBe('https://markroot.example/app/');
+    expect(target.document.querySelector('base')?.href).toBe('https://recto.example/app/');
   });
 
   it('mirrors styles the opener adds, changes or removes after opening', async () => {
@@ -42,7 +42,7 @@ describe('detached viewer', () => {
     expect(target.document.head.textContent).toContain('.late{color:green}');
     expect(target.document.head.textContent).not.toContain('.late{color:blue}');
     expect(target.document.head.textContent).not.toContain('body{color:red}');
-    expect(target.document.head.lastElementChild?.textContent).toContain('markroot-detached-root');
+    expect(target.document.head.lastElementChild?.textContent).toContain('recto-detached-root');
   });
 
   it('closes with the opener and releases its bindings once the popup is gone', async () => {

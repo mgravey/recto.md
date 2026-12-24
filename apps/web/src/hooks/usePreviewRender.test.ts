@@ -2,9 +2,9 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { MemoryWorkspace } from '@recto/workspace';
 import { deferred, mountHook } from './hook-test-utils.js';
 import { usePreviewRender } from './usePreviewRender.js';
 

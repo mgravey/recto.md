@@ -9,7 +9,7 @@ import {
   sanitizePreviewHtml,
 } from './preview-sanitize.js';
 
-const baseUrl = 'https://markroot.example/app/';
+const baseUrl = 'https://recto.example/app/';
 const sanitize = (html: string, allowRemoteResources = false) =>
   sanitizePreviewHtml(html, { allowRemoteResources, baseUrl });
 const parse = (html: string) => {
@@ -26,7 +26,7 @@ describe('remote URL classification', () => {
     expect(isRemoteUrl('figures/plot.png', baseUrl)).toBe(false);
     expect(isRemoteUrl('#marker', baseUrl)).toBe(false);
     expect(isRemoteUrl('data:image/png;base64,AAAA', baseUrl)).toBe(false);
-    expect(isRemoteUrl('blob:https://markroot.example/1234', baseUrl)).toBe(false);
+    expect(isRemoteUrl('blob:https://recto.example/1234', baseUrl)).toBe(false);
   });
 
   it('keeps navigation hrefs but blocks resource hrefs, srcset candidates and url() references', () => {

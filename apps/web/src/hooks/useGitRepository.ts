@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { AuthorIdentity, WorkspacePath } from '@markroot/core';
-import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@markroot/git';
+import type { AuthorIdentity, WorkspacePath } from '@recto/core';
+import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@recto/git';
 import { useEvent } from './useEvent.js';
 
 interface Options {

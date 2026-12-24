@@ -1,32 +1,32 @@
-# Markroot identity
+# Recto identity
 
-The symbol is a **rooted pilcrow**: the conventional paragraph mark grows into a three-way root system. It connects scholarly writing, Markdown structure, local files, and the Markroot name without depending on a letterform.
+**Write in Recto. Publish with Quarto.**
 
-## Files
+In a book read from left to right, the recto is the right-hand page. That page forms the **R** in Recto. The orange page on the left lifts at the spine and settles back down. The remaining letters use outlines from Source Serif 4, the typeface used in the paper view.
 
-- `markroot-animation-preview.svg` — static presentation board
-- `markroot-motion-preview.svg` — looping browser preview of the motion
-- `after-effects/MarkrootLogo.jsx` — After Effects composition generator
-- `../apps/web/public/brand/markroot-mark.svg` — production SVG
-- `../apps/web/public/favicon.svg` — simplified 64-unit favicon
-- `../apps/web/public/brand/markroot-{32,180,192,512}.png` — browser, touch, and install surfaces
-- `../apps/web/public/brand/markroot-mask.svg` — monochrome pinned-tab mark
-- `../apps/web/public/manifest.webmanifest` — app identity metadata
+## Motion in the app
 
-## After Effects and Lottie
+- The welcome screen opens the book once and reveals the name. The first page lift starts after 2.35 seconds and repeats every four seconds. The toolbar stays still while this logo is visible.
+- In the editor and detached viewer, only the orange page moves. On narrow screens the toolbar shows just the open-book R.
+- The final frame is the default SVG. The animation runs only when the system allows motion. Dark mode replaces teal (`#006f62`) with ivory (`#fffdf6`) and keeps the orange page (`#ef9163`).
 
-1. In After Effects, choose **File → Scripts → Run Script File…** and select `MarkrootLogo.jsx`.
-2. Open the generated `MARKROOT_LOGO_ANIMATION` composition.
-3. Export it through Bodymovin or the LottieFiles plug-in as SVG-based Lottie JSON.
-4. Keep glyphs as shapes and enable glyph/shape export. The script uses shape paths, fills, strokes, Trim Paths, scale, position, and opacity only.
-5. The composition is 512 × 512, 30 fps, and 2.4 seconds. Marker `final-logo` identifies the settled brand frame; the last frame is identical to the static SVG.
+[BrandMark.tsx](../apps/web/src/components/BrandMark.tsx) contains the inline artwork. [brand.css](../apps/web/src/components/brand.css) controls the page turn, lettering and lift. Open the app to preview the animation, then select **Try an example** to see it at toolbar size.
 
-The animation sequence is seed → tile → roots → pilcrow → cursor. It plays once and then holds the complete logo while only the orange cursor continues blinking. The deployed interface starts directly on this final state and uses only the cursor blink; it never repeatedly rebuilds the mark. Reduced-motion preferences disable all motion and leave the complete logo visible.
+## Static icons
 
-## Colour
+- [Open-book R](../apps/web/public/brand/recto-mark.svg) and [monochrome pinned tab](../apps/web/public/brand/recto-mask.svg)
+- [Favicon](../apps/web/public/favicon.svg) with simplified shapes on a 16-unit grid and a dark variant
+- [Browser](../apps/web/public/brand/recto-32.png), [Apple touch](../apps/web/public/brand/recto-180.png) and [install icons](../apps/web/public/manifest.webmanifest)
 
-- Root teal: `#006f62`
-- Warm cursor: `#ef9163`
-- White glyph: `#ffffff`
+To rebuild the PNGs with librsvg, run the following from the repository root. The touch icon has an opaque ivory background and padding for rounded corners.
 
-The favicon deliberately keeps the same geometry and colours. At 16 px the orange cursor becomes a tiny warm glint; the white pilcrow/root silhouette remains the primary read.
+```sh
+cd apps/web/public
+rsvg-convert -w 32 favicon.svg -o brand/recto-32.png
+rsvg-convert -w 144 --page-width 180 --page-height 180 --top 18 --left 18 -b '#fffdf6' brand/recto-mark.svg -o brand/recto-180.png
+for size in 192 512; do
+  rsvg-convert -w "$size" brand/recto-mark.svg -o "brand/recto-$size.png"
+done
+```
+
+The [After Effects files](./after-effects/) archive the earlier rooted pilcrow and its previews. The app uses no animation runtime or external assets for its logo.

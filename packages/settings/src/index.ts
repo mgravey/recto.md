@@ -1,12 +1,12 @@
-import type { AuthorIdentity } from '@markroot/core';
+import type { AuthorIdentity } from '@recto/core';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type PaneFont = 'serif' | 'sans' | 'mono';
 export type OutlineDepth = 2 | 3 | 6;
-export interface MarkrootSettings {
+export interface RectoSettings {
   readonly theme: ThemePreference;
   readonly autosave: boolean;
-  /** Apply changes made to the open file outside Markroot when there are no unsaved edits. */
+  /** Apply changes made to the open file outside Recto when there are no unsaved edits. */
   readonly reloadExternalChanges: boolean;
   readonly aiCommitSuggestions: boolean;
   /** Dictate comments locally through Chrome's on-device Gemini Nano audio input. */
@@ -46,15 +46,15 @@ export interface PendingSession {
   readonly updatedAt: string;
 }
 
-const DATABASE = 'markroot';
+const DATABASE = 'recto';
 const STORE = 'settings';
 const SETTINGS_KEY = 'global';
 const AGENT_CHANNEL_FOLDERS_KEY = 'agent-channel-folders';
 const WORKSPACE_KEY = 'recent-workspace';
 const WORKSPACE_IDS_KEY = 'workspace-ids';
 const PROJECTS_KEY = 'recent-projects';
-const REGISTRY_SCOPE = 'markroot:workspace-ids';
-const PENDING_SCOPE = 'markroot:pending-sessions';
+const REGISTRY_SCOPE = 'recto:workspace-ids';
+const PENDING_SCOPE = 'recto:pending-sessions';
 const MAX_RECENT_PROJECTS = 12;
 const THEMES: readonly ThemePreference[] = ['system', 'light', 'dark'];
 const FONTS: readonly PaneFont[] = ['serif', 'sans', 'mono'];
@@ -87,7 +87,7 @@ interface KnownWorkspace {
   readonly handle: FileSystemDirectoryHandle;
 }
 
-export function defaultSettings(): MarkrootSettings {
+export function defaultSettings(): RectoSettings {
   return {
     theme: 'system',
     autosave: false,
@@ -118,10 +118,8 @@ export function defaultSettings(): MarkrootSettings {
 }
 
 /** Repairs stored settings field by field; anything invalid falls back to the default. */
-export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = defaultSettings()): MarkrootSettings {
-  const value = (stored && typeof stored === 'object' ? stored : {}) as Partial<
-    Record<keyof MarkrootSettings, unknown>
-  >;
+export function normalizeSettings(stored: unknown, defaults: RectoSettings = defaultSettings()): RectoSettings {
+  const value = (stored && typeof stored === 'object' ? stored : {}) as Partial<Record<keyof RectoSettings, unknown>>;
   const flag = (
     key:
       | 'autosave'
@@ -180,15 +178,15 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
 }
 
 /** Persists the first generated profile so the comment/review actor stays stable across launches. */
-export async function loadSettings(): Promise<MarkrootSettings> {
+export async function loadSettings(): Promise<RectoSettings> {
   const stored = await backend.get<unknown>(SETTINGS_KEY);
   const settings = normalizeSettings(stored);
   if (JSON.stringify(settings) !== JSON.stringify(stored)) await backend.set(SETTINGS_KEY, settings);
   return settings;
 }
 
-export async function saveSettings(settings: MarkrootSettings): Promise<void> {
-  if (typeof localStorage !== 'undefined') localStorage.setItem('markroot-theme', settings.theme);
+export async function saveSettings(settings: RectoSettings): Promise<void> {
+  if (typeof localStorage !== 'undefined') localStorage.setItem('recto-theme', settings.theme);
   await backend.set(SETTINGS_KEY, settings);
 }
 

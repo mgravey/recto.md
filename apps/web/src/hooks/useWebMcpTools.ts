@@ -4,7 +4,7 @@ import type { AgentTool } from '../agent-tools.js';
 
 /**
  * Registers the agent tools with WebMCP (`document.modelContext`), so an agent running in the browser sees the same
- * tools as agents that use the `.markroot/agent/` file channel. Tools are re-registered only when their names change;
+ * tools as agents that use the `.recto/agent/` file channel. Tools are re-registered only when their names change;
  * calls always reach the latest definition.
  */
 export function useWebMcpTools(tools: readonly AgentTool[], enabled = true, workspaceScope?: object): void {

@@ -1,13 +1,13 @@
-import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import { errorName, workspacePath, type WorkspacePath } from '@recto/core';
 import type { AgentTool } from './agent-tools.js';
 import { AgentInbox, type AgentInboxItem } from './agent-inbox.js';
 
 /**
- * File channel between AI agents (Codex, Claude Code, …) and the open Markroot tab. Both see the same folder, so the
+ * File channel between AI agents (Codex, Claude Code, …) and the open Recto tab. Both see the same folder, so the
  * tab publishes `state.json` and answers JSON requests that agents drop into `requests/`. Protocol: agent-guide.md §12.
  */
 export const AGENT_PROTOCOL = 1;
-export const AGENT_DIRECTORY = '.markroot/agent';
+export const AGENT_DIRECTORY = '.recto/agent';
 export const AGENT_STATE_PATH = workspacePath(`${AGENT_DIRECTORY}/state.json`);
 export const AGENT_TOOLS_PATH = workspacePath(`${AGENT_DIRECTORY}/tools.json`);
 export const AGENT_REQUESTS = workspacePath(`${AGENT_DIRECTORY}/requests`);
@@ -172,10 +172,10 @@ export class AgentChannel {
   /** Prepares the folder: keeps it out of Git, explains itself, and drops responses from earlier sessions. */
   async start(): Promise<void> {
     const { workspace } = this.options;
-    const { default: agentHelper } = await import('../public/markroot-agent.mjs?raw');
+    const { default: agentHelper } = await import('../public/recto-agent.mjs?raw');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/.gitignore`), '*\n');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/README.md`), readme(this.options.guideUrl));
-    await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/markroot-agent.mjs`), agentHelper);
+    await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/recto-agent.mjs`), agentHelper);
     await workspace.remove(AGENT_CONNECT).catch(ignoreMissing);
     await workspace.remove(AGENT_RESPONSES, { recursive: true }).catch(ignoreMissing);
     this.inboxItems = (await this.inbox.poll()).items;
@@ -290,7 +290,7 @@ export class AgentChannel {
   private stateBody(definitions = this.tools()) {
     return {
       protocol: AGENT_PROTOCOL,
-      app: 'Markroot',
+      app: 'Recto',
       session: this.session,
       heartbeatEveryMs: AGENT_HEARTBEAT_MS,
       tools: definitions.map(({ name }) => name),
@@ -381,7 +381,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function ignoreMissing(error: unknown): void {
-  if (errorName(error) === 'MarkrootError' && (error as { code?: string }).code === 'NOT_FOUND') return;
+  if (errorName(error) === 'RectoError' && (error as { code?: string }).code === 'NOT_FOUND') return;
   throw error;
 }
 
@@ -394,35 +394,35 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
   return { line, column: before.length - lineStart + 1 };
 }
 
-const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
+const readme = (guideUrl = 'agent-guide.md') => `# Recto agent channel
 
-Markroot writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. The folder is
+Recto writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. The folder is
 ignored by Git; never commit it and never edit state.json or responses/ yourself.
 
 ## Quick commands (run from the project root, Node.js 18+)
 
 - Inspect open document, selection, dirty state, diagnostics and review status:
-  \`node .markroot/agent/markroot-agent.mjs state\`
+  \`node .recto/agent/recto-agent.mjs state\`
 - List published tool schemas:
-  \`node .markroot/agent/markroot-agent.mjs tools\`
-- Read and acknowledge requests sent from Markroot (Ask AI agent / Send to AI agent):
-  \`node .markroot/agent/markroot-agent.mjs inbox\`
-  \`node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30\`
-  \`node .markroot/agent/markroot-agent.mjs inbox done <id>\`
+  \`node .recto/agent/recto-agent.mjs tools\`
+- Read and acknowledge requests sent from Recto (Ask AI agent / Send to AI agent):
+  \`node .recto/agent/recto-agent.mjs inbox\`
+  \`node .recto/agent/recto-agent.mjs inbox --wait --timeout 30\`
+  \`node .recto/agent/recto-agent.mjs inbox done <id>\`
 - Call tools (check, open, save, search, notify, export, threads, comment, reply, review):
-  \`node .markroot/agent/markroot-agent.mjs call threads '{"status":"open"}'\`
-  \`node .markroot/agent/markroot-agent.mjs call comment '{"exact":"…","body":"…"}'\`
-  \`node .markroot/agent/markroot-agent.mjs call reply '{"threadId":"…","body":"…"}'\`
-  \`node .markroot/agent/markroot-agent.mjs call check\`
+  \`node .recto/agent/recto-agent.mjs call threads '{"status":"open"}'\`
+  \`node .recto/agent/recto-agent.mjs call comment '{"exact":"…","body":"…"}'\`
+  \`node .recto/agent/recto-agent.mjs call reply '{"threadId":"…","body":"…"}'\`
+  \`node .recto/agent/recto-agent.mjs call check\`
 - Run as an MCP stdio server:
-  \`node .markroot/agent/markroot-agent.mjs mcp\`
+  \`node .recto/agent/recto-agent.mjs mcp\`
 
 If state.json is missing or its heartbeat is older than 30 seconds, no tab is listening. Run \`connect --message "…"\` or
 pass \`--wait\` to \`call\` to ask an open tab to activate the channel.
 
-Review comments live in \`.markroot/comments/<thread-id>/\` as immutable Git-tracked YAML files. Prefer the live
+Review comments live in \`.recto/comments/<thread-id>/\` as immutable Git-tracked YAML files. Prefer the live
 \`threads\`, \`comment\` and \`reply\` tools while the tab is listening.
 
-Full skill (when added via Settings): \`.agents/skills/markroot/SKILL.md\`
+Full skill (when added via Settings): \`.agents/skills/recto/SKILL.md\`
 Protocol: section 12 of ${guideUrl}
 `;

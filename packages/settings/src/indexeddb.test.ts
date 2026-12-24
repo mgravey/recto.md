@@ -148,7 +148,7 @@ describe('IndexedDB connection', () => {
     const open = vi.spyOn(indexedDB, 'open');
     await loadSettings();
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase('markroot');
+      const request = indexedDB.deleteDatabase('recto');
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
     });

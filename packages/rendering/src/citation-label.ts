@@ -1,4 +1,4 @@
-import { decodeLatex } from '@markroot/citations';
+import { decodeLatex } from '@recto/citations';
 import type { RenderCitation } from './index.js';
 
 /** Plain text shared by the rendered preview and statistics; no HTML entities or markup. */

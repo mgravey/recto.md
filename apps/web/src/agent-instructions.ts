@@ -1,9 +1,9 @@
 import { commonmarkLanguage } from '@codemirror/lang-markdown';
-import { MarkrootError, workspacePath, type WorkspacePath } from '@markroot/core';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { RectoError, workspacePath, type WorkspacePath } from '@recto/core';
+import type { GuardedWorkspace } from '@recto/workspace';
 
 export const AGENTS_PATH = workspacePath('AGENTS.md');
-export const SKILL_PATH = workspacePath('.agents/skills/markroot/SKILL.md');
+export const SKILL_PATH = workspacePath('.agents/skills/recto/SKILL.md');
 const CLAUDE_PATH = workspacePath('CLAUDE.md');
 const CLAUDE_IMPORT = '@AGENTS.md\n';
 
@@ -27,14 +27,14 @@ export async function planAgentInstructions(workspace: GuardedWorkspace, guideUr
   if (stat?.kind === 'directory') throw new Error('AGENTS.md is a directory.');
   const existing = stat ? await workspace.readFile(AGENTS_PATH) : '';
   const ending = existing.includes('\r\n') ? '\r\n' : '\n';
-  const section = markrootAgentsSection(guideUrl, ending);
-  const { content, replaced } = withMarkrootSection(existing, section, ending);
+  const section = rectoAgentsSection(guideUrl, ending);
+  const { content, replaced } = withRectoSection(existing, section, ending);
 
   const skillStat = await statIfPresent(workspace, SKILL_PATH);
   if (skillStat?.kind === 'directory') throw new Error(`${SKILL_PATH} is a directory.`);
   const existingSkill = skillStat ? await workspace.readFile(SKILL_PATH) : '';
   const skillEnding = existingSkill.includes('\r\n') ? '\r\n' : '\n';
-  const skillContent = markrootSkill(guideUrl, skillEnding);
+  const skillContent = rectoSkill(guideUrl, skillEnding);
 
   return {
     ...(content !== existing
@@ -66,13 +66,13 @@ export function confirmAgentInstructions(plan: InstructionsPlan, folder: string)
     const actions = {
       create: 'Create AGENTS.md with',
       append: 'Append to AGENTS.md',
-      replace: 'Replace the Markroot section in AGENTS.md with',
+      replace: 'Replace the Recto section in AGENTS.md with',
     };
     changes.push(`${actions[plan.agents.action]}:\n\n${plan.agents.section}`);
   }
   if (plan.skill) {
     const verb = plan.skill.action === 'create' ? 'Create' : 'Update';
-    changes.push(`${verb} ${SKILL_PATH} (Markroot agent channel and review comment skill).\n`);
+    changes.push(`${verb} ${SKILL_PATH} (Recto agent channel and review comment skill).\n`);
   }
   if (plan.createClaude) changes.push(`Create CLAUDE.md with:\n\n${CLAUDE_IMPORT}`);
   return window.confirm(`Add agent instructions to ${folder}?\n\n${changes.join('\n')}`);
@@ -116,26 +116,26 @@ export async function writeAgentInstructions(workspace: GuardedWorkspace, plan: 
   return failures.length ? `${summary}. ${failures.join(' ')}` : `${summary}.`;
 }
 
-function markrootAgentsSection(guideUrl: string, ending: string): string {
+function rectoAgentsSection(guideUrl: string, ending: string): string {
   return [
-    '## Markroot',
+    '## Recto',
     '',
-    'This folder is a Markroot project for editing Markdown and Quarto (`.md`/`.qmd`) manuscripts.',
-    `Read \`${SKILL_PATH}\` for full live-tab, branch-review and comment workflows, and the [Markroot guide for AI agents](${guideUrl}) for document, citation and figure syntax.`,
+    'This folder is a Recto project for editing Markdown and Quarto (`.md`/`.qmd`) manuscripts.',
+    `Read \`${SKILL_PATH}\` for full live-tab, branch-review and comment workflows, and the [Recto guide for AI agents](${guideUrl}) for document, citation and figure syntax.`,
     '',
-    '### Talking to the open Markroot tab',
+    '### Talking to the open Recto tab',
     '',
-    '- Check whether Markroot is listening: `node .markroot/agent/markroot-agent.mjs state` (live when `.markroot/agent/state.json` exists with a `heartbeat` within 30 seconds).',
-    '- If the channel is off, ask the open tab to activate it with `node .markroot/agent/markroot-agent.mjs connect --message "…"` or pass `--wait` to `call`.',
-    '- Read requests sent by the person from Markroot with `node .markroot/agent/markroot-agent.mjs inbox` (or `inbox --wait`), handle them oldest first, and acknowledge each with `inbox done <id>`.',
+    '- Check whether Recto is listening: `node .recto/agent/recto-agent.mjs state` (live when `.recto/agent/state.json` exists with a `heartbeat` within 30 seconds).',
+    '- If the channel is off, ask the open tab to activate it with `node .recto/agent/recto-agent.mjs connect --message "…"` or pass `--wait` to `call`.',
+    '- Read requests sent by the person from Recto with `node .recto/agent/recto-agent.mjs inbox` (or `inbox --wait`), handle them oldest first, and acknowledge each with `inbox done <id>`.',
     '- Before editing a file on disk, check `document.dirty` in `state`: if `true`, call `save` or ask the person to save first. After editing, call `check` to wait for reload and preview diagnostics.',
     '- For substantive edits, prefer committing on a branch in a linked `git worktree` and calling `review` (`{"branch":"…","path":"…"}`) so the person can accept or reject tracked changes inline.',
-    '- Use `call export \'{"format":"pdf"}\'` (or `html`/`docx`) for Markroot exports instead of installing Pandoc or Quarto. Never edit `state.json` or `responses/`, and never commit `.markroot/agent/`.',
+    '- Use `call export \'{"format":"pdf"}\'` (or `html`/`docx`) for Recto exports instead of installing Pandoc or Quarto. Never edit `state.json` or `responses/`, and never commit `.recto/agent/`.',
     '',
     '### Review comments',
     '',
-    '- Review comments live in `.markroot/comments/<thread-id>/` as immutable Git-tracked YAML sidecars; never insert comment markers or IDs into document text.',
-    '- When Markroot is listening, prefer `call threads`, `call comment` and `call reply` so Markroot computes exact anchors and refreshes the Comments panel immediately.',
+    '- Review comments live in `.recto/comments/<thread-id>/` as immutable Git-tracked YAML sidecars; never insert comment markers or IDs into document text.',
+    '- When Recto is listening, prefer `call threads`, `call comment` and `call reply` so Recto computes exact anchors and refreshes the Comments panel immediately.',
     `- When offline, follow the YAML templates in \`${SKILL_PATH}\`: never modify or delete existing files, never create \`events/\` files (resolving and deleting are the person's decision), and write \`messages/<uuid>.yaml\` before \`thread.yaml\`.`,
     '- Comments stay attached while `selector.exact` still appears in the document; if your edit rewrites a commented passage and detaches a thread, reply to explain what changed.',
     '',
@@ -143,38 +143,38 @@ function markrootAgentsSection(guideUrl: string, ending: string): string {
     '',
     '- Prefer self-contained `.svg` files with transparent canvas/legend backgrounds, selectable `<text>`/`<tspan>` labels, vector curves, and embedded raster maps (`data:` URIs).',
     '- Embed a `<style>` block with `text, tspan { fill: #202124; stroke: #ffffff; stroke-width: 0.65px; paint-order: stroke fill; }` as the light/print default, and switch labels to `#f5f5f5` with `#202124` outline and neutral black ticks/axes/reference lines to `#dedede` inside `@media screen and (prefers-color-scheme: dark)` while preserving data colours.',
-    '- For animated figures, use pure CSS `@keyframes` in external `.svg` files (avoid SMIL, `<script>`, and inline `<svg>` in Markdown). Both one-shot (`1 both`) and looping (`infinite`) animations get a Pause / Play / Reload button in Markroot; PDF/DOCX exports default to the finished frame in light/print mode and honor `@media print` or `data-export-time="1.2s"` on `<svg>`.',
+    '- For animated figures, use pure CSS `@keyframes` in external `.svg` files (avoid SMIL, `<script>`, and inline `<svg>` in Markdown). Both one-shot (`1 both`) and looping (`infinite`) animations get a Pause / Play / Reload button in Recto; PDF/DOCX exports default to the finished frame in light/print mode and honor `@media print` or `data-export-time="1.2s"` on `<svg>`.',
     '',
   ].join(ending);
 }
 
-function markrootSkill(guideUrl: string, ending: string): string {
+function rectoSkill(guideUrl: string, ending: string): string {
   return [
     '---',
-    'name: markroot',
-    'description: Collaborate with a person editing Markdown or Quarto (.md/.qmd) manuscripts in Markroot. Use when communicating with an open Markroot tab through .markroot/agent/ (state, inbox, connect, check, open, search, save, export, notify, branch review) or when reading, creating, or replying to review comment threads via live tools or .markroot/comments/ sidecars.',
+    'name: recto',
+    'description: Collaborate with a person editing Markdown or Quarto (.md/.qmd) manuscripts in Recto. Use when communicating with an open Recto tab through .recto/agent/ (state, inbox, connect, check, open, search, save, export, notify, branch review) or when reading, creating, or replying to review comment threads via live tools or .recto/comments/ sidecars.',
     '---',
     '',
-    '# Markroot collaboration skill',
+    '# Recto collaboration skill',
     '',
-    'Use this skill when working in a folder opened in Markroot.',
-    `For complete Markdown/Quarto syntax, YAML front matter, citations and figure rules, read the [Markroot guide for AI agents](${guideUrl}).`,
+    'Use this skill when working in a folder opened in Recto.',
+    `For complete Markdown/Quarto syntax, YAML front matter, citations and figure rules, read the [Recto guide for AI agents](${guideUrl}).`,
     '',
-    '## 1. Communicating with the open Markroot tab',
+    '## 1. Communicating with the open Recto tab',
     '',
-    'When the person enables **Settings → Let AI agents talk to this tab**, Markroot serves a live channel in `.markroot/agent/` (ignored by Git via its own `.gitignore`) and copies `markroot-agent.mjs` there.',
+    'When the person enables **Settings → Let AI agents talk to this tab**, Recto serves a live channel in `.recto/agent/` (ignored by Git via its own `.gitignore`) and copies `recto-agent.mjs` there.',
     '',
     '### Check connection and wake the tab',
     '',
     'Run these from the project root with Node.js 18+ (pass `--dir <path>` if running from elsewhere):',
     '',
     '```sh',
-    'node .markroot/agent/markroot-agent.mjs state',
-    'node .markroot/agent/markroot-agent.mjs tools',
-    'node .markroot/agent/markroot-agent.mjs connect --message "Review edits in paper.qmd"',
+    'node .recto/agent/recto-agent.mjs state',
+    'node .recto/agent/recto-agent.mjs tools',
+    'node .recto/agent/recto-agent.mjs connect --message "Review edits in paper.qmd"',
     '```',
     '',
-    '- Markroot is listening when `.markroot/agent/state.json` exists and `heartbeat` is at most 30 seconds old.',
+    '- Recto is listening when `.recto/agent/state.json` exists and `heartbeat` is at most 30 seconds old.',
     '- If `state` reports `not-listening`, either carry on with plain file edits or run `connect --message "…"` (or add `--wait` to any `call`) to prompt the open tab to activate the channel.',
     '- Key fields in `state`:',
     '  - `document`: `{ path, dirty, version, externalChange, rendered, selection, comments: { open } }` (or `null`).',
@@ -188,23 +188,23 @@ function markrootSkill(guideUrl: string, ending: string): string {
     '### Calling tools and connecting over MCP',
     '',
     '```sh',
-    'node .markroot/agent/markroot-agent.mjs call check',
-    'node .markroot/agent/markroot-agent.mjs call open \'{"path":"paper.qmd","exact":"Recharge declined"}\'',
-    'node .markroot/agent/markroot-agent.mjs call search \'{"query":"Recharge declined"}\'',
-    'node .markroot/agent/markroot-agent.mjs call export \'{"format":"pdf"}\'',
-    'node .markroot/agent/markroot-agent.mjs call notify \'{"message":"Draft of section 3 is ready for review."}\'',
+    'node .recto/agent/recto-agent.mjs call check',
+    'node .recto/agent/recto-agent.mjs call open \'{"path":"paper.qmd","exact":"Recharge declined"}\'',
+    'node .recto/agent/recto-agent.mjs call search \'{"query":"Recharge declined"}\'',
+    'node .recto/agent/recto-agent.mjs call export \'{"format":"pdf"}\'',
+    'node .recto/agent/recto-agent.mjs call notify \'{"message":"Draft of section 3 is ready for review."}\'',
     '```',
     '',
     '- `call` prints JSON and waits 120 seconds by default (`--timeout <seconds>` changes it; `--wait` prompts activation first).',
-    '- For MCP clients, run `node .markroot/agent/markroot-agent.mjs mcp` (for Claude Code: `claude mcp add markroot -- node .markroot/agent/markroot-agent.mjs mcp`). MCP exposes all published tools plus `markroot_connect`, `inbox_wait` and `inbox_done`.',
+    '- For MCP clients, run `node .recto/agent/recto-agent.mjs mcp` (for Claude Code: `claude mcp add recto -- node .recto/agent/recto-agent.mjs mcp`). MCP exposes all published tools plus `recto_connect`, `inbox_wait` and `inbox_done`.',
     '',
     '| Tool | Arguments | What it does |',
     '| --- | --- | --- |',
     '| `state` | none | Fresh tab state (same shape as `state.json`). |',
     '| `open` | `path`; optional `line`, `exact` | Opens a `.md`/`.qmd` file and moves to `line` or selects literal `exact`. Refused with `unsaved-changes` if another file is dirty. |',
     '| `save` | none | Saves the open document (`result.saved` is `false` if already clean). |',
-    '| `export` | `format` (`"pdf"`, `"html"`, `"docx"`); optional `path` | Exports beside the source using Markroot\'s Pandoc/Typst engine. |',
-    '| `notify` | `message` (1–500 chars) | Shows a status-line notice in Markroot. |',
+    '| `export` | `format` (`"pdf"`, `"html"`, `"docx"`); optional `path` | Exports beside the source using Recto\'s Pandoc/Typst engine. |',
+    '| `notify` | `message` (1–500 chars) | Shows a status-line notice in Recto. |',
     '| `search` | `query` (1–200 chars) | Highlights a literal phrase in both panes and returns `matchCount`. |',
     '| `check` | optional `path`, `timeoutMs` (1–30000) | Polls disk immediately and waits for reload/conflict detection and preview diagnostics. |',
     '| `threads` | optional `path`, `status` (`"open"`, `"resolved"`, `"all"`) | Lists review threads, anchors, lines and recent messages. |',
@@ -217,23 +217,23 @@ function markrootSkill(guideUrl: string, ending: string): string {
     'Rules and recovery:',
     '',
     '- `open` and `notify` each have a 3-second cooldown per session (`rate-limited`).',
-    '- Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.',
+    '- Never write `state.json` or `responses/` yourself, and never commit `.recto/agent/`.',
     '- On `stale-session`, re-read `state.json` and retry. On `unsaved-changes`, call `save` or ask the person before retrying. On `busy`, wait for the running export, comment write or review to finish.',
-    '- Without Node.js, you can write atomic JSON requests `{ "session": "…", "tool": "…", "args": {} }` to `.markroot/agent/requests/<id>.json` (via a temp file + rename), wait for `.markroot/agent/responses/<id>.json`, read it, and delete the response file. To request activation when off, ensure `.markroot/agent/.gitignore` contains `*` and atomically write `.markroot/agent/connect.json`.',
+    '- Without Node.js, you can write atomic JSON requests `{ "session": "…", "tool": "…", "args": {} }` to `.recto/agent/requests/<id>.json` (via a temp file + rename), wait for `.recto/agent/responses/<id>.json`, read it, and delete the response file. To request activation when off, ensure `.recto/agent/.gitignore` contains `*` and atomically write `.recto/agent/connect.json`.',
     '',
     '### Handling inbox requests from the person',
     '',
-    'When the person clicks **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Markroot writes `.markroot/agent/inbox/<id>.json`.',
+    'When the person clicks **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Recto writes `.recto/agent/inbox/<id>.json`.',
     '',
     '```sh',
-    'node .markroot/agent/markroot-agent.mjs inbox',
-    'node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30',
-    'node .markroot/agent/markroot-agent.mjs inbox done "<id>"',
+    'node .recto/agent/recto-agent.mjs inbox',
+    'node .recto/agent/recto-agent.mjs inbox --wait --timeout 30',
+    'node .recto/agent/recto-agent.mjs inbox done "<id>"',
     '```',
     '',
     '- Handle requests oldest first. Reading or waiting leaves items in the inbox until you acknowledge them.',
     '- Each item has `id`, `createdAt`, `kind` (`"selection"` or `"thread"`), `message`, `document` (relative path or `null`), `selection` (or `null`), and `threadId` (string for `"thread"`, `null` for `"selection"`).',
-    '- For `kind: "thread"`, inspect the full thread with `call threads` (or `.markroot/comments/<threadId>/`) before acting, then respond with `call reply`.',
+    '- For `kind: "thread"`, inspect the full thread with `call threads` (or `.recto/comments/<threadId>/`) before acting, then respond with `call reply`.',
     '- For `kind: "selection"`, inspect the cited passage in `document`, apply/propose changes or comment, and send a short `notify` if helpful.',
     '- Call `inbox done "<id>"` (or delete the inbox JSON file) **only after** handling the request.',
     '',
@@ -243,52 +243,52 @@ function markrootSkill(guideUrl: string, ending: string): string {
     '',
     '1. Check `state` so you do not overwrite an unsaved file (`document.dirty: true`).',
     '2. Edit the file on disk.',
-    '3. Run `node .markroot/agent/markroot-agent.mjs call check` to confirm reload and inspect `conflict`, `unresolvedCitations` and `warnings`.',
+    '3. Run `node .recto/agent/recto-agent.mjs call check` to confirm reload and inspect `conflict`, `unresolvedCitations` and `warnings`.',
     '4. Optionally guide the person with `open`, `search` or `notify`.',
     '',
     'For substantive revisions that the person should review chunk-by-chunk:',
     '',
-    '1. Keep the original checkout open in Markroot. Create a linked worktree from `HEAD`: `git worktree add -b agent/edit ../paper-review HEAD`.',
-    '2. Edit and commit inside `../paper-review`. Do not open the linked worktree itself in Markroot (its `.git` pointer disables Git features).',
-    '3. From the original checkout, launch inline review: `node .markroot/agent/markroot-agent.mjs call review \'{"branch":"agent/edit","path":"paper.qmd"}\' --wait`.',
+    '1. Keep the original checkout open in Recto. Create a linked worktree from `HEAD`: `git worktree add -b agent/edit ../paper-review HEAD`.',
+    '2. Edit and commit inside `../paper-review`. Do not open the linked worktree itself in Recto (its `.git` pointer disables Git features).',
+    '3. From the original checkout, launch inline review: `node .recto/agent/recto-agent.mjs call review \'{"branch":"agent/edit","path":"paper.qmd"}\' --wait`.',
     '4. Poll `state` and match `result.id` to `review.id` / `lastReview.id`. `pending: 0` means all hunks are decided; `lastReview.status: "applied"` means accepted changes are in the editor (check `document.dirty` before reading disk); `"cancelled"` means closed without applying.',
     '',
     '## 2. How review comments work',
     '',
-    'Review comments live in `.markroot/comments/<thread-id>/` as immutable Git-tracked YAML files. Markroot never stores comment markers or IDs inside `.md` or `.qmd` text—do not add any.',
+    'Review comments live in `.recto/comments/<thread-id>/` as immutable Git-tracked YAML files. Recto never stores comment markers or IDs inside `.md` or `.qmd` text—do not add any.',
     '',
     '```text',
-    '.markroot/comments/<thread-id>/thread.yaml',
-    '.markroot/comments/<thread-id>/messages/<message-id>.yaml',
-    '.markroot/comments/<thread-id>/events/<event-id>.yaml   # resolve/reopen/reattach/delete; written by Markroot',
+    '.recto/comments/<thread-id>/thread.yaml',
+    '.recto/comments/<thread-id>/messages/<message-id>.yaml',
+    '.recto/comments/<thread-id>/events/<event-id>.yaml   # resolve/reopen/reattach/delete; written by Recto',
     '```',
     '',
-    '### Preferred workflow when Markroot is listening',
+    '### Preferred workflow when Recto is listening',
     '',
-    'Use the channel tools so Markroot calculates UTF-16 anchors, validates text matches and updates the Comments panel immediately:',
+    'Use the channel tools so Recto calculates UTF-16 anchors, validates text matches and updates the Comments panel immediately:',
     '',
     '```sh',
-    'node .markroot/agent/markroot-agent.mjs call threads \'{"status":"open"}\'',
-    'node .markroot/agent/markroot-agent.mjs call comment \'{"exact":"recharge declined by 12 per cent","prefix":"Across all stations, annual ","suffix":" between 1990 and 2025.","body":"Verify whether this figure excludes 2020."}\'',
-    'node .markroot/agent/markroot-agent.mjs call reply \'{"threadId":"<thread-id>","body":"Updated the sentence and cited the 2020 exclusion."}\'',
+    'node .recto/agent/recto-agent.mjs call threads \'{"status":"open"}\'',
+    'node .recto/agent/recto-agent.mjs call comment \'{"exact":"recharge declined by 12 per cent","prefix":"Across all stations, annual ","suffix":" between 1990 and 2025.","body":"Verify whether this figure excludes 2020."}\'',
+    'node .recto/agent/recto-agent.mjs call reply \'{"threadId":"<thread-id>","body":"Updated the sentence and cited the 2020 exclusion."}\'',
     '```',
     '',
     '- `threads` defaults to the open document and `status: "open"` (also accepts `"resolved"` or `"all"` and optional `path`). It returns up to 25 threads and 10 recent messages per thread (previews capped at 1,000 chars), plus `total`, `messageCount`, `detached` and 1-based `line` (`null` when detached).',
-    '- `comment` requires `exact` copied verbatim from saved Markdown/QMD source and `body` (each up to 10,000 UTF-16 code units). If `exact` occurs more than once (`ambiguous-text`), add up to 32 characters of immediate `prefix` and/or `suffix` context. Fails with `unsaved-changes` if the target file is dirty; save documents with legacy embedded comments in Markroot first.',
+    '- `comment` requires `exact` copied verbatim from saved Markdown/QMD source and `body` (each up to 10,000 UTF-16 code units). If `exact` occurs more than once (`ambiguous-text`), add up to 32 characters of immediate `prefix` and/or `suffix` context. Fails with `unsaved-changes` if the target file is dirty; save documents with legacy embedded comments in Recto first.',
     '- `reply` appends to an open or resolved sidecar thread (works even while the editor has unsaved changes). Optional `author` sets the display name (up to 100 chars, default `"AI agent"`, actor ID `"ai-agent"`).',
     '',
     '### Offline sidecar workflow (when no tab is listening)',
     '',
     '#### Reading threads',
     '',
-    '- Read `.markroot/comments/<thread-id>/thread.yaml` for `document` (project-root relative path) and `selector` (`exact`, `prefix`, `suffix`, `from`, `to`).',
+    '- Read `.recto/comments/<thread-id>/thread.yaml` for `document` (project-root relative path) and `selector` (`exact`, `prefix`, `suffix`, `from`, `to`).',
     '- Read `events/*.yaml` in `seq`, `at`, then `id` order. A `resolve` closes the thread. A `reopen` or `reattach` opens it. A `reattach` also replaces the selector. Any `delete` hides the thread.',
     '- Equal offsets and an empty `exact` mark an insertion point between `prefix` and `suffix`. Prefer the live `threads` result for the current UTF-16 `point` offset. Never guess between repeated contexts.',
     '- Sort original files in `messages/` by `createdAt`, then `id`. Apply files with `revises` to the original message with that ID and matching `author.actorId`, in `seq`, `createdAt`, then `id` order. The latest edit supplies the body. Never write revisions.',
     '',
     '#### Replying to a thread',
     '',
-    'Add a new file `.markroot/comments/<thread-id>/messages/<message-id>.yaml` using a new UUID (`id` must match the filename and contain only letters, digits, `-` or `_`):',
+    'Add a new file `.recto/comments/<thread-id>/messages/<message-id>.yaml` using a new UUID (`id` must match the filename and contain only letters, digits, `-` or `_`):',
     '',
     '```yaml',
     'id: "9b1f6c1e-4d1a-4c47-8f0e-2f5f3b7c9a10"',
@@ -330,9 +330,9 @@ function markrootSkill(guideUrl: string, ending: string): string {
     '',
     '### Comment invariants',
     '',
-    '- **Never edit or delete existing files** under `.markroot/comments/` (append-only files keep Git merges conflict-free).',
+    '- **Never edit or delete existing files** under `.recto/comments/` (append-only files keep Git merges conflict-free).',
     "- **Never create `events/` files.** Resolving, reopening, reattaching and deleting threads are always the person's decision.",
-    '- **Rewriting commented text detaches the thread.** Because Markroot anchors comments by `selector.exact`, whenever your edit alters an anchored passage, reply to the thread explaining what you changed so the person can review and reattach or resolve it.',
+    '- **Rewriting commented text detaches the thread.** Because Recto anchors comments by `selector.exact`, whenever your edit alters an anchored passage, reply to the thread explaining what you changed so the person can review and reattach or resolve it.',
     '',
     '## 3. Figures and document reminders',
     '',
@@ -340,8 +340,8 @@ function markrootSkill(guideUrl: string, ending: string): string {
     '',
     '- Export each figure as a single, self-contained `.svg` file readable on white and black backgrounds: keep canvas and legend backgrounds transparent, labels as selectable `<text>`/`<tspan>`, curves as vectors, and embed any raster maps as `data:` URIs.',
     '- Embed a `<style>` block giving `text` and `tspan` a dark fill (`#202124`) and a `0.65px` white outline with `paint-order: stroke fill` as the light-mode and print default.',
-    "- Inside `@media screen and (prefers-color-scheme: dark)`, switch labels to `#f5f5f5` with a `#202124` outline and lighten black ticks, axis borders and neutral reference lines to `#dedede`, preserving the colours that encode data. Put this in the project's shared figure export code, regenerate figures, and check one in Markroot in both Light and Dark themes.",
-    '- For animated figures, use pure CSS `@keyframes` in external `.svg` files referenced via `![caption](figures/anim.svg)` (avoid SMIL, `<script>`, and inline `<svg>` in Markdown/QMD). Markroot shows a single Pause / Play / Reload control only on animated SVGs (one-shot `1 both` animations settle cleanly and switch to Reload when finished).',
+    "- Inside `@media screen and (prefers-color-scheme: dark)`, switch labels to `#f5f5f5` with a `#202124` outline and lighten black ticks, axis borders and neutral reference lines to `#dedede`, preserving the colours that encode data. Put this in the project's shared figure export code, regenerate figures, and check one in Recto in both Light and Dark themes.",
+    '- For animated figures, use pure CSS `@keyframes` in external `.svg` files referenced via `![caption](figures/anim.svg)` (avoid SMIL, `<script>`, and inline `<svg>` in Markdown/QMD). Recto shows a single Pause / Play / Reload control only on animated SVGs (one-shot `1 both` animations settle cleanly and switch to Reload when finished).',
     '- HTML exports keep animated and theme-aware SVGs intact. PDF and DOCX exports always use light/print styling and default animated SVGs to their finished (`100%`) frame; override with `@media print { … }` in `<style>` or `data-export-time="1.2s"` (`500ms`, `start`, `end`) on `<svg>`.',
     '',
     '### Document reminders',
@@ -356,7 +356,7 @@ async function statIfPresent(workspace: GuardedWorkspace, path: WorkspacePath) {
   try {
     return await workspace.stat(path);
   } catch (error) {
-    if (error instanceof MarkrootError && error.code === 'NOT_FOUND') return undefined;
+    if (error instanceof RectoError && error.code === 'NOT_FOUND') return undefined;
     throw error;
   }
 }
@@ -371,7 +371,7 @@ function joinClauses(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-function withMarkrootSection(source: string, section: string, ending: string) {
+function withRectoSection(source: string, section: string, ending: string) {
   // Top-level Markdown headings exclude examples in code blocks, comments and quotes.
   const tree = commonmarkLanguage.parser.parse(source);
   let start: number | undefined;
@@ -380,10 +380,7 @@ function withMarkrootSection(source: string, section: string, ending: string) {
     const lineStart = node.from === 0 ? 0 : source.lastIndexOf('\n', node.from - 1) + 1;
     if (start !== undefined)
       return { content: `${source.slice(0, start)}${section}${ending}${source.slice(lineStart)}`, replaced: true };
-    if (
-      node.name === 'ATXHeading2' &&
-      /^##[ \t]+Markroot(?:[ \t]+#+)?$/.test(source.slice(node.from, node.to).trimEnd())
-    )
+    if (node.name === 'ATXHeading2' && /^##[ \t]+Recto(?:[ \t]+#+)?$/.test(source.slice(node.from, node.to).trimEnd()))
       start = lineStart;
   }
   if (start !== undefined) return { content: `${source.slice(0, start)}${section}`, replaced: true };

@@ -1,5 +1,5 @@
-import type { ProgressEvent } from '@markroot/core';
-import type { ExportFormat } from '@markroot/export';
+import type { ProgressEvent } from '@recto/core';
+import type { ExportFormat } from '@recto/export';
 
 export interface ExportProgressState extends ProgressEvent {
   readonly format: ExportFormat;

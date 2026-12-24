@@ -1,12 +1,6 @@
 import { Document, isScalar, parseDocument, visit } from 'yaml';
-import {
-  MarkrootError,
-  workspacePath,
-  type AuthorIdentity,
-  type SourceRange,
-  type WorkspacePath,
-} from '@markroot/core';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { RectoError, workspacePath, type AuthorIdentity, type SourceRange, type WorkspacePath } from '@recto/core';
+import type { GuardedWorkspace } from '@recto/workspace';
 import {
   createSelector,
   type CommentMessage,
@@ -16,7 +10,7 @@ import {
   type CommentThread,
 } from './index.js';
 
-const ROOT = workspacePath('.markroot/comments');
+const ROOT = workspacePath('.recto/comments');
 /** Revisions are ordinary, immutable message files so older readers can still display the thread. */
 interface MessageRecord extends CommentMessage {
   readonly revises?: string;
@@ -191,7 +185,7 @@ export class CommentStore {
     await this.requireState(document, id);
     const { messages, nextSeq } = await this.messages(id);
     const original = messages.find((message) => message.id === messageId);
-    if (!original) throw new MarkrootError('NOT_FOUND', 'Comment message not found.');
+    if (!original) throw new RectoError('NOT_FOUND', 'Comment message not found.');
     if (original.author.actorId !== author.actorId) throw new Error('You can only edit your own comments.');
     if (original.body !== originalBody)
       throw new Error('This comment changed elsewhere. Review the latest text before saving.');
@@ -334,7 +328,7 @@ export class CommentStore {
   private async requireState(document: WorkspacePath, id: string): Promise<ThreadState> {
     const record = await this.record(id);
     const state = record && record.document === document ? await this.state(record) : undefined;
-    if (!state || state.deleted) throw new MarkrootError('NOT_FOUND', `Comment thread not found: ${id}`);
+    if (!state || state.deleted) throw new RectoError('NOT_FOUND', `Comment thread not found: ${id}`);
     return state;
   }
   private async events(id: string): Promise<ThreadEvent[]> {
@@ -428,7 +422,7 @@ function threadPath(id: string): WorkspacePath {
   return workspacePath(`${threadDirectory(id)}/thread.yaml`);
 }
 function isMissing(error: unknown): boolean {
-  return error instanceof MarkrootError && error.code === 'NOT_FOUND';
+  return error instanceof RectoError && error.code === 'NOT_FOUND';
 }
 function encode(value: unknown): string {
   const document = new Document(value);

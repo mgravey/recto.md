@@ -71,40 +71,40 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
-      '@markroot/citations':
+      '@recto/citations':
         specifier: workspace:*
         version: link:../../packages/citations
-      '@markroot/comments':
+      '@recto/comments':
         specifier: workspace:*
         version: link:../../packages/comments
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@markroot/document':
+      '@recto/document':
         specifier: workspace:*
         version: link:../../packages/document
-      '@markroot/export':
+      '@recto/export':
         specifier: workspace:*
         version: link:../../packages/export
-      '@markroot/git':
+      '@recto/git':
         specifier: workspace:*
         version: link:../../packages/git
-      '@markroot/history':
+      '@recto/history':
         specifier: workspace:*
         version: link:../../packages/history
-      '@markroot/metadata':
+      '@recto/metadata':
         specifier: workspace:*
         version: link:../../packages/metadata
-      '@markroot/rendering':
+      '@recto/rendering':
         specifier: workspace:*
         version: link:../../packages/rendering
-      '@markroot/review':
+      '@recto/review':
         specifier: workspace:*
         version: link:../../packages/review
-      '@markroot/settings':
+      '@recto/settings':
         specifier: workspace:*
         version: link:../../packages/settings
-      '@markroot/workspace':
+      '@recto/workspace':
         specifier: workspace:*
         version: link:../../packages/workspace
       diff:
@@ -171,10 +171,10 @@ importers:
 
   packages/citations:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
-      '@markroot/workspace':
+      '@recto/workspace':
         specifier: workspace:*
         version: link:../workspace
     devDependencies:
@@ -184,10 +184,10 @@ importers:
 
   packages/comments:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
-      '@markroot/workspace':
+      '@recto/workspace':
         specifier: workspace:*
         version: link:../workspace
       yaml:
@@ -198,19 +198,19 @@ importers:
 
   packages/document:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
 
   packages/export:
     dependencies:
-      '@markroot/comments':
+      '@recto/comments':
         specifier: workspace:*
         version: link:../comments
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
-      '@markroot/metadata':
+      '@recto/metadata':
         specifier: workspace:*
         version: link:../metadata
       '@myriaddreamin/typst-ts-web-compiler':
@@ -225,10 +225,10 @@ importers:
 
   packages/git:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
-      '@markroot/workspace':
+      '@recto/workspace':
         specifier: workspace:*
         version: link:../workspace
       buffer:
@@ -255,19 +255,19 @@ importers:
 
   packages/rendering:
     dependencies:
-      '@markroot/citations':
+      '@recto/citations':
         specifier: workspace:*
         version: link:../citations
-      '@markroot/comments':
+      '@recto/comments':
         specifier: workspace:*
         version: link:../comments
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
-      '@markroot/document':
+      '@recto/document':
         specifier: workspace:*
         version: link:../document
-      '@markroot/metadata':
+      '@recto/metadata':
         specifier: workspace:*
         version: link:../metadata
       katex:
@@ -286,7 +286,7 @@ importers:
 
   packages/review:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
       diff:
@@ -299,7 +299,7 @@ importers:
 
   packages/settings:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -309,7 +309,7 @@ importers:
 
   packages/workspace:
     dependencies:
-      '@markroot/core':
+      '@recto/core':
         specifier: workspace:*
         version: link:../core
 

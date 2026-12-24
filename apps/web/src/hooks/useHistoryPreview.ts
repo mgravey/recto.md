@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { mapDocumentBlocks, type DocumentSnapshot } from '@markroot/document';
-import type { UndoTree } from '@markroot/history';
+import { mapDocumentBlocks, type DocumentSnapshot } from '@recto/document';
+import type { UndoTree } from '@recto/history';
 
 export function useHistoryPreview(tree: UndoTree | undefined, snapshot: DocumentSnapshot | undefined) {
   const [selection, setSelection] = useState<{ tree: UndoTree; id: string; compareId?: string }>();

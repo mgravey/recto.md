@@ -1,18 +1,18 @@
 /*
- * Markroot logo animation generator for Adobe After Effects.
+ * Recto logo animation generator for Adobe After Effects.
  * Run with File > Scripts > Run Script File… then export the generated
- * MARKROOT_LOGO_ANIMATION composition with Bodymovin/LottieFiles.
+ * RECTO_LOGO_ANIMATION composition with Bodymovin/LottieFiles.
  *
  * The artwork intentionally uses only shape paths, fills, strokes, trim paths,
  * opacity, position, and scale so the result stays friendly to Lottie renderers.
  */
-(function buildMarkrootLogo() {
-    app.beginUndoGroup("Build Markroot logo animation");
+(function buildRectoLogo() {
+    app.beginUndoGroup("Build Recto logo animation");
 
     if (!app.project) app.newProject();
 
     var FPS = 30;
-    var comp = app.project.items.addComp("MARKROOT_LOGO_ANIMATION", 512, 512, 1, 2.4, FPS);
+    var comp = app.project.items.addComp("RECTO_LOGO_ANIMATION", 512, 512, 1, 2.4, FPS);
     comp.bgColor = [0.929, 0.941, 0.933];
 
     function rgb(hex) {
@@ -140,5 +140,5 @@
     comp.workAreaDuration = comp.duration;
 
     app.endUndoGroup();
-    alert("Markroot animation created. Export MARKROOT_LOGO_ANIMATION with Bodymovin/LottieFiles.");
+    alert("Recto animation created. Export RECTO_LOGO_ANIMATION with Bodymovin/LottieFiles.");
 })();

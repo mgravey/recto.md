@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryWorkspace } from '@markroot/workspace';
-import type { WorkspacePath } from '@markroot/core';
+import { MemoryWorkspace } from '@recto/workspace';
+import type { WorkspacePath } from '@recto/core';
 import { documentEntries } from './useWorkspaceDocuments.js';
 
 describe('documentEntries', () => {

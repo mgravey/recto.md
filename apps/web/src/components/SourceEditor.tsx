@@ -16,10 +16,10 @@ import {
 } from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { documentBlockAt, type DocumentBlock } from '@markroot/document';
-import { remoteCitationMatches } from '@markroot/citations';
-import { relativeWorkspaceReference, type SourceRange, type WorkspacePath } from '@markroot/core';
-import type { RenderCitationStatus } from '@markroot/rendering';
+import { documentBlockAt, type DocumentBlock } from '@recto/document';
+import { remoteCitationMatches } from '@recto/citations';
+import { relativeWorkspaceReference, type SourceRange, type WorkspacePath } from '@recto/core';
+import type { RenderCitationStatus } from '@recto/rendering';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { fontStack, type ViewerFont } from './dom-utils.js';
 import { wordRangeAtOffset } from './inline-source-map.js';

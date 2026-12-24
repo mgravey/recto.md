@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement, type ComponentProps } from 'react';
 import { expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { IsomorphicGitRepository, type GitFileStatus } from '@markroot/git';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { IsomorphicGitRepository, type GitFileStatus } from '@recto/git';
+import { MemoryWorkspace } from '@recto/workspace';
 import { button, changeValue, click, field, mountUi } from '../../test/ui-test-utils.js';
 import { GitPanel } from './GitPanel.js';
 

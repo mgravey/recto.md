@@ -47,7 +47,7 @@ export async function createOfflineManifest(outDir: string): Promise<OfflineMani
 export function offlineServiceWorker(): Plugin {
   let config: ResolvedConfig;
   return {
-    name: 'markroot-service-worker',
+    name: 'recto-service-worker',
     apply: 'build',
     configResolved(resolved) {
       config = resolved;
@@ -61,7 +61,7 @@ export function offlineServiceWorker(): Plugin {
         configFile: false,
         logLevel: 'warn',
         root: config.root,
-        define: { __MARKROOT_OFFLINE_MANIFEST__: JSON.stringify(manifest) },
+        define: { __RECTO_OFFLINE_MANIFEST__: JSON.stringify(manifest) },
         build: {
           outDir,
           emptyOutDir: false,
@@ -76,7 +76,7 @@ export function offlineServiceWorker(): Plugin {
         },
       });
       config.logger.info(
-        `markroot-service-worker: ${manifest.shell.length} shell files precached, ${manifest.engines.length} engines on demand (version ${manifest.version})`,
+        `recto-service-worker: ${manifest.shell.length} shell files precached, ${manifest.engines.length} engines on demand (version ${manifest.version})`,
       );
     },
   };

@@ -1,5 +1,5 @@
-import { parseFrontmatter } from '@markroot/metadata';
-import type { ExportFormat } from '@markroot/export';
+import { parseFrontmatter } from '@recto/metadata';
+import type { ExportFormat } from '@recto/export';
 
 const MAX_STEM_LENGTH = 120;
 

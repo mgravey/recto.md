@@ -1,4 +1,4 @@
-import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import { errorName, workspacePath, type WorkspacePath } from '@recto/core';
 import { AGENT_DIRECTORY, AGENT_REQUESTS } from './agent-channel.js';
 
 /** Optional handshake file an agent writes when the folder's agent channel is not active yet. */
@@ -9,7 +9,7 @@ const MAX_FUTURE_SKEW_MS = 60 * 1000;
 const REAL_EPOCH_MS = 1_000_000_000_000;
 const REQUEST_FILE = /^([A-Za-z0-9_-]{1,64})\.json$/;
 
-/** Read-only workspace subset: Markroot never writes to a folder before the person activates the channel. */
+/** Read-only workspace subset: Recto never writes to a folder before the person activates the channel. */
 export interface AgentActivationWorkspace {
   listFiles(path?: WorkspacePath): Promise<readonly { readonly path: WorkspacePath; readonly kind: string }[]>;
   stat(path: WorkspacePath): Promise<{
@@ -31,7 +31,7 @@ export interface IncomingAgentRequest {
 }
 
 /**
- * Checks `.markroot/agent/connect.json` and `.markroot/agent/requests/` for a recent agent request while the folder's
+ * Checks `.recto/agent/connect.json` and `.recto/agent/requests/` for a recent agent request while the folder's
  * agent channel is off. Never creates or modifies files.
  */
 export async function detectIncomingAgentRequest(
@@ -174,5 +174,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isMissing(error: unknown): boolean {
-  return errorName(error) === 'MarkrootError' && (error as { code?: string }).code === 'NOT_FOUND';
+  return errorName(error) === 'RectoError' && (error as { code?: string }).code === 'NOT_FOUND';
 }

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { stripCommentMarkup } from '@markroot/comments';
-import { isAbortError, workspacePath } from '@markroot/core';
-import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
-import type { ExportFormat } from '@markroot/export';
-import { quartoExportSource } from '@markroot/rendering';
-import type { WorkspacePath } from '@markroot/core';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { stripCommentMarkup } from '@recto/comments';
+import { isAbortError, workspacePath } from '@recto/core';
+import { DocumentSession, type DocumentSnapshot } from '@recto/document';
+import type { ExportFormat } from '@recto/export';
+import { quartoExportSource } from '@recto/rendering';
+import type { WorkspacePath } from '@recto/core';
+import type { GuardedWorkspace } from '@recto/workspace';
 import { collectDocumentResources } from '../document-resources.js';
 import { exportDownloadName } from '../export-filename.js';
 import type { WorkerExporter } from '../workers/export-client.js';
@@ -97,7 +97,7 @@ export function useExport({
           message: 'Collecting document resources',
         });
         const [{ parseExportOptions }, { WorkerExporter }] = await Promise.all([
-          import('@markroot/export'),
+          import('@recto/export'),
           import('../workers/export-client.js'),
         ]);
         controller.signal.throwIfAborted();

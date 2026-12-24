@@ -13,7 +13,7 @@ export class IndexedDBHistoryBackend implements HistoryBackend {
   private database: Promise<IDBDatabase> | undefined;
   private open(): Promise<IDBDatabase> {
     return (this.database ??= new Promise((resolve, reject) => {
-      const request = indexedDB.open('markroot-history', 1);
+      const request = indexedDB.open('recto-history', 1);
       request.onupgradeneeded = () => {
         request.result.createObjectStore('trees');
       };

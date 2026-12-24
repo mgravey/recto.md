@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
+import { DocumentSession, type DocumentSnapshot } from '@recto/document';
 import {
   BasicDocumentEngine,
   documentResourceReferences,
   type DocumentResourceReference,
   type RenderArtifact,
   type RenderCitationStatus,
-} from '@markroot/rendering';
-import type { ExportResource } from '@markroot/export';
-import type { GuardedWorkspace } from '@markroot/workspace';
-import type { CitationRecord } from '@markroot/citations';
+} from '@recto/rendering';
+import type { ExportResource } from '@recto/export';
+import type { GuardedWorkspace } from '@recto/workspace';
+import type { CitationRecord } from '@recto/citations';
 import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
 import type { SvgColorScheme } from '../svg-figure.js';
 

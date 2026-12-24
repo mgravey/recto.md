@@ -9,9 +9,9 @@ import {
   remoteRequest,
   type CitationRecord,
   type CitationResolver,
-} from '@markroot/citations';
-import { isAbortError, MarkrootError, workspacePath } from '@markroot/core';
-import type { RenderCitationStatus } from '@markroot/rendering';
+} from '@recto/citations';
+import { isAbortError, RectoError, workspacePath } from '@recto/core';
+import type { RenderCitationStatus } from '@recto/rendering';
 
 /** Shown as the source of looked-up records in the Citations panel. */
 const RESOLVED_SOURCE = workspacePath('doi.org');
@@ -245,5 +245,5 @@ export function useResolvedCitations({
 }
 
 function isCancelled(error: unknown): boolean {
-  return isAbortError(error) || (error instanceof MarkrootError && error.code === 'ABORTED');
+  return isAbortError(error) || (error instanceof RectoError && error.code === 'ABORTED');
 }

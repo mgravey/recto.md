@@ -1,4 +1,4 @@
-import type { RecentProject } from '@markroot/settings';
+import type { RecentProject } from '@recto/settings';
 
 /** Handles expose no absolute parent path; use a known ancestor when possible, otherwise stable identity or original folder name. */
 export function projectLabels<

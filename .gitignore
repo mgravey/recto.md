@@ -33,37 +33,37 @@ vite.config.*.timestamp-*
 *.tsbuildinfo
 .DS_Store
 # Local export outputs
-*.markroot-export.tmp
+*.recto-export.tmp
 # Downloaded copies of the bundled example and its standalone animated chart
-/markroot-example.zip
-/markroot-example/
+/recto-example.zip
+/recto-example/
 /tea-cooling.svg
 # Local visual-regression artifacts
 .visual-regression/
 # Local synchronized tracked-changes captures
-.markroot-ui-captures/
+.recto-ui-captures/
 # Local external reload test files and notice captures
-.markroot-reload-debug/
+.recto-reload-debug/
 # Local manuscripts and regenerated figures used to test preview refreshes
-.markroot-figure-refresh-debug/
+.recto-figure-refresh-debug/
 # Local branch-review captures
-.markroot-branch-review-debug/
+.recto-branch-review-debug/
 # Local branch-review performance profiles
-.markroot-review-profile/
+.recto-review-profile/
 # Local review navigation and scroll-anchor captures
-.markroot-review-navigation-debug/
+.recto-review-navigation-debug/
 # Local rendered-selection debugging captures
-.markroot-comment-selection-debug/
+.recto-comment-selection-debug/
 # Local comment-gutter layout captures
-.markroot-comment-gutter-debug/
+.recto-comment-gutter-debug/
 # Local comment panel scrolling and point anchor fixtures
-.markroot-comment-panel-debug/
+.recto-comment-panel-debug/
 # Local non-reflowing comment overlay captures
-.markroot-comment-overlay-debug/
+.recto-comment-overlay-debug/
 # Local rendered-selection timing traces
-.markroot-selection-traces/
+.recto-selection-traces/
 # Local rendered-selection preservation captures
-.markroot-selection-preservation-debug/
+.recto-selection-preservation-debug/
 # Optional local Chrome profile for on-device AI testing
 .chromium-ai-profile/
 # After Effects local caches and autosaves
@@ -74,41 +74,51 @@ Adobe After Effects Auto-Save/
 !.env.example
 
 # Comment sidecars are shared project data, including replies and deletion tombstones.
-!.markroot/
-!.markroot/comments/
-!.markroot/comments/**
+!.recto/
+!.recto/comments/
+!.recto/comments/**
 # Agent channel state, requests, responses, inbox items and the generated helper are local.
-.markroot/agent/
+.recto/agent/
 
 # Local hook/refactor diagnostics
-.markroot-hook-debug/
+.recto-hook-debug/
 # Local deterministic hook-test traces
-.markroot-hook-tests/
+.recto-hook-tests/
 
 # Local modification-tree browser diagnostics (history itself lives in IndexedDB)
-.markroot-history-debug/
+.recto-history-debug/
 # Local project-switcher browser and permission diagnostics
-.markroot-project-switcher-debug/
+.recto-project-switcher-debug/
 # Local browser profile for testing file restoration across project switches and reloads
-.markroot-restore-profile/
+.recto-restore-profile/
 # Local captures for agent guide link and clipboard checks
-.markroot-agent-guide-debug/
+.recto-agent-guide-debug/
 
 # Local static-preview diagnostics (never commit private source documents)
-.markroot-static-preview-debug/
+.recto-static-preview-debug/
 
 # Local statistics profiling and synthetic-document diagnostics
-.markroot-statistics-debug/
+.recto-statistics-debug/
 
 # Local viewer screenshots and Playwright sessions
 /output/playwright/
+# Local exports of the logo design and motion studies
+/recto-logo-concept/
+/recto-continuous.zip
 # Local service worker test profile
-.markroot-offline-profile/
+.recto-offline-profile/
 
 # Local A4 layout and PDF comparison fixtures
 /apps/web/a4-local-test*.html
 /apps/web/a4-local-test*.pdf
 
 # Local workspace layout and outline test profiles
-.markroot-outline-profile/
-.markroot-layout-profile/
+.recto-outline-profile/
+.recto-layout-profile/
+
+# Keep prior local profiles, diagnostics and private downloads out of Git.
+.markroot-*/
+.markroot/agent/
+/markroot-*.zip
+/markroot-example/
+/markroot-github-sign-in/

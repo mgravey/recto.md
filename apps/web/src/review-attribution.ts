@@ -1,5 +1,5 @@
 import { diffLines } from 'diff';
-import type { AuthorIdentity, SourceRange } from '@markroot/core';
+import type { AuthorIdentity, SourceRange } from '@recto/core';
 
 /** The slice of a review draft needed to attribute changes; small enough to post to a worker. */
 export interface AttributionInput {

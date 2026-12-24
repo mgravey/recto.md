@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import type { WorkspaceEntry } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import type { WorkspaceEntry } from '@recto/workspace';
 import { buildTree } from './WorkspaceTree.js';
 
 describe('workspace tree', () => {

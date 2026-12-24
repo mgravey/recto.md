@@ -33,7 +33,7 @@ const INACTIVE: AgentChannelStatus = { active: false, waiting: false, inbox: [],
 
 /**
  * Lets AI agents that work in the same folder read what the person is doing and ask this tab to open, save or
- * export documents, through files in `.markroot/agent/` (see agent-channel.ts).
+ * export documents, through files in `.recto/agent/` (see agent-channel.ts).
  */
 export function useAgentChannel({
   enabled,
@@ -129,7 +129,7 @@ export function useAgentChannel({
     if (locks) {
       setStatus({ ...INACTIVE, waiting: true });
       void locks
-        .request(`markroot-agent:${lockName}`, { signal: lifecycle.signal }, serve)
+        .request(`recto-agent:${lockName}`, { signal: lifecycle.signal }, serve)
         .catch((error: unknown) => (lifecycle.signal.aborted ? undefined : report(error)));
     } else void serve().catch(report);
 
@@ -154,7 +154,7 @@ function workerTicker(intervalMs: number, tick: () => void): () => void {
   try {
     worker = new Worker(new URL('../workers/agent-ticker.worker.ts', import.meta.url), {
       type: 'module',
-      name: 'markroot-agent-ticker',
+      name: 'recto-agent-ticker',
     });
   } catch {
     const timer = window.setInterval(tick, intervalMs);

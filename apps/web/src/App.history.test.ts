@@ -6,8 +6,8 @@ import { App } from './App.js';
 import { SourceEditor } from './components/SourceEditor.js';
 
 vi.mock('./components/SourceEditor.js', () => ({ SourceEditor: vi.fn(() => null) }));
-vi.mock('@markroot/history', async (original) => {
-  const actual = await original<typeof import('@markroot/history')>();
+vi.mock('@recto/history', async (original) => {
+  const actual = await original<typeof import('@recto/history')>();
   return {
     ...actual,
     IndexedDBHistoryBackend: class {
@@ -18,8 +18,8 @@ vi.mock('@markroot/history', async (original) => {
     },
   };
 });
-vi.mock('@markroot/settings', async (original) => {
-  const actual = await original<typeof import('@markroot/settings')>();
+vi.mock('@recto/settings', async (original) => {
+  const actual = await original<typeof import('@recto/settings')>();
   return {
     ...actual,
     loadSettings: vi.fn().mockResolvedValue(actual.defaultSettings()),
@@ -30,8 +30,8 @@ vi.mock('@markroot/settings', async (original) => {
     loadPendingSession: vi.fn().mockResolvedValue(undefined),
   };
 });
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),

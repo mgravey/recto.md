@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { MapPin, MessageSquare, Mic, Pencil, RefreshCw, Square, TextQuote, X } from 'lucide-react';
-import type { SourceRange } from '@markroot/core';
-import type { CommentMessage, ParsedComments } from '@markroot/comments';
+import type { SourceRange } from '@recto/core';
+import type { CommentMessage, ParsedComments } from '@recto/comments';
 import { editKey, type CommentEdit } from '../hooks/useComments.js';
 import type { VoiceCommentUiState } from '../hooks/useVoiceComment.js';
 

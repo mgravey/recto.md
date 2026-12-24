@@ -54,8 +54,8 @@ describe('browser document export', () => {
       ],
     );
 
-    expect(prepared.source).toBe('---\nbibliography: markroot-resource-2.bib\n---\n![Plot](markroot-resource-1.png)');
-    expect(Object.keys(prepared.files)).toEqual(['markroot-resource-1.png', 'markroot-resource-2.bib']);
+    expect(prepared.source).toBe('---\nbibliography: recto-resource-2.bib\n---\n![Plot](recto-resource-1.png)');
+    expect(Object.keys(prepared.files)).toEqual(['recto-resource-1.png', 'recto-resource-2.bib']);
   });
 
   it('uses .png for SVG figures rasterized to PNG while preserving .svg for native SVG resources', () => {
@@ -64,8 +64,8 @@ describe('browser document export', () => {
       { path: 'figures/b.svg', content: new Blob(['<svg/>'], { type: 'image/svg+xml' }) },
     ]);
 
-    expect(prepared.source).toBe('![A](markroot-resource-1.png)\n\n![B](markroot-resource-2.svg)');
-    expect(Object.keys(prepared.files)).toEqual(['markroot-resource-1.png', 'markroot-resource-2.svg']);
+    expect(prepared.source).toBe('![A](recto-resource-1.png)\n\n![B](recto-resource-2.svg)');
+    expect(Object.keys(prepared.files)).toEqual(['recto-resource-1.png', 'recto-resource-2.svg']);
   });
 
   it('returns a DOCX from a document stored in a nested folder', async () => {
@@ -162,12 +162,11 @@ format:
       htmlCss: ['report.css'],
       resources: [{ path: 'report.css', content: 'p { text-align: right; }' }],
     });
-    expect(await styled.blob.text()).not.toContain('data-markroot-export');
-    expect(convert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ css: ['markroot-resource-1.css'] }),
-      '# Report',
-      { 'markroot-resource-1.css': 'p { text-align: right; }', [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
-    );
+    expect(await styled.blob.text()).not.toContain('data-recto-export');
+    expect(convert).toHaveBeenLastCalledWith(expect.objectContaining({ css: ['recto-resource-1.css'] }), '# Report', {
+      'recto-resource-1.css': 'p { text-align: right; }',
+      [CROSSREF_FILTER_FILE]: CROSSREF_FILTER,
+    });
   });
 
   it('gives an explicit DOCX reference precedence over justification defaults', async () => {
@@ -192,9 +191,9 @@ format:
     });
 
     expect(convert).toHaveBeenCalledWith(
-      expect.objectContaining({ 'reference-doc': 'markroot-resource-1.docx' }),
+      expect.objectContaining({ 'reference-doc': 'recto-resource-1.docx' }),
       '# Report',
-      { 'markroot-resource-1.docx': template, [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
+      { 'recto-resource-1.docx': template, [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
     );
   });
 
@@ -219,9 +218,9 @@ format:
 
     expect(fetchReference).toHaveBeenCalledOnce();
     expect(convert).toHaveBeenCalledWith(
-      expect.objectContaining({ 'reference-doc': 'markroot-justified-reference.docx' }),
+      expect.objectContaining({ 'reference-doc': 'recto-justified-reference.docx' }),
       '# Report',
-      expect.objectContaining({ 'markroot-justified-reference.docx': expect.any(Blob) }),
+      expect.objectContaining({ 'recto-justified-reference.docx': expect.any(Blob) }),
     );
     fetchReference.mockRestore();
   });
@@ -251,12 +250,12 @@ format:
     expect(prepared.source).toBe(
       [
         '---',
-        'bibliography: markroot-resource-2.bib',
-        'css: [markroot-resource-1.png, "markroot-resource-3.css"]',
+        'bibliography: recto-resource-2.bib',
+        'css: [recto-resource-1.png, "recto-resource-3.css"]',
         '---',
-        'See a.png and data.png in prose. ![A](markroot-resource-1.png) ![D](data.png) [link](markroot-resource-1.png "t") ![B](<markroot-resource-4.png>)',
-        '[ref]: markroot-resource-1.png',
-        '<img src="markroot-resource-1.png">',
+        'See a.png and data.png in prose. ![A](recto-resource-1.png) ![D](data.png) [link](recto-resource-1.png "t") ![B](<recto-resource-4.png>)',
+        '[ref]: recto-resource-1.png',
+        '<img src="recto-resource-1.png">',
         '```',
         '![A](a.png)',
         '```',
@@ -282,9 +281,9 @@ format:
       ],
     });
     expect(convert).toHaveBeenCalledWith(
-      expect.objectContaining({ template: 'markroot-resource-1.typ' }),
+      expect.objectContaining({ template: 'recto-resource-1.typ' }),
       '# Report',
-      expect.objectContaining({ 'page.typ': 'PAGE', 'markroot-resource-1.typ': '$page()$' }),
+      expect.objectContaining({ 'page.typ': 'PAGE', 'recto-resource-1.typ': '$page()$' }),
     );
     fetchFont.mockRestore();
   });
@@ -315,11 +314,11 @@ format:
       expect(typst.log).toEqual([
         'reset',
         'map /main.typ',
-        'map /markroot-resource-1.txt',
+        'map /recto-resource-1.txt',
         'pdf',
         'reset',
         'map /main.typ',
-        'map /markroot-resource-1.txt',
+        'map /recto-resource-1.txt',
         'pdf',
       ]);
     });

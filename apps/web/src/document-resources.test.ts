@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { MemoryWorkspace } from '@recto/workspace';
 import {
   animatedSvgMarkupForBlob,
   collectDocumentResources,
@@ -10,7 +10,7 @@ import {
   PreviewResourceCache,
   PreviewUrlCache,
 } from './document-resources.js';
-import { parseExportOptions } from '@markroot/export';
+import { parseExportOptions } from '@recto/export';
 import * as pdfPreview from './pdf-preview.js';
 import * as svgFigure from './svg-figure.js';
 import { deferred } from './hooks/hook-test-utils.js';

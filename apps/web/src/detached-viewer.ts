@@ -14,7 +14,7 @@ export function prepareDetachedViewerDocument(
   const title = targetDocument.createElement('title');
   title.textContent = detachedViewerTitle(path);
   const windowStyle = targetDocument.createElement('style');
-  windowStyle.textContent = 'html,body,#markroot-detached-root{width:100%;height:100%;margin:0;overflow:hidden}';
+  windowStyle.textContent = 'html,body,#recto-detached-root{width:100%;height:100%;margin:0;overflow:hidden}';
   const mirrored = new Map<Element, Element>(
     [...sourceDocument.querySelectorAll(SHARED_STYLE_SELECTOR)].map((node) => [
       node,
@@ -23,7 +23,7 @@ export function prepareDetachedViewerDocument(
   );
   targetDocument.head.replaceChildren(base, charset, viewport, title, ...mirrored.values(), windowStyle);
   const root = targetDocument.createElement('div');
-  root.id = 'markroot-detached-root';
+  root.id = 'recto-detached-root';
   targetDocument.body.replaceChildren(root);
   targetDocument.documentElement.dataset.theme = dark ? 'dark' : 'light';
   linkDetachedViewer(sourceDocument, targetDocument, mirrored, windowStyle);
@@ -74,5 +74,5 @@ function linkDetachedViewer(
 }
 
 export function detachedViewerTitle(path?: string): string {
-  return path ? `${path} — Markroot Viewer` : 'Markroot Viewer';
+  return path ? `${path} — Recto Viewer` : 'Recto Viewer';
 }

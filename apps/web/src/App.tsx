@@ -37,16 +37,16 @@ import {
   Settings2,
   X,
 } from 'lucide-react';
-import { isAbortError, type SourceRange, type WorkspacePath } from '@markroot/core';
+import { isAbortError, type SourceRange, type WorkspacePath } from '@recto/core';
 import {
   documentBlockAt,
   searchDocument,
   type DocumentBlock,
   type DocumentSession,
   type DocumentSnapshot,
-} from '@markroot/document';
-import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
-import { defaultSettings, savePendingSession, saveSettings, type MarkrootSettings } from '@markroot/settings';
+} from '@recto/document';
+import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@recto/review';
+import { defaultSettings, savePendingSession, saveSettings, type RectoSettings } from '@recto/settings';
 import { SourceEditor } from './components/SourceEditor.js';
 import { Preview } from './components/Preview.js';
 import { decodeFragment } from './components/preview-utils.js';
@@ -150,7 +150,7 @@ export function App() {
 }
 
 function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
-  const [settings, setSettings] = useState<MarkrootSettings>(defaultSettings);
+  const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
   const [inspector, setInspector] = useState<Inspector>();
   const offline = useOfflineState();
@@ -228,7 +228,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     repository: () => repo,
     settingsRef,
     setSettings,
-    updateSettings: useEvent((next: MarkrootSettings) => updateSettings(next)),
+    updateSettings: useEvent((next: RectoSettings) => updateSettings(next)),
     setNotice,
     reportError,
     saveBeforeSwitch: useEvent(() => saveDocument()),
@@ -792,7 +792,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     return scroll.subscribe(ensureTarget);
   }, [snapshot, review, reviewPreviewSnapshot, selection.from, scroll]);
 
-  const updateSettings = useCallback((next: MarkrootSettings) => {
+  const updateSettings = useCallback((next: RectoSettings) => {
     settingsRef.current = next;
     setSettings(next);
     void saveSettings(next).catch(() => setNotice('Could not save browser preferences.'));
@@ -941,10 +941,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   );
 
   const resizeLayout = useCallback(
-    (
-      patch: Pick<MarkrootSettings, 'filesPaneWidth'> | Pick<MarkrootSettings, 'sourcePaneRatio'>,
-      finished: boolean,
-    ) => {
+    (patch: Pick<RectoSettings, 'filesPaneWidth'> | Pick<RectoSettings, 'sourcePaneRatio'>, finished: boolean) => {
       const next = { ...settingsRef.current, ...patch };
       settingsRef.current = next;
       setSettings(next);
@@ -1098,11 +1095,11 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     }
     const popup = window.open(
       '',
-      'markroot-detached-viewer',
+      'recto-detached-viewer',
       'popup=yes,width=1000,height=820,resizable=yes,scrollbars=yes',
     );
     if (!popup) {
-      setNotice('The viewer could not open. Allow pop-ups for Markroot and try again.');
+      setNotice('The viewer could not open. Allow pop-ups for Recto and try again.');
       return;
     }
     const root = prepareDetachedViewerDocument(document, popup.document, snapshot?.path, dark);
@@ -1141,7 +1138,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     setFindOpen(true);
     window.setTimeout(() => searchInput.current?.focus(), 0);
   }, []);
-  const changeOutlineDepth = useEvent((outlineDepth: MarkrootSettings['outlineDepth']) =>
+  const changeOutlineDepth = useEvent((outlineDepth: RectoSettings['outlineDepth']) =>
     updateSettings({ ...settingsRef.current, outlineDepth }),
   );
   const changeOutlineFigures = useEvent((outlineShowFigures: boolean) =>
@@ -1399,10 +1396,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         style={{ '--files-width': `${settings.filesPaneWidth}px` } as CSSProperties}
       >
         <header className="topbar">
-          <div className="brand" aria-label="Markroot">
-            <BrandMark className="brand-mark" />
-            <strong>Markroot</strong>
-          </div>
+          <BrandMark className="brand-mark" title="Recto" motion={presentedSnapshot || example ? 'loop' : 'still'} />
           {example ? (
             <strong className="example-label">Example project</strong>
           ) : (
@@ -1625,7 +1619,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
           <div className="notice conflict-notice" role="alert">
             <CircleAlert size={18} />
             <span>
-              {externalChanges.conflict.path} changed outside Markroot
+              {externalChanges.conflict.path} changed outside Recto
               {snapshot?.dirty ? ' while you have unsaved edits' : ''}.
             </span>
             <button
@@ -1703,7 +1697,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   <Files size={28} />
                 </div>
                 <h2>Open a working folder</h2>
-                <p>Markroot reads and writes the folder directly. Nothing is uploaded.</p>
+                <p>Recto reads and writes the folder directly. Nothing is uploaded.</p>
                 <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
                   Choose folder
                 </button>
@@ -1748,12 +1742,20 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             </div>
           ) : !presentedSnapshot ? (
             <div className="welcome">
-              <BrandMark className="welcome-symbol" />
-              <h1>Your local writing workspace</h1>
+              <BrandMark className="welcome-symbol" motion={workspace ? 'loop' : 'intro'} />
+              <h1>
+                {workspace ? (
+                  rootName
+                ) : (
+                  <>
+                    Write in Recto. <span>Publish with Quarto.</span>
+                  </>
+                )}
+              </h1>
               <p>
                 {workspace
                   ? 'Choose a Markdown or QMD file from the workspace.'
-                  : 'Open a folder to work on your files, or try an editable paper without granting folder access.'}
+                  : 'Edit Markdown and Quarto files in your browser. Preview citations, figures and equations as you write.'}
               </p>
               <div className="welcome-actions">
                 {!workspace && (
@@ -2101,7 +2103,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             <button
               className="update-ready"
               onClick={() => applyUpdate()}
-              title="Reload to use the newer Markroot version"
+              title="Reload to use the newer Recto version"
             >
               Update ready · Reload
             </button>
@@ -2142,8 +2144,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         createPortal(
           <main className="detached-viewer">
             <div className="detached-viewer-title">
-              <BrandMark className="detached-viewer-mark" />
-              <strong>Markroot</strong>
+              <BrandMark className="detached-viewer-mark" title="Recto" motion="loop" />
               <span>{snapshot?.path ?? 'Viewer'}</span>
             </div>
             {viewerToolbar(true)}

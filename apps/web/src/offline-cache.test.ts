@@ -35,7 +35,7 @@ const manifest: OfflineManifest = {
 };
 
 it('matches precached example modules by their install URL even when the host varies on Origin', async () => {
-  const scope = 'https://example.test/markroot/';
+  const scope = 'https://example.test/recto/';
   const url = new URL('assets/example.js', scope).href;
   const cached = new Response('example', { headers: { Vary: 'Origin' } });
   const match = vi.fn(async (key: Request | string) => (key === url ? cached : undefined));
@@ -44,7 +44,7 @@ it('matches precached example modules by their install URL even when the host va
   });
   const worker = new EventTarget();
   vi.stubGlobal('self', Object.assign(worker, { registration: { scope } }));
-  vi.stubGlobal('__MARKROOT_OFFLINE_MANIFEST__', { ...manifest, shell: ['assets/example.js'] });
+  vi.stubGlobal('__RECTO_OFFLINE_MANIFEST__', { ...manifest, shell: ['assets/example.js'] });
   vi.stubGlobal('caches', { match });
   vi.stubGlobal('fetch', network);
   try {

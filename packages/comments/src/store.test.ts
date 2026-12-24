@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { workspacePath } from '@markroot/core';
-import { listTree, MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { listTree, MemoryWorkspace } from '@recto/workspace';
 import { CommentStore, commentRevision, createSelector, locateComments } from './index.js';
 
 const path = workspacePath('paper.md');
@@ -34,7 +34,7 @@ describe('Git-friendly YAML comment storage', () => {
     const saved = await files(workspace);
     const message = Object.entries(saved).find(([file]) => file.includes('/messages/'))![1];
     expect(message).toContain('body: |-\n  First line\n  Second: # quoted "text"');
-    expect(saved[`.markroot/comments/${id}/thread.yaml`]).not.toMatch(/messages:|updatedAt:/);
+    expect(saved[`.recto/comments/${id}/thread.yaml`]).not.toMatch(/messages:|updatedAt:/);
     expect((await store.load(path))[0]?.messages[0]?.body).toBe('First line\nSecond: # quoted "text"');
     expect(await store.load(workspacePath('another.md'))).toEqual([]);
   });
@@ -44,7 +44,7 @@ describe('Git-friendly YAML comment storage', () => {
     const id = await store.create(path, source, { from: 0, to: source.length }, 'Whole document', author, revision);
     const loaded = (await store.load(path)).find((thread) => thread.id === id)!;
     expect(loaded.selector.exact).toBe(source);
-    expect(await workspace.readFile(workspacePath(`.markroot/comments/${id}/thread.yaml`))).toContain('exact: |');
+    expect(await workspace.readFile(workspacePath(`.recto/comments/${id}/thread.yaml`))).toContain('exact: |');
   });
 
   it('adds concurrent replies in distinct files without mutating thread metadata', async () => {
@@ -157,18 +157,16 @@ describe('Git-friendly YAML comment storage', () => {
     expect((await store.load(path))[0]?.resolution?.revision).toEqual(revision);
     await store.setStatus(path, id, 'open');
     expect((await store.load(path))[0]?.resolution).toBeUndefined();
-    const metadata = (await files(workspace))[`.markroot/comments/${id}/thread.yaml`];
+    const metadata = (await files(workspace))[`.recto/comments/${id}/thread.yaml`];
     await store.delete(path, id);
     expect(await store.load(path)).toEqual([]);
     const saved = await files(workspace);
     // State changes are append-only events; thread.yaml never changes after creation.
-    expect(saved[`.markroot/comments/${id}/thread.yaml`]).toBe(metadata);
-    const events = Object.keys(saved).filter((file) => file.startsWith(`.markroot/comments/${id}/events/`));
+    expect(saved[`.recto/comments/${id}/thread.yaml`]).toBe(metadata);
+    const events = Object.keys(saved).filter((file) => file.startsWith(`.recto/comments/${id}/events/`));
     expect(events).toHaveLength(3);
     expect(events.some((file) => saved[file]!.includes('type: "delete"'))).toBe(true);
-    expect(await store.paths(path)).toEqual(
-      expect.arrayContaining([`.markroot/comments/${id}/thread.yaml`, ...events]),
-    );
+    expect(await store.paths(path)).toEqual(expect.arrayContaining([`.recto/comments/${id}/thread.yaml`, ...events]));
     await expect(store.reply(path, id, 'Late reply', author)).rejects.toThrow('not found');
   });
 
@@ -273,7 +271,7 @@ describe('Git-friendly YAML comment storage', () => {
 
   it('surfaces malformed YAML, merge conflicts and invalid IDs without overwriting them', async () => {
     const { workspace, store, id } = await fixture();
-    const metadata = workspacePath(`.markroot/comments/${id}/thread.yaml`);
+    const metadata = workspacePath(`.recto/comments/${id}/thread.yaml`);
     const healthy = await store.create(
       path,
       source,
@@ -310,7 +308,7 @@ describe('Git-friendly YAML comment storage', () => {
 
   it('folds legacy thread.yaml state with later events', async () => {
     const { workspace, store, id, revision } = await fixture();
-    const metadata = workspacePath(`.markroot/comments/${id}/thread.yaml`);
+    const metadata = workspacePath(`.recto/comments/${id}/thread.yaml`);
     const resolution = { revision, selector: createSelector(source, range), author, at: '2026-01-01T00:00:00Z' };
     const legacy = (await workspace.readFile(metadata)).replace('status: "open"', 'status: "resolved"');
     await workspace.writeFile(
@@ -327,7 +325,7 @@ describe('Git-friendly YAML comment storage', () => {
 });
 
 it('merges concurrent resolve and delete from different branches without a Git conflict', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'markroot-comment-events-'));
+  const directory = await mkdtemp(join(tmpdir(), 'recto-comment-events-'));
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
       cwd: directory,
@@ -400,7 +398,7 @@ it('merges concurrent resolve and delete from different branches without a Git c
 });
 
 it('merges real Git branches with independent replies, inherited threads and revision-aware resolutions', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'markroot-comment-merge-'));
+  const directory = await mkdtemp(join(tmpdir(), 'recto-comment-merge-'));
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
       cwd: directory,
@@ -473,7 +471,7 @@ it('merges real Git branches with independent replies, inherited threads and rev
     expect(inherited.messages).toHaveLength(3);
     expect(inherited.status).toBe('resolved');
     expect(locateComments(await merged.readFile(path), threads).needsReview).toContain(id);
-    expect(await merged.readFile(path)).not.toContain('markroot:');
+    expect(await merged.readFile(path)).not.toContain('recto:');
     expect(git('status', '--porcelain')).toBe('');
   } finally {
     await rm(directory, { recursive: true, force: true });

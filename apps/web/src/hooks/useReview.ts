@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { throwIfAborted, type SourceRange, type WorkspacePath } from '@markroot/core';
-import { documentBlockAt, DocumentSession, type DocumentSnapshot } from '@markroot/document';
-import type { GitCommitSummary, IsomorphicGitRepository } from '@markroot/git';
-import { decideChange, materializeReview, materializeReviewPresentation, type ReviewDraft } from '@markroot/review';
-import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
+import { throwIfAborted, type SourceRange, type WorkspacePath } from '@recto/core';
+import { documentBlockAt, DocumentSession, type DocumentSnapshot } from '@recto/document';
+import type { GitCommitSummary, IsomorphicGitRepository } from '@recto/git';
+import { decideChange, materializeReview, materializeReviewPresentation, type ReviewDraft } from '@recto/review';
+import { readTextForComparison, type GuardedWorkspace } from '@recto/workspace';
 import { AgentToolError, type AgentReviewOutcome, type AgentReviewState } from '../agent-channel.js';
 import { blockProgress } from '../components/scroll-sync.js';
 import type { EditorTrackChange } from '../editor-track-changes.js';

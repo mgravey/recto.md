@@ -2,10 +2,10 @@
 import { webcrypto } from 'node:crypto';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { commentRevision, createSelector } from '@markroot/comments';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { commentRevision, createSelector } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { MemoryWorkspace } from '@recto/workspace';
 import { AGENT_STATE_PATH, AgentChannel, type AgentArgs } from './agent-channel.js';
 import { agentHandlers, agentRequestNotice, agentTabState, createAgentTools } from './agent-tools.js';
 import { deferred, mountHook } from './hooks/hook-test-utils.js';
@@ -100,14 +100,14 @@ describe('agent comment tools', () => {
 
     const args = { exact: 'target', prefix: 'Second ', suffix: ' there', body: ' Check this source. ' };
     await workspace.writeFile(
-      workspacePath('.markroot/agent/requests/add.json'),
+      workspacePath('.recto/agent/requests/add.json'),
       JSON.stringify({ session: channel.session, tool: 'comment', args }),
     );
     await act(async () => {
       await channel.poll();
       await channel.idle();
     });
-    const response = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/responses/add.json')));
+    const response = JSON.parse(await workspace.readFile(workspacePath('.recto/agent/responses/add.json')));
     const from = source.lastIndexOf('target');
     const range = { from, to: from + 'target'.length };
     const threadId = response.result.threadId as string;
@@ -306,7 +306,7 @@ describe('agent comment tools', () => {
     };
     await workspace.writeFile(
       notes,
-      `${other}\n<!-- markroot:threads:v1\n${JSON.stringify({ version: 1, threads: [thread] })}\n-->\n`,
+      `${other}\n<!-- recto:threads:v1\n${JSON.stringify({ version: 1, threads: [thread] })}\n-->\n`,
     );
     expect(await handlers.threads!({ path: notes })).toMatchObject({ total: 1, threads: [{ id: 'legacy', line: 3 }] });
     await act(async () => {

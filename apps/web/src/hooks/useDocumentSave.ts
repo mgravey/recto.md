@@ -1,9 +1,9 @@
 import { useRef, type RefObject } from 'react';
-import { commentRevision } from '@markroot/comments';
-import type { DocumentSession, DocumentSnapshot } from '@markroot/document';
-import type { IsomorphicGitRepository } from '@markroot/git';
-import { deletePendingSession } from '@markroot/settings';
-import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
+import { commentRevision } from '@recto/comments';
+import type { DocumentSession, DocumentSnapshot } from '@recto/document';
+import type { IsomorphicGitRepository } from '@recto/git';
+import { deletePendingSession } from '@recto/settings';
+import { readTextForComparison, type GuardedWorkspace } from '@recto/workspace';
 import type { useComments } from './useComments.js';
 import { useEvent } from './useEvent.js';
 
@@ -69,7 +69,7 @@ export function useDocumentSave({
           (fileVersionRef.current !== undefined && stat.version !== fileVersionRef.current) ||
           source !== current.source
         ) {
-          setNotice(`${current.path} changed outside Markroot. Reload or compare before saving.`);
+          setNotice(`${current.path} changed outside Recto. Reload or compare before saving.`);
           return undefined;
         }
         return current;

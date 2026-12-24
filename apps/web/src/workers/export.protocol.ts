@@ -1,5 +1,5 @@
-import type { ExportRequest, ExportResult } from '@markroot/export';
-import type { ProgressEvent } from '@markroot/core';
+import type { ExportRequest, ExportResult } from '@recto/export';
+import type { ProgressEvent } from '@recto/core';
 
 export type ExportWorkerRequest =
   | { readonly type: 'export'; readonly id: string; readonly request: ExportRequest }

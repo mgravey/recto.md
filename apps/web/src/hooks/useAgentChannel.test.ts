@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
 import { AGENT_STATE_PATH, type AgentTabState } from '../agent-channel.js';
 import { mountHook } from './hook-test-utils.js';
 import { useAgentChannel } from './useAgentChannel.js';
@@ -60,7 +60,7 @@ describe('useAgentChannel', () => {
     expect(hook.current.active).toBe(true);
     const state = JSON.parse(await workspace.readFile(AGENT_STATE_PATH)) as { session: string };
     await workspace.writeFile(
-      workspacePath('.markroot/agent/requests/r1.json'),
+      workspacePath('.recto/agent/requests/r1.json'),
       JSON.stringify({ session: state.session, tool: 'notify', args: {} }),
     );
     await act(async () => {
@@ -68,13 +68,13 @@ describe('useAgentChannel', () => {
       await settle();
     });
     expect(options.tools[0]?.run).toHaveBeenCalledTimes(1);
-    expect(await exists('.markroot/agent/responses/r1.json')).toBe(true);
+    expect(await exists('.recto/agent/responses/r1.json')).toBe(true);
 
     hook.render({ ...options, enabled: false });
     await act(settle);
     expect(hook.current.active).toBe(false);
     expect(stop).toHaveBeenCalled();
-    expect(await exists('.markroot/agent/state.json')).toBe(false);
+    expect(await exists('.recto/agent/state.json')).toBe(false);
     hook.unmount();
   });
 
@@ -98,14 +98,14 @@ describe('useAgentChannel', () => {
     const { hook, exists } = setup();
     await act(settle);
     expect(hook.current).toMatchObject({ active: false, waiting: true, inbox: [] });
-    expect(request).toHaveBeenCalledWith('markroot-agent:folder-1', expect.anything(), expect.any(Function));
-    expect(await exists('.markroot/agent/state.json')).toBe(false);
+    expect(request).toHaveBeenCalledWith('recto-agent:folder-1', expect.anything(), expect.any(Function));
+    expect(await exists('.recto/agent/state.json')).toBe(false);
     await act(async () => {
       grant();
       await settle();
     });
     expect(hook.current.active).toBe(true);
-    expect(await exists('.markroot/agent/state.json')).toBe(true);
+    expect(await exists('.recto/agent/state.json')).toBe(true);
     hook.unmount();
   });
 

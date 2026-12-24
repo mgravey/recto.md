@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { Check, Download, RefreshCw, X } from 'lucide-react';
-import type { ExportFormat } from '@markroot/export';
+import type { ExportFormat } from '@recto/export';
 
 import type { ExportDestination, ExportProgressState } from '../export-progress.js';
 

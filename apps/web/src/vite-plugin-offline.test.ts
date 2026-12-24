@@ -10,7 +10,7 @@ afterEach(async () => {
 });
 
 async function dist(files: Record<string, string>) {
-  dir = await mkdtemp(join(tmpdir(), 'markroot-dist-'));
+  dir = await mkdtemp(join(tmpdir(), 'recto-dist-'));
   for (const [name, content] of Object.entries(files)) {
     await mkdir(join(dir, name, '..'), { recursive: true });
     await writeFile(join(dir, name), content);

@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto';
 import { act, createElement, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createReviewDraft } from '@markroot/review';
+import { createReviewDraft } from '@recto/review';
 import { afterEach, expect, it, vi } from 'vitest';
-import * as settings from '@markroot/settings';
+import * as settings from '@recto/settings';
 import { App } from '../App.js';
 import { SourceEditor } from '../components/SourceEditor.js';
 import './create.js';
@@ -16,8 +16,8 @@ vi.mock('../workers/review-client.js', () => ({
     createReviewDraft(base, branch, fingerprint),
   attributeReviewChangesInWorker: async () => new Map(),
 }));
-vi.mock('@markroot/settings', async (original) => {
-  const actual = await original<typeof import('@markroot/settings')>();
+vi.mock('@recto/settings', async (original) => {
+  const actual = await original<typeof import('@recto/settings')>();
   return {
     ...actual,
     loadSettings: vi.fn().mockResolvedValue({ ...actual.defaultSettings(), autosave: false }),
@@ -62,7 +62,7 @@ it('isolates a direct example link from folder access, drafts and bookmarks, inc
   const expectExample = () =>
     expect(host.querySelector('button[aria-label="Comments (1)"]'), host.textContent ?? '').not.toBeNull();
   try {
-    window.history.replaceState(null, '', '/markroot/?example&keep=1');
+    window.history.replaceState(null, '', '/recto/?example&keep=1');
     await act(async () => root.render(createElement(StrictMode, null, createElement(App))));
     expectExample();
     expect(settings.loadRecentWorkspace).not.toHaveBeenCalled();
@@ -102,10 +102,14 @@ it('isolates a direct example link from folder access, drafts and bookmarks, inc
     const picker = vi.fn();
     vi.stubGlobal('showDirectoryPicker', picker);
     await click('Exit example');
-    expect(location.pathname + location.search).toBe('/markroot/?keep=1');
+    expect(location.pathname + location.search).toBe('/recto/?keep=1');
     expect(settings.loadRecentWorkspace).toHaveBeenCalled();
+    expect(host.querySelector('.welcome-symbol')?.getAttribute('data-motion')).toBe('intro');
+    expect(host.querySelector('.brand-mark')?.getAttribute('data-motion')).toBe('still');
     await click('Try an example');
     expectExample();
+    expect(host.querySelector('.welcome-symbol')).toBeNull();
+    expect(host.querySelector('.brand-mark[aria-label="Recto"]')?.getAttribute('data-motion')).toBe('loop');
     expect(new URLSearchParams(location.search).has('example')).toBe(true);
     expect(picker).not.toHaveBeenCalled();
   } finally {

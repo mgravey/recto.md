@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
 import { BasicDocumentEngine, documentResourceReferences, quartoExportSource } from './index.js';
 
 const snapshot = (source: string) => new DocumentSession(workspacePath('paper/report.qmd'), source).snapshot();
@@ -300,7 +300,7 @@ describe('Quarto export source', () => {
     expect(result).toContain('![Recharge trend [@doe2026].](figures/trend.png){#fig-trend width="60%"}');
     expect(result).not.toContain('include_graphics');
     expect(result).toContain(
-      '```r\nplot(1)\n```\n\n::: {#fig-missing}\n*Figure not available: Markroot does not run code.*\n\nNot saved.\n:::',
+      '```r\nplot(1)\n```\n\n::: {#fig-missing}\n*Figure not available: Recto does not run code.*\n\nNot saved.\n:::',
     );
     expect(result).toContain('```r\nplot(2)\n```');
     expect(result).not.toContain('#fig-off');

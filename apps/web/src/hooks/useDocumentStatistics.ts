@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { DocumentSnapshot } from '@markroot/document';
-import type { SourceRange } from '@markroot/core';
-import { DocumentStatisticsCalculator, type RenderCitation } from '@markroot/rendering';
+import type { DocumentSnapshot } from '@recto/document';
+import type { SourceRange } from '@recto/core';
+import { DocumentStatisticsCalculator, type RenderCitation } from '@recto/rendering';
 
 /** One cache per open document, shared counts in the inspector and status bar. */
 export function useDocumentStatistics(

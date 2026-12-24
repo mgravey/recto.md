@@ -1,5 +1,5 @@
 {
-  "name": "@markroot/rendering",
+  "name": "@recto/rendering",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,11 +7,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@markroot/citations": "workspace:*",
-    "@markroot/comments": "workspace:*",
-    "@markroot/core": "workspace:*",
-    "@markroot/document": "workspace:*",
-    "@markroot/metadata": "workspace:*",
+    "@recto/citations": "workspace:*",
+    "@recto/comments": "workspace:*",
+    "@recto/core": "workspace:*",
+    "@recto/document": "workspace:*",
+    "@recto/metadata": "workspace:*",
     "katex": "0.19.1",
     "markdown-it": "^14.3.3",
     "yaml": "^2.9.1"

@@ -88,7 +88,7 @@ export function authorContact(author: TitleBlockAuthor): string | undefined {
 
 /**
  * The abstract box as printed: keywords follow the abstract, or stand alone under a "Keywords" label.
- * Pandoc's default templates only store keywords as document metadata, so Markroot prints them this way in both the
+ * Pandoc's default templates only store keywords as document metadata, so Recto prints them this way in both the
  * preview and exports.
  */
 export function printedAbstract(block: TitleBlock): { readonly title: string; readonly body: string } | undefined {

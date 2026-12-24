@@ -1,6 +1,6 @@
 import { FileImage, Heading, Table2, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import type { DocumentOutlineItem } from '@markroot/rendering';
+import type { DocumentOutlineItem } from '@recto/rendering';
 
 interface Props {
   items: readonly DocumentOutlineItem[];

@@ -1,7 +1,7 @@
-import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import { errorName, workspacePath, type WorkspacePath } from '@recto/core';
 import type { AgentChannelWorkspace, AgentDocumentState } from './agent-channel.js';
 
-export const AGENT_INBOX = workspacePath('.markroot/agent/inbox');
+export const AGENT_INBOX = workspacePath('.recto/agent/inbox');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AgentInboxContext {
@@ -158,5 +158,5 @@ function isSelection(selection: AgentInboxContext['selection'] | undefined): boo
 }
 
 function isMissing(error: unknown): boolean {
-  return errorName(error) === 'MarkrootError' && (error as { code?: string }).code === 'NOT_FOUND';
+  return errorName(error) === 'RectoError' && (error as { code?: string }).code === 'NOT_FOUND';
 }

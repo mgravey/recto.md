@@ -4,8 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSearchPanel } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
 import { PairedPointerStore } from '../hooks/pointer-store.js';
 import { SourceEditor } from './SourceEditor.js';
 

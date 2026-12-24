@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { workspacePath } from '@markroot/core';
-import { DocumentSession } from '@markroot/document';
-import { createReviewDraft } from '@markroot/review';
-import { MemoryWorkspace } from '@markroot/workspace';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { createReviewDraft } from '@recto/review';
+import { MemoryWorkspace } from '@recto/workspace';
 import { attributeReviewChangesInWorker, createReviewDraftInWorker } from '../workers/review-client.js';
 import { ScrollStore } from './scroll-store.js';
 import { useReview } from './useReview.js';

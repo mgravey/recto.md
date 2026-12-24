@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { commentRevision, CommentStore } from '@markroot/comments';
-import { workspacePath } from '@markroot/core';
-import type { MemoryWorkspace } from '@markroot/workspace';
+import { commentRevision, CommentStore } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import type { MemoryWorkspace } from '@recto/workspace';
 import { button, changeValue, element, field, mountUi } from '../test/ui-test-utils.js';
 import { App } from './App.js';
 import { AGENT_INBOX, type AgentInboxItem } from './agent-inbox.js';
@@ -17,8 +17,8 @@ type RegisteredTool = Parameters<NonNullable<Document['modelContext']>['register
 
 vi.mock('./components/SourceEditor.js', () => ({ SourceEditor: vi.fn(() => null) }));
 vi.mock('./components/Preview.js', () => ({ Preview: vi.fn(() => null) }));
-vi.mock('@markroot/history', async (original) => {
-  const actual = await original<typeof import('@markroot/history')>();
+vi.mock('@recto/history', async (original) => {
+  const actual = await original<typeof import('@recto/history')>();
   return {
     ...actual,
     IndexedDBHistoryBackend: class {
@@ -29,8 +29,8 @@ vi.mock('@markroot/history', async (original) => {
     },
   };
 });
-vi.mock('@markroot/settings', async (original) => {
-  const actual = await original<typeof import('@markroot/settings')>();
+vi.mock('@recto/settings', async (original) => {
+  const actual = await original<typeof import('@recto/settings')>();
   return {
     ...actual,
     loadSettings: vi.fn().mockResolvedValue(actual.defaultSettings()),
@@ -42,8 +42,8 @@ vi.mock('@markroot/settings', async (original) => {
     loadPendingSession: vi.fn().mockResolvedValue(undefined),
   };
 });
-vi.mock('@markroot/workspace', async (original) => {
-  const actual = await original<typeof import('@markroot/workspace')>();
+vi.mock('@recto/workspace', async (original) => {
+  const actual = await original<typeof import('@recto/workspace')>();
   return {
     ...actual,
     ensureDirectoryPermission: vi.fn().mockResolvedValue('granted'),

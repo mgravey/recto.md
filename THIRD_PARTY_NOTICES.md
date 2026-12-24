@@ -1,6 +1,6 @@
 # Third-party notices
 
-Markroot can be distributed with the following independently maintained components:
+Recto can be distributed with the following independently maintained components:
 
 - Pandoc and `pandoc-wasm`, GPL-2.0-or-later.
 - isomorphic-git, MIT.

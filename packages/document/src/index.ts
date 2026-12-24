@@ -1,4 +1,4 @@
-import { MarkrootError, type SourceRange, type WorkspacePath } from '@markroot/core';
+import { RectoError, type SourceRange, type WorkspacePath } from '@recto/core';
 
 export type DocumentBlockKind =
   'frontmatter' | 'heading' | 'paragraph' | 'list' | 'code' | 'div' | 'quote' | 'table' | 'raw';
@@ -73,7 +73,7 @@ export class DocumentSession {
 
   apply(edit: DocumentEdit): DocumentSnapshot {
     if (edit.baseRevision !== this.revision)
-      throw new MarkrootError(
+      throw new RectoError(
         'STALE_REVISION',
         `Document revision ${edit.baseRevision} is stale; current revision is ${this.revision}.`,
       );
@@ -102,7 +102,7 @@ export class DocumentSession {
   /** Records `revision` as persisted. An older revision (edits arrived during the save) leaves the document dirty. */
   markSaved(revision = this.revision): DocumentSnapshot {
     if (!Number.isInteger(revision) || revision < 0 || revision > this.revision)
-      throw new MarkrootError(
+      throw new RectoError(
         'STALE_REVISION',
         `Cannot mark unknown revision ${revision} as saved; current revision is ${this.revision}.`,
       );

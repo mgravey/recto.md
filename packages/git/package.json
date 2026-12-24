@@ -1,5 +1,5 @@
 {
-  "name": "@markroot/git",
+  "name": "@recto/git",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@markroot/core": "workspace:*",
-    "@markroot/workspace": "workspace:*",
+    "@recto/core": "workspace:*",
+    "@recto/workspace": "workspace:*",
     "buffer": "^6.0.3",
     "diff": "^8.0.4",
     "isomorphic-git": "^1.44.19"

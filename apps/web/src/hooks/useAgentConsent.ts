@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadAgentChannelFolders, setAgentChannelFolder, type AgentChannelFolder } from '@markroot/settings';
+import { loadAgentChannelFolders, setAgentChannelFolder, type AgentChannelFolder } from '@recto/settings';
 
 export function useAgentConsent(onError: (error: unknown) => void) {
   const [folders, setFolders] = useState<readonly AgentChannelFolder[]>([]);
@@ -27,7 +27,7 @@ export function useAgentConsent(onError: (error: unknown) => void) {
 
   useEffect(() => {
     const channel =
-      typeof window.BroadcastChannel === 'function' ? new window.BroadcastChannel('markroot:agent-consent') : undefined;
+      typeof window.BroadcastChannel === 'function' ? new window.BroadcastChannel('recto:agent-consent') : undefined;
     changes.current = channel;
     channel?.addEventListener('message', refresh);
     window.addEventListener('focus', refresh);
