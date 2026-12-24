@@ -53,7 +53,12 @@ self.addEventListener('fetch', (event) => {
     manifest,
   );
   if (route === 'network') return;
-  if (route === 'navigation') event.respondWith(fromShell(absolute('index.html'), request));
+  if (route === 'callback') {
+    // Keep the grant in the popup URL only. A cache miss must not send it to the static host.
+    const url = new URL(request.url);
+    url.search = '';
+    event.respondWith(fromShell(url.href, new Request(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })));
+  } else if (route === 'navigation') event.respondWith(fromShell(absolute('index.html'), request));
   else if (route === 'shell') event.respondWith(fromShell(request.url, request));
   else event.respondWith(engine(event));
 });

@@ -34,6 +34,26 @@ it('routes navigations, shell assets, engines and everything else', () => {
   expect(route('https://images.example.org/figure.png')).toBe('network');
 });
 
+it.each(['github-callback.html', 'oauth-callback.html'])(
+  'keeps %s separate from the editor even when the offline shell predates sign-in',
+  (file) => {
+    const request = {
+      url: new URL(file + '?code=dummy&state=state&iss=https%3A%2F%2Fgithub.com', scope).href,
+      method: 'GET',
+      mode: 'navigate' as const,
+      prefetch: false,
+    };
+    expect(routeRequest(request, scope, manifest)).toBe('callback');
+    expect(routeRequest(request, scope, { ...manifest, shell: [...manifest.shell, file] })).toBe('callback');
+    expect(routeRequest({ ...request, method: 'POST' }, scope, manifest)).toBe('network');
+  },
+);
+
+it('allows navigations to new documents and API paths to reach the server', () => {
+  for (const path of ['future.html?code=dummy', 'api/github-oauth', 'other/github-callback.html'])
+    expect(route(new URL(path, scope).href, { mode: 'navigate' })).toBe('network');
+});
+
 it('never intercepts writes, foreign navigations or explicit engine prefetches', () => {
   expect(route('https://www.example.com/recto/index.html', { method: 'POST' })).toBe('network');
   expect(route('https://www.example.com/elsewhere/', { mode: 'navigate' })).toBe('network');

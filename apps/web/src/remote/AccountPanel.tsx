@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ExternalLink, GitFork } from 'lucide-react';
+import { applyUpdate, loadOfflineManifest, useOfflineState } from '../offline.js';
+import { SIGN_IN_CALLBACKS } from '../offline-protocol.js';
 import { accountProjects } from './provider.js';
 import { callbackUrl, githubLogin, gitlabLogin, sharedClient, type GitHubScope } from './oauth.js';
 import { names, publicServers, server, type Remote, type Server, type Service } from './server.js';
@@ -85,6 +87,68 @@ function savedGitlabId(host: Server) {
 
 function clientKey(host: Server) {
   return 'recto:oauth-client:' + host.provider + ':' + host.base;
+}
+
+// A pre-sign-in service worker serves its editor for unfamiliar navigations. Check the
+// active shell before the click so window.open still runs during the user's gesture.
+function SignInButton({
+  host,
+  busy,
+  onSignIn,
+  disabled,
+  fixed,
+}: {
+  host: Server;
+  busy: boolean;
+  onSignIn(): void;
+  disabled: boolean;
+  fixed: boolean;
+}) {
+  const { phase } = useOfflineState();
+  const controlled = Boolean(navigator.serviceWorker?.controller);
+  const [available, setAvailable] = useState<boolean>();
+  useEffect(() => {
+    if (!controlled) return;
+    let active = true;
+    void loadOfflineManifest().then((manifest) => {
+      if (active) setAvailable(!manifest || manifest.shell.includes(SIGN_IN_CALLBACKS[host.provider]));
+    });
+    return () => {
+      active = false;
+    };
+  }, [controlled, host.provider, phase]);
+  // A hard reload can bypass the older worker here while it still handles the popup.
+  const update = phase === 'update-ready';
+  if (!busy && (controlled ? available === false : update)) {
+    return (
+      <>
+        <p role="status">
+          Your offline copy of Recto needs an update to finish sign-in. Save your work, then{' '}
+          {update ? 'reload and sign in again.' : 'close all Recto tabs and app windows and reopen Recto.'}
+        </p>
+        {update && (
+          <button className="primary" onClick={() => applyUpdate()}>
+            Update and reload
+          </button>
+        )}
+      </>
+    );
+  }
+  const name = names[host.provider];
+  return (
+    <>
+      <p>
+        Approve access on {new URL(host.base).host}.{!fixed && ' Your repositories will appear here.'}
+      </p>
+      <button
+        className="primary"
+        disabled={busy || disabled || (controlled && available === undefined)}
+        onClick={onSignIn}
+      >
+        {busy ? 'Waiting for ' + name + '…' : 'Sign in with ' + name}
+      </button>
+    </>
+  );
 }
 
 function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props & { host: Server }) {
@@ -318,12 +382,7 @@ function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props &
               </details>
             ))}
           {(!github || clientId) && (
-            <>
-              <p>Approve access on {new URL(host.base).host} in the window that opens, then return here.</p>
-              <button className="primary" disabled={busy || !clientId} onClick={signIn}>
-                {busy ? 'Waiting for ' + name + '…' : 'Sign in with ' + name}
-              </button>
-            </>
+            <SignInButton host={host} busy={busy} disabled={!clientId} fixed={Boolean(fixed)} onSignIn={signIn} />
           )}
         </>
       ) : (

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryWorkspace } from '@recto/workspace';
 import { IsomorphicGitRepository } from '@recto/git';
 import { button, changeValue, field, mountUi } from '../../test/ui-test-utils.js';
+import * as offline from '../offline.js';
 import { Provider } from './provider.js';
 import * as storage from './storage.js';
 import * as sync from './sync.js';
@@ -27,6 +28,7 @@ beforeAll(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 const link = {
   url: 'https://github.com/example/paper.git',
@@ -155,6 +157,42 @@ it.each(['GitHub', 'GitLab'])(
     expect(field(host, 'Access token').value).toBe('');
   },
 );
+
+it.each([true, false])('offers an update before opening an outdated popup (controlled: %s)', async (controlled) => {
+  vi.stubEnv('VITE_GITHUB_CLIENT_ID', 'public-id');
+  vi.stubGlobal('navigator', { serviceWorker: { controller: controlled ? {} : null } });
+  vi.spyOn(offline, 'useOfflineState').mockReturnValue({ phase: 'update-ready' });
+  const load = vi.spyOn(offline, 'loadOfflineManifest').mockResolvedValue({
+    version: 'legacy',
+    shell: ['index.html'],
+    engines: [],
+  });
+  const update = vi.spyOn(offline, 'applyUpdate').mockImplementation(() => {});
+  const { host, click } = await setup();
+  await click('Connect GitHub');
+  expect(host.textContent).not.toContain('Sign in with GitHub');
+  expect(load).toHaveBeenCalledTimes(controlled ? 1 : 0);
+  expect(update).not.toHaveBeenCalled();
+  await click('Update and reload');
+  expect(update).toHaveBeenCalledOnce();
+  await click('Access token');
+  expect(field(host, 'Access token').value).toBe('');
+});
+
+it('allows sign-in during an unrelated update if the active shell has the callback', async () => {
+  vi.stubEnv('VITE_GITHUB_CLIENT_ID', 'public-id');
+  vi.stubGlobal('navigator', { serviceWorker: { controller: {} } });
+  vi.spyOn(offline, 'useOfflineState').mockReturnValue({ phase: 'update-ready' });
+  vi.spyOn(offline, 'loadOfflineManifest').mockResolvedValue({
+    version: 'current',
+    shell: ['index.html', 'github-callback.html', 'oauth-callback.js'],
+    engines: [],
+  });
+  const { host, click } = await setup();
+  await click('Connect GitHub');
+  expect(button(host, 'Sign in with GitHub').disabled).toBe(false);
+  expect(host.textContent).not.toContain('Update and reload');
+});
 
 it('lists a GitLab account, filters the results and switches branches without signing in twice', async () => {
   const fetch = vi

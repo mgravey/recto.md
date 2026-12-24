@@ -8,6 +8,7 @@
 
 ## Browser repositories
 
+- Keep sign-in callbacks separate from the offline editor. Browser tabs and installed apps now offer an update if an older offline copy cannot return from sign-in.
 - Connect GitHub or GitLab accounts and browse repositories on the default or a custom HTTPS server. Shared sign-in uses GitLab PKCE or the optional GitHub OAuth Worker. Fully static sites support access tokens and public URLs. No extension is needed.
 - Open GitHub and GitLab branches as offline browser copies, reopen them from the project menu and download working files as a ZIP.
 - Fetch and pull upstream snapshots and explicitly publish committed changes as one new remote commit from the Git panel. Local folders keep their existing local-only workflow.

@@ -24,7 +24,9 @@ export const PREFETCH_HEADER = 'x-recto-prefetch';
 
 export type ServiceWorkerMessage = { readonly type: 'skip-waiting' };
 
-export type Route = 'navigation' | 'shell' | 'engine' | 'network';
+export type Route = 'navigation' | 'callback' | 'shell' | 'engine' | 'network';
+
+export const SIGN_IN_CALLBACKS = { github: 'github-callback.html', gitlab: 'oauth-callback.html' } as const;
 
 export function shellCacheName(version: string): string {
   return `${SHELL_CACHE_PREFIX}${version}`;
@@ -44,9 +46,12 @@ export function routeRequest(
   if (request.method !== 'GET') return 'network';
   const path = scopePath(new URL(request.url), scope);
   if (path === undefined) return 'network';
+  // A return from a provider is a separate document, even across shell updates.
+  if (path === SIGN_IN_CALLBACKS.github || path === SIGN_IN_CALLBACKS.gitlab) return 'callback';
   // Direct links to precached files (including the agent guide) are navigations too.
   if (manifest.shell.includes(path)) return 'shell';
-  if (request.mode === 'navigate') return 'navigation';
+  // Unrecognized documents may belong to a newer deployment. Never substitute the editor for those.
+  if (request.mode === 'navigate') return path === '' ? 'navigation' : 'network';
   if (manifest.engines.some((engine) => engine.url === path)) return request.prefetch ? 'network' : 'engine';
   return 'network';
 }

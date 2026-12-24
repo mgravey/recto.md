@@ -48,7 +48,15 @@ it('reports ready once the first install activates', () => {
   expect(offlineState().phase).toBe('ready');
 });
 
-it('announces a waiting update only when a previous version controls the page, then applies it', () => {
+it('offers a waiting update after a hard reload that bypassed the active worker', () => {
+  const active = new FakeWorker();
+  const waiting = new FakeWorker();
+  const reg = registration({ active, waiting });
+  trackRegistration(reg as unknown as ServiceWorkerRegistration, container(null));
+  expect(offlineState().phase).toBe('update-ready');
+});
+
+it('announces a waiting update when a previous version controls the page, then applies it', () => {
   const active = new FakeWorker();
   active.state = 'activated';
   const reg = registration({ active });

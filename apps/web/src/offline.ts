@@ -59,7 +59,8 @@ export async function registerServiceWorker(
 
 export function trackRegistration(registration: ServiceWorkerRegistration, container: ServiceWorkerContainer): void {
   const settle = () => {
-    if (registration.waiting && container.controller) {
+    // A hard reload can bypass the active worker here while it still controls new popups.
+    if (registration.waiting && (registration.active || container.controller)) {
       waiting = registration.waiting;
       setState({ phase: 'update-ready' });
     } else if (registration.active) setState({ phase: 'ready' });

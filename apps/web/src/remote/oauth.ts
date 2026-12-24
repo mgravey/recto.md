@@ -1,4 +1,5 @@
 import applications from './oauth-apps.json';
+import { SIGN_IN_CALLBACKS } from '../offline-protocol.js';
 import { names, publicServers, server, type Server } from './server.js';
 import { serverFetch } from './transport.js';
 
@@ -31,10 +32,7 @@ async function challenge(verifier: string) {
 
 /** Keep callback addresses distinct across authorization servers, including custom deployments. */
 export function callbackUrl(host: Server) {
-  const url = new URL(
-    host.provider === 'github' ? 'github-callback.html' : 'oauth-callback.html',
-    window.location.href,
-  );
+  const url = new URL(SIGN_IN_CALLBACKS[host.provider], window.location.href);
   if (host.base !== publicServers[host.provider]) url.searchParams.set('server', host.base);
   return url.href;
 }

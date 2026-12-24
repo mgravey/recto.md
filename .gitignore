@@ -130,6 +130,7 @@ Adobe After Effects Auto-Save/
 /recto-github-sign-in*.zip
 /recto-github-sign-in/
 .recto-auth-profile/
+.recto-signin-profile/
 
 # Keep prior local profiles, diagnostics and private downloads out of Git.
 .markroot-*/

@@ -24,7 +24,9 @@ Choose **Connect GitHub** or **Connect GitLab**. Keep the default server or choo
 
 The [public registry](./apps/web/src/remote/oauth-apps.json) includes the GitHub.com client ID for `https://recto.md/`. Sign-in also requires the deployed callback page and a Worker configured with the matching secret. Other deployments can [register their own applications](./DOCUMENTATION.md#account-setup). Public repository URLs and access tokens work without registration.
 
-Recto holds the token in memory for the open project. Use **Forget token** to clear it. Reloading or switching projects also clears it. Revoke a grant or token in the provider’s settings. Credentials stay out of Git metadata and downloads.
+After approval, the popup closes and your repositories appear in the original browser tab or installed Recto app. If the popup shows a second editor, close it, save your work and choose **Update ready · Reload** in Recto. If there is no update button, close all Recto tabs and app windows, reopen Recto and sign in again. Keep your site data so you retain your browser copies.
+
+Recto holds the token in memory. Choose **Disconnect** in the account list or **Forget token** in Sync to clear it. Reloading or switching projects also clears it. To see the GitHub consent screen again, revoke Recto under [Authorized OAuth Apps](https://github.com/settings/applications) in your personal GitHub settings. Credentials stay out of Git metadata and downloads.
 
 **Back up unpublished work.** Browser copies remain in this browser profile, including private files. Removing a recent shortcut leaves the copy available. Clearing site data or browser storage eviction can erase it. **Download working files (.zip)** in the sync dialog saves working files, including the open editor text and saved comments. Git history stays in the browser.
 
