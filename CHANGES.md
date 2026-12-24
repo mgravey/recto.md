@@ -8,6 +8,11 @@
 
 ## Browser repositories
 
+- Return to a connected account from the cloud button. Sort by recent activity, name or matching paper files on default branches.
+- Create personal GitHub and GitLab repositories with a README and `paper.qmd`. New repositories default to private. GitHub OAuth now requests public and private access by default, with narrower public options available.
+- Create documents and add existing files from the workspace header. Set a project starting document in `recto.json` or let Recto find a Quarto file.
+- Confirm deletion of browser copies with warnings for unsaved, uncommitted and unpushed work. Removing the active project returns to the welcome screen. Local folders stay on disk.
+
 - Keep sign-in callbacks separate from the offline editor. Browser tabs and installed apps now offer an update if an older offline copy cannot return from sign-in.
 - Connect GitHub or GitLab accounts and browse repositories on the default or a custom HTTPS server. Shared sign-in uses GitLab PKCE or the optional GitHub OAuth Worker. Fully static sites support access tokens and public URLs. No extension is needed.
 - Open GitHub and GitLab branches as offline browser copies, reopen them from the project menu and download working files as a ZIP.

@@ -121,6 +121,7 @@ Adobe After Effects Auto-Save/
 # Browser repository backups and local sync test profiles
 /recto-project*.zip
 .recto-remote-profile/
+.recto-projects-profile/
 
 # Local OAuth secrets, Worker output and previous sign-in downloads
 .dev.vars

@@ -351,3 +351,36 @@ describe('snapshots', () => {
     expect(peak).toBeLessThanOrEqual(LIMITS.concurrency);
   });
 });
+
+describe('account file name lookup', () => {
+  it('scans a GitHub tree without fetching any blobs, preserving partial results', async () => {
+    const calls = serve({
+      [GITHUB + '/git/trees/topic%2Fname?recursive=1']: {
+        truncated: true,
+        tree: [
+          { path: 'chapter.QMD', type: 'blob' },
+          { path: 'not-paper.md', type: 'blob' },
+          { path: 'docs/Paper.md', type: 'blob' },
+          { path: 'folder.qmd', type: 'tree' },
+        ],
+      },
+    });
+    expect(await provider(github).writingFiles('topic/name')).toEqual({
+      matches: ['docs/Paper.md', 'chapter.QMD'],
+      partial: true,
+    });
+    expect(calls).toHaveLength(1);
+  });
+  it('follows validated GitLab tree pages and stops at ten pages per repository', async () => {
+    const url = GITLAB + '/repository/tree';
+    const more = () =>
+      Response.json([{ path: 'misc.md', type: 'blob' }], { headers: { Link: '<' + url + '?page=2>; rel="next"' } });
+    const first = url + '?recursive=true&per_page=100&pagination=keyset&ref=trunk';
+    const calls = serve({ [first]: more, [url + '?page=2']: [{ path: 'docs/paper.qmd', type: 'blob' }] });
+    expect(await provider(gitlab).writingFiles('trunk')).toEqual({ matches: ['docs/paper.qmd'], partial: false });
+    expect(calls).toHaveLength(2);
+    const limited = serve({ [first]: more, [url + '?page=2']: more });
+    expect(await provider(gitlab).writingFiles('trunk')).toEqual({ matches: [], partial: true });
+    expect(limited).toHaveLength(10);
+  });
+});

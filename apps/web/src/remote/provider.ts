@@ -109,6 +109,44 @@ export class Provider {
     return { branches, defaultBranch };
   }
 
+  /** File names only. Cap GitLab pagination independently of a full import. */
+  async writingFiles(branch?: string): Promise<WritingFiles> {
+    const matches: string[] = [];
+    const collect = (items: Entry[]) => {
+      for (const entry of items) {
+        if (
+          entry?.type === 'blob' &&
+          typeof entry.path === 'string' &&
+          /(?:\.qmd$|(?:^|\/)paper\.md$)/i.test(entry.path)
+        )
+          matches.push(entry.path);
+      }
+    };
+    let partial = false;
+    if (this.remote.provider === 'github') {
+      const tree = await this.request<{ tree: Entry[]; truncated: boolean }>(
+        '/git/trees/' + encodeURIComponent(checkBranch(branch || 'HEAD')) + '?recursive=1',
+      );
+      if (!Array.isArray(tree.tree)) throw this.#invalid('file list');
+      collect(tree.tree);
+      partial = tree.truncated !== false;
+    } else {
+      let path: string | undefined =
+        '/repository/tree?recursive=true&per_page=100&pagination=keyset' +
+        (branch ? '&ref=' + encodeURIComponent(checkBranch(branch)) : '');
+      for (let page = 0; path && page < 10; page++) {
+        const response = await this.#send(path, {});
+        const entries = await this.#json<Entry[]>(response);
+        if (!Array.isArray(entries)) throw this.#invalid('file list');
+        collect(entries);
+        path = this.#nextPage(response, path);
+      }
+      partial = !!path;
+    }
+    matches.sort((a, b) => Number(isPaper(b)) - Number(isPaper(a)) || a.length - b.length || a.localeCompare(b));
+    return { matches, partial };
+  }
+
   /** The commit id at the tip of `branch`. */
   async head(branch: string): Promise<string> {
     checkBranch(branch);
@@ -358,6 +396,29 @@ async function failure(response: Response, host: Server, token: string): Promise
   return `${names[host.provider]} request failed (HTTP ${response.status})${detail ? `: ${detail}` : '.'}`;
 }
 
+export interface AccountProject extends Remote {
+  activity?: number;
+  defaultBranch?: string;
+}
+export interface WritingFiles {
+  matches: string[];
+  partial: boolean;
+}
+export function isPaper(path: string) {
+  return /(?:^|\/)paper\.(?:qmd|md)$/i.test(path);
+}
+function accountProject(host: Server, item: Record<string, unknown>): AccountProject {
+  const github = host.provider === 'github';
+  const project = github ? item.full_name : item.path_with_namespace;
+  if (typeof project !== 'string') throw new Error('Missing repository name.');
+  // Never send credentials to an API-provided clone URL.
+  const result: AccountProject = projectRemote(host, project);
+  const date = github ? item.pushed_at : item.last_activity_at;
+  if (typeof date === 'string' && Number.isFinite(Date.parse(date))) result.activity = Date.parse(date);
+  if (typeof item.default_branch === 'string' && item.default_branch) result.defaultBranch = item.default_branch;
+  return result;
+}
+
 export async function accountProjects(selected: Server, credential: string, page: number, signal: AbortSignal) {
   const host = server(selected.provider, selected.base);
   const token = credential.trim();
@@ -379,14 +440,63 @@ export async function accountProjects(selected: Server, credential: string, page
   const items: unknown = await response.json();
   if (!Array.isArray(items)) throw new Error('The server returned an invalid repository list.');
   const projects = items.flatMap((item) => {
-    const project = github ? item?.full_name : item?.path_with_namespace;
-    if (typeof project !== 'string') return [];
-    // Only the project name comes from the response. API-provided clone URLs cannot redirect credentials.
     try {
-      return [projectRemote(host, project)];
+      return [accountProject(host, item)];
     } catch {
       return [];
     }
   });
   return { username, projects, more: page < LIMITS.pages && (!!nextLink(response) || items.length === 100) };
+}
+
+export function validRepositoryName(name: string) {
+  return /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/.test(name) && !/\.git$|\.$/i.test(name);
+}
+
+/** Personal namespaces only. The provider chooses the initial branch. Never retry a write. */
+export async function createRepository(
+  account: { host: Server; username: string; credential: string },
+  name: string,
+  visibility: 'private' | 'public',
+  signal: AbortSignal,
+  created: (project: AccountProject) => void,
+) {
+  if (!validRepositoryName(name)) throw new Error('Enter a valid repository name.');
+  const host = server(account.host.provider, account.host.base);
+  const github = host.provider === 'github';
+  const headers = { 'Content-Type': 'application/json' };
+  const body = github
+    ? { name, private: visibility === 'private', auto_init: true }
+    : { name, path: name, visibility, initialize_with_readme: true };
+  const response = await send(
+    host,
+    new URL(apiRoot(host) + (github ? '/user/repos' : '/projects')),
+    { method: 'POST', headers, body: JSON.stringify(body) },
+    account.credential,
+    signal,
+  );
+  try {
+    const remote = accountProject(host, await response.json());
+    if (remote.project.toLowerCase() !== (account.username + '/' + name).toLowerCase())
+      throw new Error('The server returned a different repository.');
+    created(remote);
+    const api = new Provider(remote, account.credential, signal);
+    const branch = checkBranch(remote.defaultBranch || (await api.branches()).defaultBranch);
+    const content = '---\ntitle: "Untitled paper"\nformat: html\n---\n\n## Introduction\n\n';
+    const message = 'Start paper.qmd';
+    await api.request(github ? '/contents/paper.qmd' : '/repository/files/paper.qmd', {
+      method: github ? 'PUT' : 'POST',
+      headers,
+      body: JSON.stringify(
+        github ? { branch, message, content: btoa(content) } : { branch, commit_message: message, content },
+      ),
+    });
+    return { api, branch };
+  } catch (cause) {
+    throw new Error(
+      'The repository was created, but setup could not finish. Open it from your list and check for paper.qmd. ' +
+        (cause instanceof Error ? cause.message : ''),
+      { cause },
+    );
+  }
 }

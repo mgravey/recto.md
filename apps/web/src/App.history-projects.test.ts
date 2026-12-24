@@ -112,6 +112,7 @@ it('flushes departing history, isolates project/file keys, restores branches and
       root.render(createElement(App));
     });
     expect(host.querySelector('.welcome-footer .agent-guide-link')).not.toBeNull();
+    expect(host.querySelector('.welcome-footer')?.textContent).toContain('Recto · build dev');
     expect(host.querySelector('.status-bar .agent-guide-link')).toBeNull();
     await selectFile();
     await act(async () => {

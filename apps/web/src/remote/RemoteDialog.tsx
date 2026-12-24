@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Cloud, Download, FolderOpen, Github, Gitlab, X } from 'lucide-react';
+import { Cloud, Download, FolderOpen, Github, Gitlab, Trash2, X } from 'lucide-react';
 import { isAbortError } from '@recto/core';
 import type { DocumentSnapshot } from '@recto/document';
 import { download } from '../hooks/useExport.js';
@@ -8,9 +8,13 @@ import { importBranch, listCopies, type RemoteLink } from './storage.js';
 import { inspectCopy, syncCopy, type BrowserRepository } from './sync.js';
 import { AccountPanel } from './AccountPanel.js';
 import { names, serverFor, server, type Service, type Remote } from './server.js';
+import type { ConnectedAccount } from './RepositoryList.js';
 import './remote.css';
 
 interface Props {
+  account?: ConnectedAccount | undefined;
+  onAccountChange?(account: ConnectedAccount | undefined): void;
+  onRemoveCopy?(handle: FileSystemDirectoryHandle): Promise<boolean>;
   copy?: (BrowserRepository & { token: string; snapshot: DocumentSnapshot | undefined; canPull: boolean }) | undefined;
   onClose(): void;
   onOpen(handle: FileSystemDirectoryHandle, token: string): Promise<void>;
@@ -22,11 +26,26 @@ function describe(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function RemoteDialog({ copy, onClose, onOpen, onUpdate, onRefresh }: Props) {
+export function RemoteDialog({
+  copy,
+  onClose,
+  onOpen,
+  onUpdate,
+  onRefresh,
+  account: initialAccount,
+  onAccountChange,
+  onRemoveCopy,
+}: Props) {
+  const [account, setAccount] = useState(initialAccount);
+  function changeAccount(next: ConnectedAccount | undefined) {
+    setAccount(next);
+    onAccountChange?.(next);
+    setError('');
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const controller = useRef<AbortController | undefined>(undefined);
   const [url, setUrl] = useState(copy?.link.url ?? '');
-  const [service, setService] = useState<Service>();
+  const [service, setService] = useState<Service | undefined>(copy ? undefined : account?.host.provider);
   const [selected, setSelected] = useState<Remote>();
   const [customProvider, setCustomProvider] = useState<Service>();
   const [customBase, setCustomBase] = useState<string>();
@@ -221,6 +240,16 @@ export function RemoteDialog({ copy, onClose, onOpen, onUpdate, onRefresh }: Pro
           <div className="remote-login" hidden={!!selected}>
             <AccountPanel
               service={service}
+              active={!selected}
+              account={account}
+              onAccountChange={changeAccount}
+              onCreated={async (api, branch, credential) => {
+                try {
+                  await open(await importBranch(api, branch, setProgress), credential);
+                } catch (cause) {
+                  throw new Error('Repository created. Reopen it from your list. ' + describe(cause), { cause });
+                }
+              }}
               fixed={fixed}
               busy={busy}
               run={run}
@@ -355,6 +384,7 @@ export function RemoteDialog({ copy, onClose, onOpen, onUpdate, onRefresh }: Pro
                   onClick={() => {
                     setToken('');
                     setConnected(false);
+                    if (account?.credential === token) changeAccount(undefined);
                     if (copy) onUpdate(copy.link, '');
                     else {
                       setService(undefined);
@@ -471,17 +501,33 @@ export function RemoteDialog({ copy, onClose, onOpen, onUpdate, onRefresh }: Pro
                   <section>
                     <strong>Open a saved copy offline</strong>
                     {copies.map(({ handle, link: stored }, i) => (
-                      <button
-                        key={i}
-                        className="remote-saved"
-                        disabled={busy}
-                        onClick={() => void run(() => open(handle, ''), true)}
-                      >
-                        <FolderOpen size={15} />
-                        <span>
-                          {stored.url.slice(8, -4)} · {stored.branch} · {stored.remote.slice(0, 7)}
-                        </span>
-                      </button>
+                      <div className="remote-saved-row" key={i}>
+                        <button
+                          className="remote-saved"
+                          disabled={busy}
+                          onClick={() => void run(() => open(handle, ''), true)}
+                        >
+                          <FolderOpen size={15} />
+                          <span>
+                            {stored.url.slice(8, -4)} · {stored.branch} · {stored.remote.slice(0, 7)}
+                          </span>
+                        </button>
+                        {onRemoveCopy && (
+                          <button
+                            className="remote-text remote-delete"
+                            disabled={busy}
+                            title="Delete browser copy"
+                            aria-label={'Delete browser copy of ' + handle.name}
+                            onClick={() =>
+                              void run(async () => {
+                                if (await onRemoveCopy(handle)) onClose();
+                              }, true)
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </section>
                 )}

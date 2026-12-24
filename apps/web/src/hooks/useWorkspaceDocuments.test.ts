@@ -651,3 +651,29 @@ describe('project selection', () => {
     }
   });
 });
+
+it('returns home when removing the open local shortcut and leaves its files intact', async () => {
+  const recent = { ...project('test'), id: 'folder-id' };
+  vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+  const { hook, options } = await readyProject();
+  try {
+    const workspace = hook.current.workspace!;
+    const remove = vi.spyOn(workspace, 'remove');
+    await act(async () => {
+      await hook.current.openFile(workspacePath('docs/a.md'));
+    });
+    expect(hook.current.snapshot).toBeDefined();
+    await act(async () => {
+      await hook.current.removeProject(recent.id);
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(hook.current.workspace).toBeUndefined();
+    expect(hook.current.snapshot).toBeUndefined();
+    expect(hook.current.activeSession.current).toBeUndefined();
+    expect(hook.current.rootName).toBe('No folder open');
+    expect(options.onFolderReset).toHaveBeenLastCalledWith(true);
+    expect(forgetProject).toHaveBeenCalledWith(recent.id, { home: true, deletedCopy: false });
+  } finally {
+    hook.unmount();
+  }
+});

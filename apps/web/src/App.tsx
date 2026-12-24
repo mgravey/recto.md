@@ -17,6 +17,7 @@ import {
   BookOpen,
   CircleAlert,
   CircleDot,
+  Cloud,
   PanelLeftClose,
   PanelLeftOpen,
   Columns2,
@@ -51,11 +52,13 @@ import { SourceEditor } from './components/SourceEditor.js';
 import { Preview } from './components/Preview.js';
 import { decodeFragment } from './components/preview-utils.js';
 import { ProjectSwitcher, RecentProjects } from './components/ProjectSwitcher.js';
+import { WorkspaceFileActions } from './components/WorkspaceFileActions.js';
 import { WorkspaceTree } from './components/WorkspaceTree.js';
 import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
 import { UnsupportedBrowser, unsupportedReason } from './components/UnsupportedBrowser.js';
+import type { ConnectedAccount } from './remote/RepositoryList.js';
 import { browserStorageAvailable } from './remote/storage.js';
 import { ExampleBar } from './example/ExampleBar.js';
 import { projectSuggestions, suggestionBranch } from './example/project.js';
@@ -157,6 +160,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
   const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync'>();
+  const [account, setAccount] = useState<ConnectedAccount>();
   const openRemote = browserStorageAvailable() ? () => setRemoteDialog('open') : undefined;
   const localPicker = 'showDirectoryPicker' in window;
   const [inspector, setInspector] = useState<Inspector>();
@@ -221,6 +225,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     unavailableProject,
     selectProject,
     removeProject,
+    removeSavedCopy,
     renameProject,
     chooseFolder,
     remote,
@@ -232,6 +237,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addWorkspaceFiles,
     addAgentInstructions,
   } = useWorkspaceDocuments({
     example,
@@ -249,14 +255,15 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       historyPreview.close();
       resetReview();
     }),
-    onFolderReset: useEvent(() => {
+    onFolderReset: useEvent((closing?: boolean) => {
       resetCommentSelection();
       setAgentDraft(undefined);
       documentHistory.flush();
       historyPreview.close();
       closeCommitDialog(false);
       resetReview('folder');
-      setInspector((open) => (open === 'review' ? undefined : open));
+      if (closing) setFindOpen(false);
+      setInspector((open) => (closing || open === 'review' ? undefined : open));
       setTrackChangesOpen(false);
       setOutlineOpen(false);
       setPreviewAnchor(undefined);
@@ -1428,6 +1435,11 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             {snapshot?.dirty && <CircleDot size={13} aria-label="Unsaved" />}
           </div>
           <div className="top-actions">
+            {account && openRemote && !example && (
+              <button onClick={openRemote} title={'Repositories · @' + account.username} aria-label="Your repositories">
+                <Cloud size={17} />
+              </button>
+            )}
             {snapshot && (
               <button onClick={saveFromEditor} title="Save (Ctrl/Cmd+S)" aria-label="Save">
                 <Save size={17} />
@@ -1664,6 +1676,15 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
           <div className="panel-heading">
             <span>Workspace</span>
             <div className="panel-heading-actions">
+              {workspace && !example && (
+                <WorkspaceFileActions
+                  key={workspaceIdRef.current ?? rootName}
+                  project={rootName}
+                  suggestedPath={entries.some((entry) => entry.path === 'paper.qmd') ? 'notes.md' : 'paper.qmd'}
+                  add={addWorkspaceFiles}
+                  reportError={reportError}
+                />
+              )}
               <button
                 className={outlineOpen ? 'selected' : ''}
                 disabled={!rendered?.outline?.length}
@@ -2164,6 +2185,13 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       {remoteDialog && (
         <Suspense fallback={null}>
           <RemoteDialog
+            account={account}
+            onAccountChange={(next) => {
+              if (remote?.token && remote.token === account?.credential && remote.token !== next?.credential)
+                setRemote({ ...remote, token: '' });
+              setAccount(next);
+            }}
+            onRemoveCopy={removeSavedCopy}
             copy={
               remoteDialog === 'sync' && remote && git && workspace
                 ? {
@@ -2183,7 +2211,10 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             }
             onClose={() => setRemoteDialog(undefined)}
             onOpen={openBrowserCopy}
-            onUpdate={(link, token) => setRemote({ link, token })}
+            onUpdate={(link, token) => {
+              if (!token && remote?.token === account?.credential) setAccount(undefined);
+              setRemote({ link, token });
+            }}
             onRefresh={async (pulled) => {
               await repo.refresh();
               if (pulled) await reloadAfterPull();

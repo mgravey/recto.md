@@ -4,6 +4,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   defaultSettings,
   forgetProject,
+  hasProjectDrafts,
+  deleteProjectDrafts,
+  loadRecentWorkspace,
   listRecentProjects,
   loadPendingSession,
   loadSettings,
@@ -198,4 +201,24 @@ describe('IndexedDB connection', () => {
     expect(close).toHaveBeenCalledOnce();
     await expect(loadSettings()).resolves.toMatchObject({ theme: 'system' });
   });
+});
+
+it('removes drafts and the handle only for the deleted copy and keeps home on reload', async () => {
+  const a = await rememberProject(folder('paper'));
+  const b = await rememberProject(folder('paper'));
+  for (const { id } of [a, b])
+    for (const path of ['paper.md', 'sub/notes.qmd']) {
+      await savePendingSession({ workspaceName: 'paper', workspaceId: id, path, source: 'draft', updatedAt: 'now' });
+    }
+  expect(await hasProjectDrafts(b.id)).toBe(true);
+  await forgetProject(b.id, { deletedCopy: true, home: true });
+  await deleteProjectDrafts(b.id);
+  setSettingsBackend();
+  expect(await hasProjectDrafts(b.id)).toBe(false);
+  expect(await hasProjectDrafts(a.id)).toBe(true);
+  expect(await workspaceIdFor(b.handle)).not.toBe(b.id);
+  expect(await listRecentProjects()).toEqual([a]);
+  expect(await loadRecentWorkspace()).toBeUndefined();
+  await rememberProject(a.handle);
+  expect(await loadRecentWorkspace()).toBe(a.handle);
 });

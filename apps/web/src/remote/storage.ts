@@ -28,6 +28,21 @@ export async function isBrowserCopy(handle: FileSystemDirectoryHandle) {
   return path?.length === 3 && path[0] === ROOT;
 }
 
+/** Re-resolve the exact OPFS handle immediately before removal. A folder name is never sufficient. */
+export async function deleteBrowserCopy(handle: FileSystemDirectoryHandle) {
+  const root = await navigator.storage.getDirectory();
+  const path = await root.resolve(handle);
+  if (path?.length !== 3 || path[0] !== ROOT || !path[1] || path[2] !== handle.name)
+    throw new Error('This is not a Recto browser copy.');
+  const copies = await root.getDirectoryHandle(ROOT);
+  const parent = await copies.getDirectoryHandle(path[1]);
+  const target = await parent.getDirectoryHandle(handle.name);
+  if (!(await target.isSameEntry(handle))) throw new Error('The saved copy changed. Reopen the list.');
+  await parent.removeEntry(handle.name, { recursive: true });
+  // Only remove an empty container. Never recurse into another project's directory.
+  await copies.removeEntry(path[1]).catch(() => undefined);
+}
+
 export async function readLink(workspace: ProjectWorkspace): Promise<RemoteLink> {
   const { url, branch, remote, local, server: instance } = JSON.parse(await workspace.readFile(LINK)) as RemoteLink;
   const host = instance ? server(instance.provider, instance.base) : undefined;
@@ -56,7 +71,7 @@ interface IterableDirectory extends FileSystemDirectoryHandle {
   values(): AsyncIterableIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
 }
 
-/** Removing a recent-project shortcut must never strand a copy with unpublished edits. */
+/** Includes copies no longer in the twelve most recent bookmarks. */
 export async function listCopies() {
   const copies: Array<{ handle: FileSystemDirectoryHandle; link: RemoteLink }> = [];
   for await (const dir of ((await repositories()) as IterableDirectory).values()) {

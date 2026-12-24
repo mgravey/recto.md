@@ -145,14 +145,17 @@ it.each(['GitHub', 'GitLab'])(
     expect(host.querySelector('input[type=password]')).toBeNull();
     expect(host.textContent).not.toMatch(/Application ID|Client ID|extension/);
     if (provider === 'GitHub') {
+      expect(field(host, 'Requested access').value).toBe('repo');
+      changeValue(field(host, 'Requested access'), '');
+      await click('Access token');
+      await click('GitHub sign-in');
       expect(field(host, 'Requested access').value).toBe('');
-      changeValue(field(host, 'Requested access'), 'repo');
     }
     changeValue(field(host, 'Server'), 'custom');
     changeValue(field(host, provider + ' server URL'), 'https://enterprise.example.test');
     expect(field(host, 'Access token').value).toBe('');
     changeValue(field(host, 'Server'), 'default');
-    if (provider === 'GitHub') expect(field(host, 'Requested access').value).toBe('');
+    if (provider === 'GitHub') expect(field(host, 'Requested access').value).toBe('repo');
     await click('Access token');
     expect(field(host, 'Access token').value).toBe('');
   },
@@ -258,4 +261,135 @@ it('locks reauthentication to the original server and clears the grant on reques
   expect(props.onUpdate).toHaveBeenCalledWith(custom, 'temporary');
   await click('Forget token');
   expect(props.onUpdate).toHaveBeenLastCalledWith(custom, '');
+});
+
+it('resumes the connected server, scans only on request, and forgets the account on disconnect', async () => {
+  const send = vi.spyOn(globalThis, 'fetch');
+  vi.spyOn(storage, 'listCopies').mockResolvedValue([]);
+  const onAccountChange = vi.fn();
+  const base = 'https://git.example.test/prefix';
+  const account = {
+    host: { provider: 'gitlab' as const, base },
+    credential: 'grant',
+    username: 'test',
+    page: 1,
+    more: false,
+    projects: ['a', 'b', 'c', 'd'].map((project, i) => ({
+      provider: 'gitlab' as const,
+      project: 'user/' + project,
+      base,
+      activity: i + 1,
+    })),
+  };
+  const scan = vi.spyOn(Provider.prototype, 'writingFiles').mockImplementation(async function (this: Provider) {
+    if (this.remote.project === 'user/c') throw new Error('inaccessible');
+    return {
+      matches:
+        this.remote.project === 'user/a' ? ['docs/paper.md'] : this.remote.project === 'user/b' ? ['chapter.qmd'] : [],
+      partial: false,
+    };
+  });
+  const { host } = mountUi(
+    createElement(RemoteDialog, {
+      account,
+      onAccountChange,
+      onOpen: vi.fn(),
+      onUpdate: vi.fn(),
+      onClose: vi.fn(),
+      onRefresh: vi.fn(),
+    }),
+  );
+  await act(async () => {});
+  const names = () =>
+    [...host.querySelectorAll('.remote-repos button')].map((button) => button.getAttribute('aria-label'));
+  expect(field(host, 'GitLab server URL').value).toBe(base);
+  expect(names()).toEqual(['user/d', 'user/c', 'user/b', 'user/a']);
+  expect(scan).not.toHaveBeenCalled();
+  changeValue(field(host, 'Sort by'), 'papers');
+  await act(async () => {});
+  expect(scan).toHaveBeenCalledTimes(4);
+  expect(names()).toEqual(['user/a', 'user/b', 'user/d', 'user/c']);
+  expect(host.textContent).toContain('Scan unavailable');
+  changeValue(field(host, 'Your repositories'), 'paper.md');
+  expect(names()).toEqual(['user/a']);
+  changeValue(field(host, 'Server'), 'default');
+  expect(host.textContent).not.toContain('@test');
+  changeValue(field(host, 'Server'), 'custom');
+  await act(async () => button(host, 'Disconnect').click());
+  expect(onAccountChange).toHaveBeenLastCalledWith(undefined);
+  expect(host.textContent).not.toContain('@test');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(['GitHub', 'GitLab'])(
+  'creates a personal %s repository on its default branch and opens it',
+  async (provider) => {
+    const hub = provider === 'GitHub';
+    const root = hub ? 'https://api.github.com' : 'https://git.example.test/code/api/v4';
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ login: 'user', username: 'user' }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(
+        Response.json(
+          { full_name: 'user/example', path_with_namespace: 'user/example', default_branch: 'trunk' },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({}, { status: 201 }));
+    const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
+    const { host, props, click } = await setup();
+    await click('Connect ' + provider);
+    if (!hub) {
+      changeValue(field(host, 'Server'), 'custom');
+      changeValue(field(host, 'GitLab server URL'), 'https://git.example.test/code');
+    }
+    changeValue(field(host, 'Access token'), 'grant');
+    await click('Browse repositories');
+    await click('New repository');
+    expect(field(host, 'Visibility').value).toBe('private');
+    changeValue(field(host, 'Repository name'), '../repo');
+    expect(button(host, 'Create private repository').disabled).toBe(true);
+    changeValue(field(host, 'Repository name'), 'example');
+    if (!hub) changeValue(field(host, 'Visibility'), 'public');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await click(hub ? 'Create private repository' : 'Create public repository');
+    const [create, starter] = fetch.mock.calls.slice(2);
+    expect(String(create![0])).toBe(root + (hub ? '/user/repos' : '/projects'));
+    expect(create![1]?.method).toBe('POST');
+    expect(JSON.parse(String(create![1]?.body))).toEqual(
+      hub
+        ? { name: 'example', private: true, auto_init: true }
+        : { name: 'example', path: 'example', visibility: 'public', initialize_with_readme: true },
+    );
+    expect(String(starter![0])).toBe(
+      root + (hub ? '/repos/user/example/contents/paper.qmd' : '/projects/user%2Fexample/repository/files/paper.qmd'),
+    );
+    expect(starter![1]?.method).toBe(hub ? 'PUT' : 'POST');
+    const body = JSON.parse(String(starter![1]?.body));
+    expect(body.branch).toBe('trunk');
+    expect(hub ? atob(body.content) : body.content).toContain('## Introduction');
+    expect(load.mock.calls[0]?.[1]).toBe('trunk');
+    expect(props.onOpen).toHaveBeenCalledWith(handle, 'grant');
+  },
+);
+
+it('keeps the created repository in the list after a failed starter commit and never retries the write', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ login: 'user' }))
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json({ full_name: 'user/example', default_branch: 'main' }))
+    .mockResolvedValueOnce(Response.json({ message: 'denied' }, { status: 403 }));
+  const { host, props, click } = await setup();
+  await click('Connect GitHub');
+  changeValue(field(host, 'Access token'), 'grant');
+  await click('Browse repositories');
+  await click('New repository');
+  changeValue(field(host, 'Repository name'), 'example');
+  await click('Create private repository');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('repository was created');
+  expect(button(host, 'user/example')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(props.onOpen).not.toHaveBeenCalled();
 });

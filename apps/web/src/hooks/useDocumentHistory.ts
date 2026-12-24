@@ -4,6 +4,7 @@ import {
   IndexedDBHistoryBackend,
   UndoTree,
   historyKey,
+  historyPrefix,
   loadHistory,
   saveHistory,
   textEdit,
@@ -15,6 +16,14 @@ import { useEvent } from './useEvent.js';
 const browserHistory = new IndexedDBHistoryBackend();
 // Reopening a file waits for a disposed session's pending restore and final flush.
 const restores = new WeakMap<HistoryBackend, Map<string, Promise<void>>>();
+
+export async function deleteProjectHistory(id: string) {
+  const prefix = historyPrefix(id);
+  for (const [key, pending] of restores.get(browserHistory) ?? []) {
+    if (key.startsWith(prefix)) await pending;
+  }
+  await browserHistory.deleteWorkspace(id);
+}
 interface Options {
   session: DocumentSession | undefined;
   workspaceId: string | undefined;

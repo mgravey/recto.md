@@ -53,6 +53,7 @@ const AGENT_CHANNEL_FOLDERS_KEY = 'agent-channel-folders';
 const WORKSPACE_KEY = 'recent-workspace';
 const WORKSPACE_IDS_KEY = 'workspace-ids';
 const PROJECTS_KEY = 'recent-projects';
+const HOME_KEY = 'open-home';
 const REGISTRY_SCOPE = 'recto:workspace-ids';
 const PENDING_SCOPE = 'recto:pending-sessions';
 const MAX_RECENT_PROJECTS = 12;
@@ -220,7 +221,9 @@ async function readAgentChannelFolders(storage: SettingsBackend): Promise<AgentC
 }
 
 export async function loadRecentWorkspace(): Promise<FileSystemDirectoryHandle | undefined> {
-  return (await listRecentProjects())[0]?.handle;
+  return withProjects(async (storage) =>
+    (await storage.get(HOME_KEY)) ? undefined : (await readProjects(storage))[0]?.handle,
+  );
 }
 export async function saveRecentWorkspace(handle: FileSystemDirectoryHandle): Promise<void> {
   await rememberProject(handle);
@@ -233,6 +236,7 @@ export async function listRecentProjects(): Promise<readonly RecentProject[]> {
 
 export async function rememberProject(handle: FileSystemDirectoryHandle): Promise<RecentProject> {
   return withProjects(async (storage) => {
+    await storage.delete(HOME_KEY);
     const projects = await readProjects(storage);
     const id = await workspaceIdIn(storage, handle);
     const previous = projects.find((project) => project.id === id);
@@ -251,13 +255,48 @@ export async function rememberProject(handle: FileSystemDirectoryHandle): Promis
   });
 }
 
-export async function forgetProject(id: string): Promise<void> {
+export async function forgetProject(
+  id: string,
+  options: { home?: boolean; deletedCopy?: boolean } = {},
+): Promise<void> {
   await withProjects(async (storage) => {
+    if (options.home) await storage.set(HOME_KEY, true);
+    if (options.deletedCopy) {
+      const known = (await storage.get<readonly KnownWorkspace[]>(WORKSPACE_IDS_KEY)) ?? [];
+      await storage.set(
+        WORKSPACE_IDS_KEY,
+        known.filter((item) => item.id !== id),
+      );
+    }
     await storage.set(
       PROJECTS_KEY,
       (await readProjects(storage)).filter((project) => project.id !== id),
     );
   });
+}
+
+/** Recovery data belongs to the stable ID, never to the potentially shared display name. */
+async function draftKeys(id: string): Promise<string[]> {
+  const db = await database();
+  const prefix = pendingKey({ id }, '');
+  const range = IDBKeyRange.bound(prefix, prefix.slice(0, -1) + ';', false, true);
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE).objectStore(STORE).getAllKeys(range);
+    request.onsuccess = () => resolve(request.result.map(String));
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function hasProjectDrafts(id: string) {
+  return (await draftKeys(id)).length > 0;
+}
+
+export async function deleteProjectDrafts(id: string) {
+  await withSettingsLock(PENDING_SCOPE, () =>
+    atomicBackend(PENDING_SCOPE, async (storage) => {
+      for (const key of await draftKeys(id)) await storage.delete(key);
+    }),
+  );
 }
 
 /** Preserve recency and never recreate a bookmark removed while a file was loading. */
@@ -377,7 +416,8 @@ type ExpectedVersion = { readonly key: string; readonly version: number };
 
 /** All write paths invalidate their scope, including direct sets and deletes. */
 function writeScope(key: string): string {
-  if (key === PROJECTS_KEY || key === WORKSPACE_KEY || key === WORKSPACE_IDS_KEY) return REGISTRY_SCOPE;
+  if (key === PROJECTS_KEY || key === WORKSPACE_KEY || key === WORKSPACE_IDS_KEY || key === HOME_KEY)
+    return REGISTRY_SCOPE;
   return key.startsWith('pending:') || key.startsWith('pending-id:') ? PENDING_SCOPE : key;
 }
 function versionKey(scope: string): string {

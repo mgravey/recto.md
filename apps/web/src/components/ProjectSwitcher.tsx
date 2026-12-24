@@ -298,7 +298,8 @@ export function ProjectSwitcher({
                     onClick={() => {
                       const next = menu.current?.querySelector<HTMLButtonElement>('.project-open');
                       onRemove(project.id);
-                      next?.focus();
+                      if (project.id === currentId) close();
+                      else next?.focus();
                     }}
                   >
                     <X size={14} />

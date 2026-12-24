@@ -4,6 +4,7 @@ import { MemoryWorkspace } from '@recto/workspace';
 import { SnapshotStore, IsomorphicGitRepository } from '@recto/git';
 import { Provider, remoteUrl, Snapshot } from './provider.js';
 import { readLink, saveLink, type RemoteLink } from './storage.js';
+import { unpublishedWork } from './removal.js';
 import { inspectCopy, syncCopy } from './sync.js';
 
 const first = '1'.repeat(40);
@@ -46,6 +47,7 @@ it('fetches without checkout and only pulls a clean copy', async () => {
   files.set(paper, bytes('new'));
   await sync('fetch');
   expect((await inspectCopy(copy)).incoming).toBe(true);
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: false, unpushed: false });
   expect(await workspace.readFile(paper)).toBe('old');
   await workspace.writeFile(paper, 'unsaved');
   await expect(sync('pull')).rejects.toThrow('Commit or remove');
@@ -192,4 +194,21 @@ it('keeps the previous checkpoint if GitLab reports a concurrent publication', a
   );
   await expect(sync(change)).rejects.toThrow('newer branch');
   expect((await readLink(workspace)).remote).toBe(first);
+});
+
+it('checks untracked files and unpushed commits including other branches before deleting a copy', async () => {
+  const { workspace, git, commit } = await setup();
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: false, unpushed: false });
+  await git.createBranch('other');
+  await git.checkout('other');
+  await workspace.writeFile(paper, 'edited');
+  await git.stage(paper);
+  await git.commit('new branch', author);
+  await git.checkout('main');
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: false, unpushed: true });
+  await git.deleteBranch('other');
+  await workspace.writeFile(workspacePath('untracked.qmd'), 'new');
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: true, unpushed: false });
+  await commit();
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: true, unpushed: true });
 });

@@ -520,6 +520,28 @@ button:disabled {
   width: 25px;
   height: 25px;
 }
+.new-file-help,
+.new-file-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.new-file-error {
+  color: var(--danger);
+}
+.files-panel .panel-heading {
+  container-type: inline-size;
+}
+@container (max-width: 185px) {
+  .panel-heading > span {
+    display: none;
+  }
+  .panel-heading-actions {
+    flex: 1;
+    justify-content: space-between;
+  }
+}
 .panel-heading-actions {
   display: flex;
   align-items: center;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { errorName, type WorkspacePath } from '@recto/core';
 import { DocumentSession, type DocumentSnapshot } from '@recto/document';
 import {
@@ -11,6 +12,7 @@ import { commentRevision, parseComments } from '@recto/comments';
 import { LocalCitationProvider, type CitationRecord } from '@recto/citations';
 import {
   deletePendingSession,
+  deleteProjectDrafts,
   forgetProject,
   listRecentProjects,
   rememberProject,
@@ -28,7 +30,10 @@ import type { useGitRepository } from './useGitRepository.js';
 import { isBrowserCopy, readLink, type RemoteLink } from '../remote/storage.js';
 import { useEvent } from './useEvent.js';
 import { examplePaper } from '../example/project.js';
+import { addFiles, skippedDirectories } from '../add-files.js';
 import { isDocumentLink, isTextFile } from '../workspace-files.js';
+import { deleteProjectHistory } from './useDocumentHistory.js';
+import { projectDocument } from '../project-document.js';
 import {
   AGENTS_PATH,
   SKILL_PATH,
@@ -47,7 +52,7 @@ interface Options {
   setNotice(notice: string | undefined): void;
   reportError(error: unknown): void;
   saveBeforeSwitch(): Promise<DocumentSnapshot | undefined>;
-  onFolderReset(): void;
+  onFolderReset(closing?: boolean): void;
   onDocumentLoading(): void;
   onDocumentOpened(
     path: WorkspacePath,
@@ -89,6 +94,17 @@ export function useWorkspaceDocuments({
   const fileVersionRef = useRef<string | undefined>(undefined);
   const workspaceIdRef = useRef<string | undefined>(undefined);
   const writingAgentInstructions = useRef(false);
+  const removing = useRef(false);
+  const openCopyId = remote && workspaceIdRef.current;
+  useEffect(() => {
+    if (!openCopyId || !navigator.locks) return;
+    let release!: () => void;
+    const lifetime = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void navigator.locks.request('recto:open:' + openCopyId, { mode: 'shared' }, () => lifetime).catch(reportError);
+    return release;
+  }, [openCopyId, reportError]);
   const [citations, setCitations] = useState<readonly CitationRecord[]>([]);
   const sessionSubscription = useRef<(() => void) | undefined>(undefined);
   const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) =>
@@ -162,6 +178,7 @@ export function useWorkspaceDocuments({
     };
   }, [settingsRef, setSettings, connectFolderEvent, reportProjectError, example, connectExample]);
   function canSwitchFolder(): boolean {
+    if (removing.current) return false;
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
       return false;
@@ -217,10 +234,83 @@ export function useWorkspaceDocuments({
     }
   }
 
-  async function removeProject(id: string) {
-    await forgetProject(id);
-    setRecentProjects((projects) => projects.filter((project) => project.id !== id));
-    setUnavailableProject((project) => (project?.id === id ? undefined : project));
+  function resetFolder(closing = false) {
+    onFolderReset(closing);
+    openWorkspace.current?.close();
+    openWorkspace.current = undefined;
+    comments().clear();
+    sessionSubscription.current?.();
+    sessionSubscription.current = undefined;
+    activeSession.current = undefined;
+    workspaceIdRef.current = undefined;
+    fileVersionRef.current = undefined;
+    documentRequest.current++;
+    setInitialFile(undefined);
+    setWorkspace(undefined);
+    setRemote(undefined);
+    setEntries([]);
+    setRootName('No folder open');
+    setSession(undefined);
+    setSnapshot(undefined);
+    setFileVersion(undefined);
+    setCitations([]);
+    repository().reset();
+  }
+
+  async function removeSavedCopy(handle: FileSystemDirectoryHandle) {
+    if (!(await isBrowserCopy(handle))) throw new Error('The saved copy is no longer available.');
+    return removeProject(await workspaceIdFor(handle), handle);
+  }
+
+  async function removeProject(id: string, saved?: FileSystemDirectoryHandle) {
+    if (removing.current) return false;
+    const project =
+      recentProjects.find((item) => item.id === id) ?? (unavailableProject?.id === id ? unavailableProject : undefined);
+    const handle = saved ?? project?.handle;
+    if (!handle) return false;
+    removing.current = true;
+    try {
+      const current = workspaceIdRef.current === id;
+      const generation = folderGeneration.current;
+      const browser = Boolean(saved) || (await isBrowserCopy(handle));
+      const check = () => {
+        if (generation !== folderGeneration.current || current !== (workspaceIdRef.current === id))
+          throw new Error('The open project changed. Please try again.');
+        if (current && (comments().writeBusy.current || writingAgentInstructions.current))
+          throw new Error('Wait for the project to finish saving.');
+        return {
+          dirty: current && Boolean(activeSession.current?.snapshot().dirty),
+          close: () => {
+            if (!current) return;
+            folderGeneration.current++;
+            // Dispose the editor and its final history flush before clearing this ID's storage.
+            flushSync(() => resetFolder(true));
+          },
+        };
+      };
+      if (browser) {
+        const { removeCopy } = await import('../remote/removal.js');
+        if (!(await removeCopy(handle, id, project?.name ?? handle.name, current, check))) return false;
+      } else {
+        const state = check();
+        if (state.dirty && !window.confirm('Close this folder with unsaved edits? Files on disk will not be deleted.'))
+          return false;
+        state.close();
+      }
+      if (browser || current) await forgetProject(id, { home: current, deletedCopy: browser });
+      else await forgetProject(id);
+      setRecentProjects((projects) => projects.filter((project) => project.id !== id));
+      setUnavailableProject((item) => (item?.id === id ? undefined : item));
+      if (browser) await Promise.all([deleteProjectDrafts(id), deleteProjectHistory(id)]);
+      setNotice(
+        browser
+          ? 'Browser copy deleted. The remote repository is unchanged.'
+          : 'Removed from recent projects. Files on disk are unchanged.',
+      );
+      return true;
+    } finally {
+      removing.current = false;
+    }
   }
 
   async function renameProject(id: string, label: string) {
@@ -306,25 +396,9 @@ export function useWorkspaceDocuments({
       setNotice('Wait for the comment to finish saving.');
       return;
     }
-    onFolderReset();
-    // Stop the previous folder's in-flight scans (Git status, citations, comments) instead of letting them compete.
-    openWorkspace.current?.close();
+    resetFolder();
     openWorkspace.current = next;
-    comments().clear();
-    sessionSubscription.current?.();
-    sessionSubscription.current = undefined;
-    setWorkspace(undefined);
-    setEntries([]);
-    setRootName('No folder open');
-    workspaceIdRef.current = undefined;
-    activeSession.current = undefined;
-    setSession(undefined);
-    setSnapshot(undefined);
-    const initialRequest = ++documentRequest.current;
-    fileVersionRef.current = undefined;
-    setFileVersion(undefined);
-    setCitations([]);
-    repository().reset();
+    const initialRequest = documentRequest.current;
     workspaceIdRef.current = workspaceId;
     setWorkspace(next);
     setRemote(link ? { link, token } : undefined);
@@ -360,15 +434,9 @@ export function useWorkspaceDocuments({
         ? 'Opened a browser copy. Save and commit locally, then use Git to sync.'
         : `Opened ${project?.name ?? handle.name}. Files stay on this device.${skippedEntriesNotice(next.skippedEntries)}`,
     );
-    const initialPath =
-      project?.lastFile ??
-      (link
-        ? nextEntries.find((entry) => entry.kind === 'file' && /^readme\.(md|qmd)$/i.test(entry.path))?.path
-        : undefined);
-    if (initialPath) {
-      const file = nextEntries.find((entry) => entry.kind === 'file' && entry.path === initialPath);
-      if (file && isTextFile(file.path)) setInitialFile({ path: file.path, generation, request: initialRequest });
-    }
+    const initialPath = await projectDocument(next, nextEntries, project?.lastFile, Boolean(link));
+    if (initialPath && !superseded() && initialRequest === documentRequest.current)
+      setInitialFile({ path: initialPath, generation, request: initialRequest });
   }
 
   const openWorkspaceLink = useEvent((path: string, fragment?: string) => {
@@ -490,6 +558,33 @@ export function useWorkspaceDocuments({
     }
   }
 
+  async function addWorkspaceFiles(input: string | File[]) {
+    if (!workspace || example || removing.current || !input.length) return;
+    const generation = folderGeneration.current;
+    const request = documentRequest.current;
+    let paths: WorkspacePath[];
+    try {
+      paths = await addFiles(workspace, input);
+    } finally {
+      if (generation === folderGeneration.current) await refreshWorkspace();
+    }
+    if (generation !== folderGeneration.current) return;
+    const [path] = paths;
+    if (
+      path &&
+      paths.length === 1 &&
+      isTextFile(path) &&
+      request === documentRequest.current &&
+      !activeSession.current?.snapshot().dirty
+    )
+      await openFile(path);
+    if (generation === folderGeneration.current)
+      setNotice(
+        (paths.length === 1 ? 'Added ' + path : 'Added ' + paths.length + ' files') +
+          (remote ? '. Commit and push to publish changes.' : '.'),
+      );
+  }
+
   async function reloadAfterPull() {
     if (!workspace || !remote) return;
     const generation = folderGeneration.current;
@@ -578,6 +673,7 @@ export function useWorkspaceDocuments({
     unavailableProject,
     selectProject,
     removeProject,
+    removeSavedCopy,
     renameProject,
     chooseFolder,
     openBrowserCopy,
@@ -589,6 +685,7 @@ export function useWorkspaceDocuments({
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addWorkspaceFiles,
     addAgentInstructions,
   };
 }
@@ -598,8 +695,6 @@ function bibliographies(entries: readonly WorkspaceEntry[]) {
     .filter((entry) => entry.kind === 'file' && /\.(?:bib|bibtex)$/i.test(entry.path))
     .map((entry) => entry.path);
 }
-
-const SKIPPED_DIRECTORIES = new Set(['.git', '.recto', 'node_modules', '.quarto', '_freeze']);
 
 /** Lists the tree with a few directories in flight at once; each browser listing is a separate IPC round trip. */
 export async function documentEntries(
@@ -623,7 +718,7 @@ export async function documentEntries(
         workspace.listFiles(parent).then(
           (entries) => {
             for (const entry of entries) {
-              if (entry.kind === 'directory' && SKIPPED_DIRECTORIES.has(entry.path.split('/').at(-1)!)) continue;
+              if (entry.kind === 'directory' && skippedDirectories.has(entry.path.split('/').at(-1)!)) continue;
               result.push(entry);
               if (entry.kind === 'directory') pending.push(entry.path);
             }

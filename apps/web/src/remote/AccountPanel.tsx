@@ -1,25 +1,25 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ExternalLink, GitFork } from 'lucide-react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { applyUpdate, loadOfflineManifest, useOfflineState } from '../offline.js';
 import { SIGN_IN_CALLBACKS } from '../offline-protocol.js';
 import { accountProjects } from './provider.js';
 import { callbackUrl, githubLogin, gitlabLogin, sharedClient, type GitHubScope } from './oauth.js';
-import { names, publicServers, server, type Remote, type Server, type Service } from './server.js';
+import { names, publicServers, server, type Server, type Service } from './server.js';
+import { RepositoryList, type AccountActions, type ConnectedAccount } from './RepositoryList.js';
 
-interface Props {
+interface Props extends AccountActions {
+  account: ConnectedAccount | undefined;
   service: Service;
   fixed?: Server | undefined;
-  busy: boolean;
   onBack(): void;
   onSettingsChange(): void;
-  run(task: (signal: AbortSignal) => Promise<void>): Promise<void>;
-  onConnect(token: string, project?: Remote): void;
 }
 
 export function AccountPanel(props: Props) {
   const { fixed, service, busy, onBack, onSettingsChange } = props;
-  const [custom, setCustom] = useState(false);
-  const [address, setAddress] = useState('');
+  const saved = !fixed && props.account?.host.provider === service ? props.account.host.base : undefined;
+  const [custom, setCustom] = useState(!!saved && saved !== publicServers[service]);
+  const [address, setAddress] = useState(custom ? saved! : '');
   const base = fixed?.base ?? (custom ? address : publicServers[service]);
   let host: Server | undefined;
   try {
@@ -151,22 +151,15 @@ function SignInButton({
   );
 }
 
-function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props & { host: Server }) {
+function SignIn(props: Props & { host: Server }) {
+  const { host, run, onConnect, onSettingsChange, fixed, busy, account, onAccountChange } = props;
   const github = host.provider === 'github';
   const name = names[host.provider];
   const shared = sharedClient(host);
   const [client, setClient] = useState(() => shared || (github ? '' : savedGitlabId(host)));
   const [token, setToken] = useState('');
   const [permission, setPermission] = useState(false);
-  const [githubScope, setGithubScope] = useState<GitHubScope>('');
-  const [account, setAccount] = useState<{
-    username: string;
-    credential: string;
-    projects: Remote[];
-    page: number;
-    more: boolean;
-  }>();
-  const [query, setQuery] = useState('');
+  const [githubScope, setGithubScope] = useState<GitHubScope>('repo');
   const [oauth, setOauth] = useState(Boolean(client));
   const [setup, setSetup] = useState(!client);
   const clientId = client.trim();
@@ -185,7 +178,17 @@ function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props &
     }
     const result = await accountProjects(host, credential, 1, signal);
     signal.throwIfAborted();
-    setAccount({ username: result.username!, credential, page: 1, projects: result.projects, more: result.more });
+    onAccountChange({
+      host,
+      username: result.username!,
+      credential,
+      ...(oauth && (!github ? !permission : !clientId.startsWith('Iv') && githubScope !== 'repo')
+        ? { restricted: github && githubScope === 'public_repo' ? ('public' as const) : ('read' as const) }
+        : {}),
+      page: 1,
+      projects: result.projects,
+      more: result.more,
+    });
     setToken('');
   }
 
@@ -206,67 +209,8 @@ function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props &
     });
   }
 
-  if (account) {
-    const visible = account.projects.filter((item) => item.project.toLowerCase().includes(query.trim().toLowerCase()));
-    return (
-      <>
-        <div className="remote-account-line">
-          <strong>@{account.username}</strong>
-          <button
-            className="remote-text"
-            disabled={busy}
-            onClick={() => {
-              setAccount(undefined);
-              setQuery('');
-            }}
-          >
-            Disconnect
-          </button>
-        </div>
-        <label className="field">
-          <span>Your repositories</span>
-          <input
-            type="search"
-            value={query}
-            placeholder="Filter loaded repositories"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <div className="remote-repos">
-          {visible.map((project) => (
-            <button key={project.project} disabled={busy} onClick={() => onConnect(account.credential, project)}>
-              <GitFork size={15} />
-              <span>{project.project}</span>
-            </button>
-          ))}
-          {!visible.length && (
-            <p>
-              {account.projects.length
-                ? 'No matches on the loaded pages.'
-                : 'No accessible repositories. Check your account permissions.'}
-            </p>
-          )}
-        </div>
-        {account.more && (
-          <button
-            className="remote-text"
-            disabled={busy}
-            onClick={() =>
-              void run(async (signal) => {
-                const page = account.page + 1;
-                const result = await accountProjects(host, account.credential, page, signal);
-                signal.throwIfAborted();
-                const unique = new Map([...account.projects, ...result.projects].map((item) => [item.project, item]));
-                setAccount({ ...account, projects: [...unique.values()], page, more: result.more });
-              })
-            }
-          >
-            Load more repositories
-          </button>
-        )}
-      </>
-    );
-  }
+  if (!fixed && account?.host.base === host.base && account.host.provider === host.provider)
+    return <RepositoryList {...props} account={account} />;
   return (
     <>
       <div className="remote-services" role="group" aria-label="Connection method">
@@ -291,7 +235,6 @@ function SignIn({ host, run, onConnect, onSettingsChange, fixed, busy }: Props &
           onClick={() => {
             if (!oauth) return;
             onSettingsChange();
-            setGithubScope('');
             setPermission(false);
             setOauth(false);
           }}

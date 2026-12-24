@@ -68,8 +68,11 @@ it('opens counts from the status bar, counts source selections, toggles captions
     await act(async () => {
       root.render(createElement(App));
     });
-    expect(host.querySelector('.welcome-footer')?.textContent).toContain('Recto · build dev');
-    await click('button[title="synthetic.qmd"]');
+    await act(async () => {
+      await import('@recto/git');
+    });
+    expect(host.querySelector('.document-title')?.textContent).toContain('synthetic.qmd');
+    expect(host.querySelector('.welcome-footer')).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });

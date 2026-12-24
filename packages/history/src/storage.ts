@@ -8,6 +8,10 @@ export function historyKey(workspaceId: string, path: string): string {
   return JSON.stringify([workspaceId, path]);
 }
 
+export function historyPrefix(workspaceId: string) {
+  return '[' + JSON.stringify(workspaceId) + ',';
+}
+
 /** Browser-only adapter; the tree itself has no browser dependencies. */
 export class IndexedDBHistoryBackend implements HistoryBackend {
   private database: Promise<IDBDatabase> | undefined;
@@ -42,6 +46,23 @@ export class IndexedDBHistoryBackend implements HistoryBackend {
       const request = transaction.objectStore('trees').get(key);
       transaction.oncomplete = () => resolve(request.result as unknown);
       transaction.onerror = transaction.onabort = () => reject(transaction.error ?? new Error('History read failed.'));
+    });
+  }
+  async deleteWorkspace(workspaceId: string) {
+    const prefix = historyPrefix(workspaceId);
+    const queue = writes.get(this);
+    for (const [key, pending] of queue ?? []) {
+      if (!key.startsWith(prefix)) continue;
+      await pending.catch(() => undefined);
+      queue?.delete(key);
+    }
+    const db = await this.open();
+    return new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('trees', 'readwrite');
+      transaction.objectStore('trees').delete(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = transaction.onabort = () =>
+        reject(transaction.error ?? new Error('Could not delete history.'));
     });
   }
   async save(key: string, value: HistoryJSON): Promise<void> {

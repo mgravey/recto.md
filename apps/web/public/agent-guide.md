@@ -54,6 +54,9 @@ my-paper/
 └── .recto/comments/    # review comments (section 8); commit to Git, never delete
 ```
 
+- To suggest a starting document, put `{"open":"chapters/start.qmd"}` in `recto.json` at the project root.
+  Use an existing Markdown or Quarto file relative to the root. Recto first restores the last file selected by the
+  person. Without a usable hint, it prefers Quarto files including `index.qmd`, `main.qmd` and `paper.qmd`.
 - Use ordinary file and folder names. Spaces work, but simple lowercase names with hyphens are easiest.
 - Recto hides `.git`, `node_modules`, `.quarto` and `_freeze` from its file tree. Do not put documents there.
 - Every `.bib` file anywhere in the folder is read for citation keys, so keys must be unique across all of them.
