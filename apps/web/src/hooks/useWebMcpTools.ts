@@ -9,7 +9,7 @@ import type { AgentTool } from '../agent-tools.js';
  */
 export function useWebMcpTools(tools: readonly AgentTool[], enabled = true, workspaceScope?: object): void {
   const latest = useRef(tools);
-  latest.current = tools;
+  latest.current = enabled ? tools : [];
   const names = tools.map((tool) => tool.name).join('\n');
   const session = useRef<{ scope: object | undefined; limit: ReturnType<typeof agentRateLimit> }>(undefined);
   if (!session.current || session.current.scope !== workspaceScope)
@@ -31,7 +31,7 @@ export function useWebMcpTools(tools: readonly AgentTool[], enabled = true, work
             annotations: { readOnlyHint: Boolean(tool.readOnly), untrustedContentHint: true },
             async execute(input) {
               const current = latest.current.find((candidate) => candidate.name === name);
-              if (!current) throw new Error(`The ${name} tool is no longer available.`);
+              if (!current || lifecycle.signal.aborted) throw new Error(`The ${name} tool is no longer available.`);
               const args = typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {};
               try {
                 session.current?.limit(name);

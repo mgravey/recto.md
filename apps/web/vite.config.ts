@@ -31,12 +31,16 @@ export default defineConfig(({ command }) => {
     ...(commit ? { commit } : {}),
   };
   // Local testing only. Match the production same-origin path and keep Worker secrets out of Vite.
-  const proxy =
-    process.env.RECTO_LOCAL_GITHUB_OAUTH === '1' ? { '^/api/github-oauth$': 'http://127.0.0.1:8787' } : undefined;
+  const proxy = {
+    ...(process.env.RECTO_LOCAL_GITHUB_OAUTH === '1' && { '^/api/github-oauth$': 'http://127.0.0.1:8787' }),
+    ...(process.env.RECTO_LOCAL_PAIRING === '1' && {
+      '^/api/pair(?:[?]|$)': { target: 'ws://127.0.0.1:8789', ws: true, changeOrigin: false },
+    }),
+  };
   return {
-    ...(proxy && { preview: { proxy } }),
+    preview: { proxy },
     server: {
-      ...(proxy && { proxy }),
+      proxy,
       // Extend Vite's default exclusions to cover Wrangler's local secrets and generated files.
       fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.dev.vars', '.dev.vars.*', '**/.wrangler/**'] },
     },
@@ -65,6 +69,7 @@ export default defineConfig(({ command }) => {
       target: 'es2022',
       assetsInlineLimit: 0,
       rollupOptions: {
+        input: { index: 'index.html', join: 'join.html' },
         output: {
           manualChunks(id: string) {
             if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return 'react';

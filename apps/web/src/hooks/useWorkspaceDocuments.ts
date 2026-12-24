@@ -63,6 +63,42 @@ interface Options {
   ): void;
 }
 
+/** A shared draft needs a stable project. Count overlapping operations through their last await. */
+function useProjectOperations() {
+  const pending = useRef(0);
+  const locked = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(false);
+
+  function track<Args extends unknown[], Result>(operation: (...args: Args) => Result) {
+    return async (...args: Args): Promise<Awaited<Result>> => {
+      if (locked.current) throw new Error('Project actions are paused while writing together.');
+      if (++pending.current === 1) setBusy(true);
+      try {
+        // Preserve the click's user activation for pickers and permission requests.
+        return await operation(...args);
+      } finally {
+        if (--pending.current === 0) setBusy(false);
+      }
+    };
+  }
+
+  function pause() {
+    // The ref closes the gap before React can disable controls and unregister agent tools.
+    if (pending.current || locked.current) return false;
+    locked.current = true;
+    setPaused(true);
+    return true;
+  }
+
+  function resume() {
+    locked.current = false;
+    setPaused(false);
+  }
+
+  return { busy, paused, pause, resume, track };
+}
+
 /** Owns folder generations, document loads and the live session subscription. */
 export function useWorkspaceDocuments({
   example = false,
@@ -78,6 +114,8 @@ export function useWorkspaceDocuments({
   onDocumentLoading,
   onDocumentOpened,
 }: Options) {
+  const operations = useProjectOperations();
+  const { track } = operations;
   const [workspace, setWorkspace] = useState<GuardedWorkspace>();
   const [remote, setRemote] = useState<{ link: RemoteLink; token: string }>();
   const [rootName, setRootName] = useState('No folder open');
@@ -108,8 +146,8 @@ export function useWorkspaceDocuments({
   }, [openCopyId, reportError]);
   const [citations, setCitations] = useState<readonly CitationRecord[]>([]);
   const sessionSubscription = useRef<(() => void) | undefined>(undefined);
-  const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) =>
-    connectFolder(handle, generation),
+  const connectFolderEvent = useEvent(
+    track((handle: FileSystemDirectoryHandle, generation: number) => connectFolder(handle, generation)),
   );
   const connectExample = useEvent(async (superseded: () => boolean) => {
     const { createExample } = await import('../example/create.js');
@@ -471,7 +509,8 @@ export function useWorkspaceDocuments({
     else setNotice(`${path} cannot be opened in Recto.`);
   });
 
-  async function openFile(path: WorkspacePath, fragment?: string, mode: 'select' | 'restore' | 'agent' = 'select') {
+  const openFile = track(openDocument);
+  async function openDocument(path: WorkspacePath, fragment?: string, mode: 'select' | 'restore' | 'agent' = 'select') {
     if (!workspace || !comments().store) return;
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
@@ -681,6 +720,7 @@ export function useWorkspaceDocuments({
   }
 
   return {
+    operations,
     workspace,
     rootName,
     entries,
@@ -695,23 +735,23 @@ export function useWorkspaceDocuments({
     citations,
     recentProjects,
     unavailableProject,
-    selectProject,
-    removeProject,
-    removeSavedCopy,
-    renameProject,
-    chooseFolder,
-    openBrowserCopy,
+    selectProject: track(selectProject),
+    removeProject: track(removeProject),
+    removeSavedCopy: track(removeSavedCopy),
+    renameProject: track(renameProject),
+    chooseFolder: track(chooseFolder),
+    openBrowserCopy: track(openBrowserCopy),
     updateBrowserCopy,
-    reloadAfterPull,
+    reloadAfterPull: track(reloadAfterPull),
     remote,
     setRemote,
     openFile,
     openWorkspaceLink,
     pendingWorkspace,
     loadCitations,
-    refreshWorkspace,
-    addWorkspaceFiles,
-    addAgentInstructions,
+    refreshWorkspace: track(refreshWorkspace),
+    addWorkspaceFiles: track(addWorkspaceFiles),
+    addAgentInstructions: track(addAgentInstructions),
   };
 }
 

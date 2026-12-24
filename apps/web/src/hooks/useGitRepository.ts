@@ -101,7 +101,7 @@ export function useGitRepository({ openPath, dirty, profile, reloadComments, set
       return;
     }
     if (message) setNotice(message);
-    void refresh().catch(reportError);
+    await refresh().catch(reportError);
   }
 
   const stage = useEvent(async (path: WorkspacePath, staged: boolean) => {

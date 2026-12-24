@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { diffLines } from 'diff';
+import { Download, Eye, LockKeyhole, Save } from 'lucide-react';
+import { BrandMark } from '../components/BrandMark.js';
+import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
+import { useEvent } from '../hooks/useEvent.js';
+import type { HostDocument } from './Collaboration.js';
+import { SharedEditor, SharedPreview } from './SharedEditor.js';
+import { validateSource, type SharedDraft, type DraftSnapshot } from './draft.js';
+import type { Route } from './transport-peer.js';
+
+export function downloadSource(source: string, extension: 'md' | 'qmd') {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([source], { type: 'text/plain;charset=utf-8' }));
+  link.download = 'shared-draft.' + extension;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+interface Props {
+  draft: SharedDraft;
+  state: DraftSnapshot;
+  host?: HostDocument;
+  alias: string;
+  route: Route | undefined;
+  conflict?: boolean;
+  leave(): void;
+  children: ReactNode;
+}
+
+function Changes({ before, after }: { before: string; after: string }) {
+  const parts = useMemo(() => diffLines(before, after, { timeout: 150, maxEditLength: 2000 }), [before, after]);
+  if (before === after) return <p>This version is already saved.</p>;
+  if (!parts)
+    return (
+      <>
+        <p>Large change. Review the full replacement below.</p>
+        <pre>{after}</pre>
+      </>
+    );
+  return (
+    <pre aria-label="Changes since the last save">
+      {parts.map((part, index) =>
+        part.added ? (
+          <ins key={index}>{part.value}</ins>
+        ) : part.removed ? (
+          <del key={index}>{part.value}</del>
+        ) : (
+          part.value
+        ),
+      )}
+    </pre>
+  );
+}
+
+function ReviewDialog({ children, cancel }: { children: ReactNode; cancel(): void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      className="together-card together-review"
+      aria-labelledby="review-heading"
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        cancel();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+export function DraftSession({ draft, state, host, alias, route, conflict, leave, children }: Props) {
+  const [preview, setPreview] = useState(false);
+  const [baseline, setBaseline] = useState(host?.source ?? '');
+  const [review, setReview] = useState<{ finish: boolean; source: string }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [blocked, setBlocked] = useState(false);
+  const open = (finish: boolean) => {
+    if (review || busy) return;
+    if (host && finish) draft.pause(true);
+    setReview({ finish, source: draft.source() });
+    setError('');
+  };
+  const cancel = () => {
+    if (busy) return;
+    if (host && review?.finish) draft.pause(false);
+    setReview(undefined);
+  };
+  const download = () => downloadSource(draft.source(), state.extension);
+  const shortcut = useEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      !(event.ctrlKey || event.metaKey) ||
+      event.key.toLowerCase() !== 's'
+    )
+      return;
+    event.preventDefault();
+    if (host) open(false);
+    else download();
+  });
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      const s = draft.getSnapshot();
+      if ((s.ready && (!s.saved || !s.synced) && !s.finished) || (!s.stored && !s.saved)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('keydown', shortcut);
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [draft, shortcut]);
+
+  // A normal review is frozen at opening. Finishing waits for the pause acknowledgement
+  // so a last in-flight edit is included before the final review.
+  const source = review?.finish ? state.source : review?.source;
+  const waiting = host && review?.finish && state.connected && (!state.paused || !state.synced);
+  useEffect(() => {
+    // A replacement connection resets the pause sequence during a final review.
+    if (host && review?.finish && state.connected && state.synced && !state.paused) draft.pause(true);
+  }, [draft, host, review, state.connected, state.synced, state.paused]);
+  const issue =
+    conflict || blocked
+      ? 'Saving stopped. The original file changed or is unavailable. Download this draft and compare it with the project.'
+      : undefined;
+  const finish = async (clear: boolean) => {
+    draft.end();
+    await draft.flush();
+    const latest = draft.getSnapshot();
+    if (
+      !latest.saved &&
+      !latest.stored &&
+      !window.confirm('There is no recovery copy of these edits. Leave and lose this version?')
+    ) {
+      setBusy(false);
+      return;
+    }
+    if (clear && !issue && latest.saved && latest.stored) {
+      try {
+        await draft.clearSavedCopy();
+      } catch {
+        setError('Could not clear the recovery copy. You can delete it later from Write together.');
+        setBusy(false);
+        return;
+      }
+    }
+    leave();
+  };
+  const exit = () => {
+    const now = draft.getSnapshot();
+    setBusy(true);
+    void finish((now.synced || now.finished) && !error);
+  };
+  const save = async () => {
+    if (!host || busy || issue || source === undefined) return;
+    if (review?.finish && (draft.source() !== source || waiting)) return;
+    setBusy(true);
+    try {
+      validateSource(source);
+      await host.save(source);
+      setBaseline(source);
+      await draft.saved(source);
+      const now = draft.getSnapshot();
+      if (review?.finish && now.saved && (now.finished || (now.synced && now.paused))) {
+        await finish(true);
+      } else if (!review?.finish) setReview(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save this version.');
+      setBlocked(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <main className="together together-session">
+      <header className="together-toolbar">
+        <BrandMark className="brand-mark" title="Recto" motion="still" />
+        <strong title={host?.path}>{host?.path ?? 'Shared draft.' + state.extension}</strong>
+        <div className="together-actions">
+          <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
+            <Eye />
+            Preview
+          </button>
+          <button onClick={download}>
+            <Download />
+            Download source
+          </button>
+          {host && (
+            <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
+              <Save />
+              Review &amp; save
+            </button>
+          )}
+          <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
+        </div>
+      </header>
+      <div className="together-info">
+        <span>
+          <bdi>{alias}</bdi> · {host ? 'Host' : 'Guest'}
+          {state.peer && (
+            <>
+              {' '}
+              with <bdi>{state.peer}</bdi>
+            </>
+          )}
+        </span>
+        <span>
+          <LockKeyhole />
+          {state.connected ? (route ?? 'Checking connection') : state.finished ? 'Session ended' : 'Offline'}
+        </span>
+        {state.id && <span>Draft {state.id.slice(0, 8)}</span>}
+      </div>
+      {(children || state.finished || state.paused || state.error || state.storageError || issue) && (
+        <section className="together-alerts">
+          {state.finished && <p>The session ended. You can still download this copy.</p>}
+          {state.paused && !host && <p>The host is reviewing the final version. Editing is paused.</p>}
+          {state.error && <p role="alert">{state.error}</p>}
+          {issue && <p role="alert">{issue}</p>}
+          {state.storageError && <p role="alert">{state.storageError}</p>}
+          {children}
+        </section>
+      )}
+      <div className={'together-panes' + (preview ? ' split' : '')}>
+        <SharedEditor draft={draft} locked={state.paused || state.finished} />
+        {preview && (
+          <PaneErrorBoundary label="Shared preview">
+            <SharedPreview source={state.source} extension={state.extension} />
+          </PaneErrorBoundary>
+        )}
+      </div>
+      <footer className="together-info">
+        <span>
+          {state.stored ? 'Copy on this device' : state.storageError ? 'Recovery unavailable' : 'Storing local copy…'}
+        </span>
+        <span>{state.synced ? 'Synced with peer' : state.finished ? 'Disconnected' : 'Waiting for peer'}</span>
+        <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
+      </footer>
+      {review && source !== undefined && (
+        <ReviewDialog cancel={cancel}>
+          <h2 id="review-heading">
+            {review.finish ? (host ? 'Finish writing together?' : 'Leave this draft?') : 'Review changes'}
+          </h2>
+          {waiting && <p role="status">Waiting for both writers to confirm the same text…</p>}
+          {review.finish && !state.synced && (
+            <p role="alert">The other writer’s latest edits may be missing. Leaving now ends the connection.</p>
+          )}
+          {review.finish && !state.saved && (
+            <p>
+              Unsaved edits stay in this browser if recovery is available. Download a copy to keep them independently.
+            </p>
+          )}
+          {state.storageError && <p role="alert">{state.storageError}</p>}
+          {host && !waiting && <Changes before={baseline} after={source} />}
+          {source !== state.source && (
+            <p>More edits have arrived. Saving this version leaves those changes for the next review.</p>
+          )}
+          {issue && <p role="alert">{issue}</p>}
+          {error && <p role="alert">{error}</p>}
+          <div className="together-actions">
+            {host && source !== baseline && !issue && !waiting && (
+              <button className="primary" disabled={busy} onClick={() => void save()}>
+                {review.finish && (state.synced || state.finished) ? 'Save and finish' : 'Save reviewed version'}
+              </button>
+            )}
+            {review.finish && (
+              <button disabled={busy} onClick={exit}>
+                {host ? (state.saved ? 'End session' : 'End without saving') : 'Leave session'}
+              </button>
+            )}
+            <button onClick={download}>Download source</button>
+            <button disabled={busy} onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </ReviewDialog>
+      )}
+    </main>
+  );
+}

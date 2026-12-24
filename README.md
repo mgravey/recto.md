@@ -4,7 +4,7 @@
 
 **Write in Recto. Publish with Quarto.**
 
-[Recto](https://recto.md/) is a browser-based editor for Markdown and Quarto (`.qmd`). Open a local folder or work offline on a browser copy of a GitHub or GitLab repository. Editing, storage and Git operations run in your browser. GitHub sign-in alone uses an optional serverless function. No Recto account is required.
+[Recto](https://recto.md/) is a browser-based editor for Markdown and Quarto (`.qmd`). Open a local folder or work offline on a browser copy of a GitHub or GitLab repository. Editing, storage and Git operations run in your browser. GitHub sign-in and one-link pairing use separate optional Workers. No Recto account is required.
 
 Preview your paper as you write, review changes with Git and export PDF, HTML or DOCX using Pandoc and Typst. For a full [Quarto](https://quarto.org/) render, save the project and run Quarto separately. Recto is an independent editor and never runs code cells.
 
@@ -91,7 +91,7 @@ For a local checkout, use the [SVG mark](apps/web/public/brand/recto-mark.svg) a
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
 - A guide for AI agents, served with the app at [`agent-guide.md`](https://recto.md/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Recto
 
-Recto never executes QMD code cells. Local folders stay local. For browser copies, only an explicit push sends committed changes to the chosen provider. Optional DOI/arXiv citation lookups send just the identifier. External preview resources require permission.
+Recto never executes QMD code cells. Your folder stays local. **Write together** sends the selected document’s full source to the guest you approve. For browser copies, only an explicit push sends committed changes to the chosen provider. Optional DOI/arXiv citation lookups send just the identifier. External preview resources require permission.
 
 This is not yet a production release. Native-Git interoperability, the full Pandoc/QMD fixture matrix, conflict review, and PDF fidelity still require the release-gate testing listed in [DOCUMENTATION.md](./DOCUMENTATION.md).
 
@@ -125,11 +125,18 @@ The deployment target is `https://recto.md/`. GitHub Actions checks, builds and 
 
 Commit `.recto/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
 
-The [two-person editing proposal](./COLLABORATION.md) covers writers on different home networks. Recto would try a direct WebRTC connection using Cloudflare STUN. If that fails, both writers could opt into an encrypted Cloudflare TURN relay. Only the host could save to the project. Live editing is still in planning.
+## Write together
+
+1. Open a saved Markdown or Quarto file in a folder or browser copy and choose **Write together**. Inspect the source first. The guest receives all of it, including YAML, hidden text and code cells, and can keep a copy. Other files, comment sidecars and Git access stay private.
+2. Select **Create invitation** and send the ten-minute link privately. The guest chooses a name and clicks **Join**. Approve only the intended guest. Compare the codes over a trusted channel and click **Codes match** on both devices.
+3. Edit together in Source. **Preview** shows text without loading external resources or project files. Each writer can undo their own edits or **Download source**. Only the host can **Review & save** to the project. Later edits wait for the next review.
+4. Choose **Finish** to pause both editors and check the final changes. A save never commits or publishes. To recover after a reload, create a fresh invitation and select the same recovery ID in both browsers. Local copies can be lost when browser data is cleared.
+
+One-link pairing requires the [pairing Worker](./workers/pairing/README.md). For a static site, use **Pair manually**, exchange the longer link, then paste the guest’s response. Anyone with this manual link can see the host’s connection details. Both modes try direct WebRTC with Cloudflare STUN and may expose your IP address to the other writer. On configured deployments, one-link pairing also offers an encrypted TURN relay if both writers agree. Solo editing makes no pairing requests. See [connection, storage and recovery details](./COLLABORATION.md).
 
 ## Working with AI agents
 
-Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder or browser copy registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen and example register no tools.
+Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder or browser copy registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen, example and shared editor register no tools.
 
 To share the [guide for AI agents](https://recto.md/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
 

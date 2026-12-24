@@ -9,7 +9,7 @@ not connect you to someone else's tab or files. Choose the instructions that mat
   Select a document, edit in **Source**, check **Rendered**, then use **Export** for PDF, HTML or DOCX.
   For a real project, let the person choose the folder and approve access or sign in to a repository themselves.
 - **Browser tools.** In browsers with WebMCP, Recto registers tools when a folder or browser copy is open.
-  The welcome screen and example expose none. See [the tool list](#tools).
+  The welcome screen, example and shared editor expose none. See [the tool list](#tools).
 - **Local files.** With the person's permission, edit the project directly. For interaction with the tab, have
   them enable the folder channel in Settings, then run `node .recto/agent/recto-agent.mjs state` from the project
   root. See [connection and MCP setup](#12-talking-to-the-open-recto-tab).
@@ -27,7 +27,9 @@ Finish with the [checklist](#10-checklist-before-you-finish).
 - **Open remote repository** keeps an independent browser copy of a GitHub or GitLab branch with local Git
   history. Only an explicit push publishes the committed changes as one provider commit. The folder agent channel
   is unavailable for browser copies. To work on disk, download the working files as a ZIP or use a native clone.
-- While a document is open, Recto checks it about once a second. If you change it and the person has no unsaved
+- **Write together** shares one source document. The host reviews and saves changes. The folder channel and
+  browser tools are suspended during sharing. Avoid external writes until the session ends, since a changed file blocks saving.
+- While a solo document is open, Recto checks it about once a second. If you change it and the person has no unsaved
   edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a
   banner and choose which version to keep. Write each file in one complete save, not in partial pieces.
 - Recto **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number

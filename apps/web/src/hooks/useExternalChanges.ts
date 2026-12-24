@@ -30,6 +30,8 @@ interface Options {
   readonly setFileVersion: (version: string | undefined) => void;
   /** Apply disk changes automatically when there are no unsaved edits. Otherwise every change asks first. */
   readonly autoReload: boolean;
+  /** Shared editing must keep the original version and guard baseline intact, even on a touch. */
+  readonly detectOnly?: boolean;
   /** Review, history preview or a comment write own the document right now; check again afterwards. */
   readonly paused: boolean;
   readonly setNotice: (notice: string) => void;
@@ -48,12 +50,14 @@ export function useExternalChanges({
   fileVersionRef,
   setFileVersion,
   autoReload,
+  detectOnly = false,
   paused,
   setNotice,
   onReload,
   intervalMs = 1000,
 }: Options) {
   const [conflict, setConflict] = useState<ExternalConflict>();
+  const [blocked, setBlocked] = useState(false);
   const conflictRef = useRef<PendingChange | undefined>(undefined);
   const checkRef = useRef<(() => Promise<string | undefined>) | undefined>(undefined);
   const kept = useRef<{ session: DocumentSession; diskVersion: string; loadedVersion: string | undefined }>(undefined);
@@ -99,6 +103,10 @@ export function useExternalChanges({
   }, [session, showConflict]);
 
   useEffect(() => {
+    setBlocked(false);
+  }, [session, detectOnly]);
+
+  useEffect(() => {
     if (!workspace || !session || !fileVersion || paused) return;
     const path = session.snapshot().path;
     let disposed = false;
@@ -106,6 +114,14 @@ export function useExternalChanges({
     const scan = async () => {
       try {
         const { version } = await workspace.stat(path);
+        if (detectOnly) {
+          // A same-size edit can share the timestamp. Never adopt a new baseline while collaborating.
+          if (disposed || fileVersionRef.current !== fileVersion) return;
+          const matches =
+            version === fileVersion && (await readTextForComparison(workspace, path)) === session.snapshot().source;
+          if (!disposed && fileVersionRef.current === fileVersion) setBlocked(!matches);
+          return version;
+        }
         if (disposed || !version) return;
         if (version === fileVersionRef.current) {
           if (conflictRef.current) showConflict(undefined);
@@ -140,7 +156,8 @@ export function useExternalChanges({
         latest.current.onReload(path, version);
         return version;
       } catch {
-        /* A file that is briefly unreadable mid-write is checked again on the next tick. */
+        // A missing file or lost permission blocks shared saves. Retry on the next tick.
+        if (detectOnly && !disposed && fileVersionRef.current === fileVersion) setBlocked(true);
       }
     };
     const check = () =>
@@ -172,6 +189,7 @@ export function useExternalChanges({
     fileVersion,
     paused,
     autoReload,
+    detectOnly,
     intervalMs,
     fileVersionRef,
     adoptVersion,
@@ -209,7 +227,7 @@ export function useExternalChanges({
       ? acknowledged.loadedVersion
       : fileVersion;
 
-  return { conflict, loadDiskVersion, keepMine, checkNow, loadedVersion };
+  return { conflict, blocked, loadDiskVersion, keepMine, checkNow, loadedVersion };
 }
 
 /** Smallest single replacement turning `before` into `after`, so editors keep the cursor and scroll position. */

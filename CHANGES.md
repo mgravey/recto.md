@@ -1,5 +1,11 @@
 # Changes
 
+## Write together
+
+- Edit one Markdown or Quarto file with a second writer using WebRTC. Both writers see cursors and can download the draft. The host reviews and saves each version.
+- Recover local drafts from IndexedDB with a new invitation. External changes block project writes.
+- Pair manually on a static site, or deploy the optional Cloudflare Worker for one-link pairing and consent-based TURN over TLS.
+
 ## Recto
 
 - Renamed Markroot to Recto and adopted `recto.md` as the public address. The welcome screen, installable app, example downloads and agent tools share the new name.
