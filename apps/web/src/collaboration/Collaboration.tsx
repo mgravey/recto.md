@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Check, Copy, Download, LockKeyhole, Share, UserPlus, UsersRound, X } from 'lucide-react';
 import { isAbortError } from '@recto/core';
+import type { CommentThread } from '@recto/comments';
+import type { GuardedWorkspace, WorkspaceEntry } from '@recto/workspace';
+import type { CitationRecord } from '@recto/citations';
+import type { GitFileStatus } from '@recto/git';
+import type { UndoTree } from '@recto/history';
+import type { RenderDependency } from '@recto/rendering';
+import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
+import type { RectoSettings } from '@recto/settings';
+import { sharedImageReferences, prepareSharedImages } from './draft-images.js';
 import { BrandMark } from '../components/BrandMark.js';
 import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
@@ -15,7 +24,20 @@ export interface HostDocument {
   readonly path: string;
   readonly workspaceId: string;
   readonly source: string;
+  readonly privateImages?: readonly RenderDependency[];
+  readonly project?: {
+    readonly name: string;
+    readonly entries: readonly WorkspaceEntry[];
+    readonly gitStatus: readonly GitFileStatus[];
+    readonly branch: string | undefined;
+    readonly history?: UndoTree | undefined;
+    readonly threads?: readonly CommentThread[];
+    readonly workspace: GuardedWorkspace;
+    readonly citations: readonly CitationRecord[];
+    readonly settings: RectoSettings;
+  };
   save(source: string): Promise<void>;
+  saveComments?(source: string, threads: readonly CommentThread[]): Promise<void>;
 }
 
 interface Props {
@@ -286,7 +308,9 @@ function Setup({
   conflict,
   onClose,
   start,
-}: Props & { start(alias: string, manual: boolean, record?: DraftRecord): void }) {
+}: Props & { start(alias: string, manual: boolean, record?: DraftRecord, images?: readonly string[]): void }) {
+  const references = useMemo(() => (host?.project ? sharedImageReferences(host.path, host.source) : []), [host]);
+  const [images, setImages] = useState<readonly string[]>([]);
   const defaultName = host ? 'Host' : 'Guest';
   const [initialName] = useState(savedName);
   const [alias, setAlias] = useState(initialName);
@@ -298,7 +322,7 @@ function Setup({
   const submit = (manual: boolean) => {
     const name = writerName(alias, '');
     if (name !== initialName) rememberName(name);
-    start(name || defaultName, manual, recovered);
+    start(name || defaultName, manual, recovered, images);
   };
   useEffect(() => {
     let current = true;
@@ -339,6 +363,39 @@ function Setup({
             <summary>Inspect the source</summary>
             <pre>{recovered?.source ?? host.source}</pre>
           </details>
+          {references.length > 0 && (
+            <fieldset className="shared-image-picker">
+              <legend>Share image previews</legend>
+              <p className="together-note">
+                Guests can keep these images. Only selected previews are sent. Other project files stay private.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={images.length === references.length}
+                  onChange={(event) => setImages(event.target.checked ? references.map((item) => item.reference) : [])}
+                />
+                All referenced images ({references.length})
+              </label>
+              <div>
+                {references.map(({ reference, path }) => (
+                  <label key={reference}>
+                    <input
+                      type="checkbox"
+                      checked={images.includes(reference)}
+                      onChange={(event) =>
+                        setImages(
+                          event.target.checked ? [...images, reference] : images.filter((item) => item !== reference),
+                        )
+                      }
+                    />{' '}
+                    <bdi>{path}</bdi>
+                  </label>
+                ))}
+              </div>
+              <small>Up to 32 previews, 4 MiB total. New references are never shared automatically.</small>
+            </fieldset>
+          )}
         </>
       ) : (
         <p>
@@ -361,9 +418,10 @@ function Setup({
           </label>
           <p className="together-note">This browser remembers your name. Leave it blank to use {defaultName}.</p>
           <p className="together-note">
-            Everyone sees names, edits, selections and pointers. The host forwards changes and must stay connected.
-            Direct connections use Cloudflare STUN and can reveal IP addresses between the host and each guest. Recovery
-            copies stay in each browser until a saved session is closed or the copies are deleted.
+            Everyone sees names, edits, selections, pointers and new comments. Existing project comments stay private.
+            The host forwards changes and must stay connected. Direct connections use Cloudflare STUN and can reveal IP
+            addresses between the host and each guest. Recovery copies stay in each browser until a saved session is
+            closed or the copies are deleted.
           </p>
           {host && (
             <p className="together-note">
@@ -511,8 +569,10 @@ function RoomView({
   room,
   cancel,
   leave,
+  imagesNotice,
   ...props
 }: Props & {
+  imagesNotice: string;
   room: WritingRoom;
   cancel(): void;
   leave(): void;
@@ -531,8 +591,9 @@ function RoomView({
       pair.phase !== 'connected' || pair.relayAvailable || (props.host && !state.writers.some((w) => w.id === slot)),
   );
   const pairing =
-    !state.error && !state.finished && (notice || pending.length > 0) ? (
+    !state.error && !state.finished && (imagesNotice || notice || pending.length > 0) ? (
       <>
+        {imagesNotice && <p role="status">{imagesNotice}</p>}
         {notice && (
           <div className="together-actions">
             <p role="status">{notice}</p>
@@ -592,17 +653,81 @@ function RoomView({
   );
 }
 
+// The host can still view unshared figures from the original manuscript. Keep
+// these leases outside the draft, its journal, exports and every data channel.
+function usePrivateImages(host: HostDocument | undefined, approved: readonly string[], active: boolean) {
+  const [images, setImages] = useState<readonly RenderDependency[]>([]);
+  useEffect(() => {
+    if (!active || !host?.project) return;
+    const refs = sharedImageReferences(host.path, host.source).filter((item) => !approved.includes(item.reference));
+    if (!refs.length) return;
+    const controller = new AbortController();
+    let release: (() => void) | undefined;
+    void loadPreviewResources(host.project.workspace, refs, new PreviewResourceCache(), controller.signal)
+      .then((resources) => {
+        if (controller.signal.aborted) return;
+        const lease = new PreviewUrlCache().acquire(resources);
+        release = lease.release;
+        setImages(lease.dependencies);
+      })
+      .catch(() => {
+        /* The source reference remains visible if a local preview fails. */
+      });
+    return () => {
+      controller.abort();
+      release?.();
+      setImages([]);
+    };
+  }, [host, approved, active]);
+  return images;
+}
+
 export default function Collaboration(props: Props) {
   const [room, setRoom] = useState<WritingRoom>();
   const [error, setError] = useState('');
   const [closed, setClosed] = useState(false);
   useEffect(() => () => room?.dispose(), [room]);
-  const start = (alias: string, manual: boolean, recovered?: DraftRecord) => {
+  const [approved, setApproved] = useState<readonly string[]>([]);
+  const [imagesNotice, setImagesNotice] = useState('');
+  const privateImages = usePrivateImages(props.host, approved, Boolean(room));
+  useEffect(() => {
+    const host = props.host;
+    if (!room || !host?.project || !approved.length) return;
+    const controller = new AbortController();
+    const references = sharedImageReferences(host.path, host.source).filter((item) =>
+      approved.includes(item.reference),
+    );
+    setImagesNotice('Preparing image previews…');
+    void prepareSharedImages(host.project.workspace, references, controller.signal)
+      .then((images) => {
+        if (controller.signal.aborted) return;
+        room.draft.images.share(images);
+        setImagesNotice(
+          images.length === references.length
+            ? ''
+            : 'Shared ' +
+                images.length +
+                ' of ' +
+                references.length +
+                ' image previews. Some were unavailable or too large.',
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setImagesNotice('Image previews could not be shared.');
+      });
+    return () => controller.abort();
+  }, [room, props.host, approved]);
+  const start = (alias: string, manual: boolean, recovered?: DraftRecord, images: readonly string[] = []) => {
     let next: WritingRoom | undefined;
     try {
       const { host, invitation } = props;
       if (host) validateSource(host.source);
-      next = new WritingRoom({ alias, host, recovered }, props.onPaired);
+      next = new WritingRoom(
+        { alias, host: host && { source: host.source, path: host.path, workspaceId: host.workspaceId }, recovered },
+        props.onPaired,
+      );
+      setImagesNotice('');
+      setApproved(images);
       if (host) next.invite(manual);
       else next.join(invitation ?? '');
       setRoom(next);
@@ -629,7 +754,9 @@ export default function Collaboration(props: Props) {
   return (
     <RoomView
       {...props}
+      {...(props.host && { host: { ...props.host, privateImages } })}
       room={room}
+      imagesNotice={imagesNotice}
       cancel={() => {
         setRoom(undefined);
         if (!props.host) props.onClose?.();

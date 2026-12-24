@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { markdown } from '@codemirror/lang-markdown';
 import { Compartment } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -26,7 +25,7 @@ function editor(doc: string, visual = false) {
     parent: document.body,
     doc,
     extensions: [
-      visual ? [visualMarkdown, markdown()] : [],
+      visual ? visualMarkdown : [],
       toggle.of(changeMarks({ changes })),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) notify();
@@ -115,4 +114,21 @@ it('clips long deletions at a character boundary and renders an end-of-document 
   expect(dom.querySelector('del')?.textContent).toBe('x'.repeat(95) + '…');
   expect(dom.querySelector('del')?.getAttribute('aria-label')?.length).toBeLessThan(150);
   expect(view.state.doc.length).toBe(0);
+});
+
+it('keeps peer insertions and deletions visible inside equations and renders again after review', async () => {
+  const source = 'Inline $x_1$ and\n\n$$\ny^2\n$$';
+  const { dom, marks, notify, toggle } = editor(source, true);
+  expect(dom.querySelectorAll('math')).toHaveLength(2);
+  const x = source.indexOf('x');
+  const y = source.indexOf('y');
+  marks.push({ from: x, to: x + 1, author: 'unknown' }, { from: y, to: y, author: 'unknown', deleted: '2' });
+  notify();
+  await Promise.resolve();
+  expect(dom.querySelector('math')).toBeNull();
+  expect(dom.querySelector('ins')?.textContent).toBe('x');
+  expect(dom.querySelector('del')?.textContent).toBe('2');
+  view.dispatch({ effects: toggle.reconfigure([]) });
+  expect(dom.querySelectorAll('math')).toHaveLength(2);
+  expect(view.state.doc.toString()).toBe(source);
 });

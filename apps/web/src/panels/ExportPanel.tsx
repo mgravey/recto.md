@@ -6,12 +6,14 @@ import type { ExportDestination, ExportProgressState } from '../export-progress.
 
 export const ExportPanel = memo(function ExportPanel({
   disabled,
+  sharing = false,
   busy,
   progress,
   onCancel,
   onExport,
 }: {
   disabled: boolean;
+  sharing?: boolean;
   busy: boolean;
   progress: ExportProgressState | undefined;
   onCancel(): void;
@@ -21,7 +23,10 @@ export const ExportPanel = memo(function ExportPanel({
   return (
     <div className="inspector-body">
       <p>
-        Exports run locally with bundled engines and local document resources. Comments and review markers are removed.
+        {sharing
+          ? 'Exports use the shared text and approved previews. Private project resources are unavailable.'
+          : 'Exports run locally with bundled engines and local document resources.'}{' '}
+        Comments and review markers are removed.
       </p>
       <label className="field">
         <span>Destination</span>
@@ -32,7 +37,7 @@ export const ExportPanel = memo(function ExportPanel({
         >
           <option value="download">Browser download</option>
           <option value="save-as">Save As…</option>
-          <option value="workspace">Beside source</option>
+          {!sharing && <option value="workspace">Beside source</option>}
         </select>
       </label>
       {(['html', 'docx', 'pdf'] as const).map((format) => (

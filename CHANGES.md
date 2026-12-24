@@ -2,6 +2,10 @@
 
 ## Write together
 
+- Keep the workspace layout, editor controls, equation rendering, search, statistics and export while writing together. The host can privately consult project files, previous versions, earlier discussions, citations and Git status.
+- Comment on a passage or cursor position and reply together. Review new discussions with the draft and save them in the usual comment files.
+- Choose local image previews to send to verified guests. Original files stay on the host’s device.
+
 - Optionally remember a verified browser pair across projects. Both writers opt in and can forget the pairing. Each document still needs approval.
 - Turn on **Others’ edits** in Source and Visual for colored additions, struck-through deletions and writer names. Clear the marks locally without changing the draft or another writer’s undo history.
 - Compare solo file reloads with the previous text from the reload notice or the History panel.

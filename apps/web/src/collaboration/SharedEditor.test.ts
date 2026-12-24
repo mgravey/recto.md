@@ -6,6 +6,7 @@ import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { MAX_SOURCE, SharedDraft } from './draft.js';
+import type { EditorTools } from './editor-tools.js';
 import { SharedEditor } from './SharedEditor.js';
 import { SharedPreview, safePreview } from './SharedPreview.js';
 
@@ -239,4 +240,73 @@ describe('SharedPreview', () => {
     expect(container.querySelector('h1')?.textContent).toContain('Changed');
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('inserts equation delimiters at the active selection without replacing anchored words or undoing peer edits', async () => {
+  const tools: { current: EditorTools | null } = { current: null };
+  const onSelection = vi.fn();
+  const show = (visual: boolean) =>
+    act(() => root.render(createElement(SharedEditor, { draft, visual, tools, locked: false, onSelection })));
+  show(true);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const rich = visualEditor();
+  act(() => {
+    rich.focus();
+    rich.dispatch({ selection: { anchor: 4, head: 7 } });
+  });
+  await act(async () => {
+    await draft.addComment({ from: 4, to: 7 }, 'Units?');
+  });
+  const id = draft.getSnapshot().comments[0]!.id;
+  act(() => tools.current!.format('inline'));
+  expect(draft.source()).toBe('one\r\n$two$');
+  expect(draft.commentRange(id)).toEqual({ from: 5, to: 8 });
+  expect(onSelection).toHaveBeenLastCalledWith({ from: 5, to: 8 }, 2);
+  show(false);
+  act(() => draft.doc.transact(() => draft.text.insert(0, 'peer '), 'peer'));
+  act(() => tools.current!.undo(false));
+  expect(draft.source()).toBe('peer one\r\ntwo');
+  act(() => tools.current!.select({ from: 9, to: 12 }));
+  act(() => tools.current!.format('display'));
+  expect(draft.source()).toBe('peer one\r\n$$\r\ntwo\r\n$$');
+  expect(draft.commentRange(id)).toEqual({ from: 12, to: 15 });
+  act(() => draft.pause(true));
+  act(() => tools.current!.format('bullet'));
+  expect(draft.source()).toBe('peer one\r\n$$\r\ntwo\r\n$$');
+});
+
+it('only formats with keyboard shortcuts when the writer is editing a pane', () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const source = editor();
+  expect(shortcut(window, 'b')).toBe(false);
+  expect(draft.source()).toBe('one\r\ntwo');
+  source.focus();
+  source.dispatch({ selection: { anchor: 0, head: 3 } });
+  expect(shortcut(source.contentDOM, 'b')).toBe(true);
+  expect(draft.source()).toBe('**one**\r\ntwo');
+  act(() => root.render(createElement(SharedEditor, { draft, locked: false, hideSource: true })));
+  expect(shortcut(window, 'f')).toBe(false);
+});
+
+it('finds text and formats the active pane, including a blank equation and multiline lists', () => {
+  const tools: { current: EditorTools | null } = { current: null };
+  act(() => root.render(createElement(SharedEditor, { draft, tools, locked: false })));
+  act(() => tools.current!.select({ from: 0, to: 7 }));
+  act(() => tools.current!.format('bullet'));
+  expect(draft.source()).toBe('- one\r\n- two');
+  act(() => tools.current!.format('bullet'));
+  expect(draft.source()).toBe('one\r\ntwo');
+  act(() => tools.current!.select({ from: 0, to: 3 }));
+  act(() => tools.current!.format('bold'));
+  expect(draft.source()).toBe('**one**\r\ntwo');
+  act(() => tools.current!.format('bold'));
+  expect(draft.source()).toBe('one\r\ntwo');
+  act(() => tools.current!.select({ from: 3, to: 3 }));
+  act(() => tools.current!.format('inline'));
+  expect(draft.source()).toBe('one$$\r\ntwo');
+  expect(EditorView.findFromDOM(container.querySelector<HTMLElement>('.cm-editor')!)!.state.selection.main.head).toBe(
+    4,
+  );
+  act(() => tools.current!.find());
+  expect(container.querySelector('.cm-search')).not.toBeNull();
 });

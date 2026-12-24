@@ -5,6 +5,7 @@ import {
   documentResourceReferences,
   type DocumentResourceReference,
   type RenderArtifact,
+  type RenderDependency,
   type RenderCitationStatus,
 } from '@recto/rendering';
 import type { ExportResource } from '@recto/export';
@@ -22,6 +23,8 @@ interface Options {
   readonly citations: readonly CitationRecord[];
   readonly citationStatuses?: ReadonlyMap<string, RenderCitationStatus> | undefined;
   readonly allowRemoteResources: boolean;
+  /** Borrow only the shared room’s approved image URLs, never a project folder. */
+  readonly sharedImages?: readonly RenderDependency[];
   readonly dark?: boolean | undefined;
   /** Source rendered as the tracked-changes base; undefined when tracked changes are hidden. */
   readonly baseSource: string | undefined;
@@ -36,6 +39,7 @@ export function usePreviewRender({
   citations,
   citationStatuses,
   allowRemoteResources,
+  sharedImages,
   dark,
   baseSource,
   reportError,
@@ -106,7 +110,7 @@ export function usePreviewRender({
             {
               snapshot: previewSnapshot,
               workspacePaths: workspacePaths ?? [],
-              dependencies: lease.dependencies,
+              dependencies: sharedImages ?? lease.dependencies,
               citations,
               ...(citationStatuses ? { citationStatuses } : {}),
               allowRemoteResources,
@@ -149,6 +153,7 @@ export function usePreviewRender({
     };
   }, [
     previewSnapshot,
+    sharedImages,
     engine,
     allowRemoteResources,
     colorScheme,

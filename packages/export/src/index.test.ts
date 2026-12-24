@@ -68,6 +68,16 @@ describe('browser document export', () => {
     expect(Object.keys(prepared.files)).toEqual(['recto-resource-1.png', 'recto-resource-2.svg']);
   });
 
+  it('uses PNG temporary names when an image preview replaces another raster format', () => {
+    const png = new Blob(['preview'], { type: 'image/png' });
+    const prepared = preparePandocInput('![Photo](../original.jpg) ![Animation](b.gif)', [
+      { path: '../original.jpg', content: png },
+      { path: 'b.gif', content: png },
+    ]);
+    expect(prepared.source).toBe('![Photo](recto-resource-1.png) ![Animation](recto-resource-2.png)');
+    expect(Object.keys(prepared.files)).toEqual(['recto-resource-1.png', 'recto-resource-2.png']);
+  });
+
   it('returns a DOCX from a document stored in a nested folder', async () => {
     convert.mockResolvedValue({
       stdout: '',

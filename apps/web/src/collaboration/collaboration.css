@@ -146,7 +146,7 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.together button:not(.cm-button, .cm-panel button, .cm-foldPlaceholder) {
+.together :is(.together-card, .together-info, .together-alerts, .shared-actions) button:not(.cm-button) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -156,13 +156,13 @@
   font-size: 13px;
   font-weight: 600;
 }
-.together :is(.together-card, .together-toolbar, .together-alerts, .together-invites) button:not(.primary) {
+.together :is(.together-card, .shared-actions, .together-alerts, .together-invites) button:not(.primary) {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
 }
 .together
-  :is(.together-card, .together-toolbar, .together-alerts, .together-invites)
+  :is(.together-card, .shared-actions, .together-alerts, .together-invites)
   button:not(.primary):is(:hover, [aria-pressed='true']) {
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -197,7 +197,6 @@
   flex-direction: column;
   overflow: auto;
 }
-.together-toolbar,
 .together-info {
   display: flex;
   align-items: center;
@@ -216,13 +215,6 @@
   border: 0;
   background: transparent;
   text-decoration: underline;
-}
-.together-toolbar strong {
-  flex: 1;
-  min-width: 90px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .together-info {
   font-size: 12px;
@@ -341,17 +333,6 @@
   font-size: 16px;
   padding: 8px 16px;
 }
-.together-panes {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  min-height: 160px;
-  background: var(--surface-strong);
-}
-.together-panes.split {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .shared-source {
   min-height: 0;
   min-width: 0;
@@ -410,30 +391,10 @@
   color: var(--danger);
 }
 @media (max-width: 740px) {
-  .together-toolbar {
-    gap: 8px;
-    padding: 8px;
-  }
-  .together-toolbar .together-actions {
-    width: 100%;
-    gap: 5px;
-  }
-  .together .together-toolbar button:not(.cm-button) {
-    padding-inline: 7px;
-    font-size: 12px;
-  }
-  .together-toolbar button svg {
-    display: none;
-  }
   .together-info {
     padding: 6px 8px;
     gap: 5px 9px;
     font-size: 11px;
-  }
-  .together-panes.split {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    min-height: 300px;
   }
   .shared-paper {
     border-left: none;

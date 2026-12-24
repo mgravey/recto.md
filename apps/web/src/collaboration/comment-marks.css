@@ -1,0 +1,23 @@
+.cm-commentRange {
+  box-shadow: inset 0 -0.12em color-mix(in srgb, var(--accent) 56%, transparent);
+}
+.cm-commentRange:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.cm-commentPoint {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  user-select: none;
+}
+.cm-commentPoint::before {
+  content: '';
+  position: absolute;
+  bottom: 0.88em;
+  left: -0.2em;
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--surface-strong);
+}

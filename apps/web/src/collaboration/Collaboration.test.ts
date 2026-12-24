@@ -4,7 +4,13 @@ import { IDBFactory } from 'fake-indexeddb';
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { button, changeValue, click, field, mountUi } from '../../test/ui-test-utils.js';
-import Collaboration from './Collaboration.js';
+import Collaboration, { type HostDocument } from './Collaboration.js';
+import { CommentStore, commentRevision, locateComments } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import { UndoTree } from '@recto/history';
+import { listTree, MemoryWorkspace } from '@recto/workspace';
+import { defaultSettings } from '@recto/settings';
+import { persistReviewComments } from './review-comments.js';
 import type { PairState } from './transport.js';
 import type { SharedDraft } from './draft.js';
 import { listDrafts } from './journal.js';
@@ -111,10 +117,10 @@ async function settle(condition: () => boolean) {
     });
   expect(condition()).toBe(true);
 }
-async function pair() {
+async function pair(options: Partial<HostDocument> = {}) {
   const save = vi.fn().mockResolvedValue(undefined);
   const onClose = vi.fn();
-  const host = mountUi(createElement(Collaboration, { host: { ...project, save }, onClose })).host;
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save, ...options }, onClose })).host;
   const guest = mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
   click(button(host, 'Create invitation'));
   expect(field(host, 'Invitation').value).not.toContain('secret');
@@ -465,4 +471,143 @@ it('keeps the host journal when a guest disconnects while the final save is in f
   await settle(() => onClose.mock.calls.length === 1);
   const local = (await listDrafts()).find((r) => r.host);
   expect(local?.savedSource).toBe(project.source + ' final');
+});
+
+it('keeps project data private and gives guests the same writing controls', async () => {
+  vi.stubGlobal('innerWidth', 1330);
+  const workspace = new MemoryWorkspace({ 'other.md': 'Private note', [project.path]: project.source });
+  const history = new UndoTree('Earlier private version');
+  history.record({ from: 0, to: history.text.length, insert: project.source }, { origin: 'source' });
+  const store = new CommentStore(workspace);
+  const path = workspacePath(project.path);
+  await store.create(
+    path,
+    project.source,
+    { from: 0, to: 5 },
+    'Private discussion',
+    { actorId: 'private', displayName: 'Private author' },
+    await commentRevision(project.source, null),
+  );
+  const { host, guest } = await pair({
+    project: {
+      name: 'Private project',
+      history,
+      threads: await store.load(path),
+      entries: await listTree(workspace),
+      settings: defaultSettings(),
+      workspace,
+      citations: [],
+      branch: 'local-branch',
+      gitStatus: [],
+    },
+  });
+  for (const pane of [host, guest]) {
+    for (const name of [
+      'Find',
+      'Comments',
+      'Inline equation',
+      'Display equation',
+      'Undo',
+      'Redo',
+      'Export',
+      'Settings',
+      'Statistics',
+      'Document outline',
+    ])
+      expect(button(pane, name).disabled).toBe(false);
+    click(button(pane, 'Hide source'));
+    expect(pane.querySelector('.together-panes.only-right')).toBeTruthy();
+    click(button(pane, 'Show source'));
+    click(button(pane, 'Settings'));
+    expect(pane.textContent).toContain('Display settings');
+    click(button(pane, 'Export'));
+    expect(pane.textContent).toContain('DOCX');
+    expect(pane.textContent).not.toContain('Beside source');
+    click(button(pane, 'Statistics'));
+    expect(pane.textContent).toContain('Include captions');
+  }
+  expect(guest.querySelector('.file-tree')).toBeNull();
+  expect(guest.textContent).not.toContain('Private project');
+  expect(guest.querySelector('[aria-label="History"]')).toBeNull();
+  click(button(host, 'History'));
+  changeValue(field(host, 'Document version'), history.rootId);
+  expect(host.textContent).toContain('Earlier private version');
+  expect(history.currentId).not.toBe(history.rootId);
+  for (const pane of [host, guest]) click(button(pane, 'Comments'));
+  changeValue(field(host, 'New comment'), 'Unsent thought');
+  click(button(host, 'View private project comments'));
+  expect(host.textContent).toContain('Private discussion');
+  expect(host.querySelector('[aria-label="New comment"]')).toBeNull();
+  expect(guest.textContent).not.toContain('Private discussion');
+  expect(guest.textContent).not.toContain('View private project comments');
+  expect(editors.get('Guest')!.getSnapshot().comments).toHaveLength(0);
+  click(button(host, 'Back to shared comments'));
+  expect(field(host, 'New comment').value).toBe('Unsent thought');
+  click(button(host, 'Git'));
+  expect(host.textContent).toContain('local-branch');
+  click(button(host, 'Citations'));
+  expect(host.textContent).toContain('No BibTeX');
+  click(button(host, 'other.md'));
+  await settle(() => host.textContent.includes('Private note'));
+  expect(guest.textContent).not.toContain('Private note');
+  expect(editors.get('Guest')!.source()).toBe(project.source);
+});
+
+it('freezes the comment review, saves a reply separately and retries interrupted sidecar writes', async () => {
+  const workspace = new MemoryWorkspace({ [project.path]: project.source });
+  const path = workspacePath(project.path);
+  const store = new CommentStore(workspace);
+  const saveComments = vi
+    .fn<NonNullable<HostDocument['saveComments']>>()
+    .mockImplementation(async (source, threads) => {
+      await persistReviewComments(store, path, source, threads, null);
+    });
+  const { host, guest, onClose, synced } = await pair({ saveComments });
+  const draft = editors.get('Host')!;
+  const remote = editors.get('Guest')!;
+  click(button(guest, 'Comments'));
+  changeValue(field(guest, 'New comment'), 'Keep this draft');
+  click(button(guest, 'Close Comments panel'));
+  click(button(guest, 'Comment on selection'));
+  expect(field(guest, 'New comment').value).toBe('Keep this draft');
+  click(button(guest, 'Add comment'));
+  await settle(() => synced() && draft.getSnapshot().pendingComments === 1);
+  click(button(host, 'Comments'));
+  expect(host.textContent).toContain('Keep this draft');
+  click(button(host, 'Review & save'));
+  click(button(guest, 'Reply'));
+  changeValue(field(guest, 'Reply'), 'Later reply');
+  click(button(guest, 'Send reply'));
+  await settle(() => synced() && draft.getSnapshot().pendingComments === 2);
+  expect(host.querySelector('dialog')?.textContent).not.toContain('Later reply');
+  click(button(host, 'Save reviewed version'));
+  await settle(() => !host.querySelector('dialog') && remote.getSnapshot().pendingComments === 1);
+  expect((await store.load(path))[0]?.messages.map((m) => m.body)).toEqual(['Keep this draft']);
+  expect(button(host, 'Review & save').disabled).toBe(false);
+  await act(async () => {
+    await draft.addComment({ from: 6, to: 8 }, 'After CRLF');
+  });
+  await settle(synced);
+  saveComments.mockImplementationOnce(async (source, threads) => {
+    await persistReviewComments(store, path, source, threads, null);
+    throw new Error('Temporary interruption');
+  });
+  click(button(host, 'Finish'));
+  await settle(synced);
+  click(button(host, 'Save and finish'));
+  await settle(() => host.textContent.includes('Comments are still pending'));
+  expect(draft.getSnapshot().saved).toBe(false);
+  click(button(host, 'Save and finish'));
+  await settle(() => onClose.mock.calls.length === 1);
+  const threads = await store.load(path);
+  expect(threads).toHaveLength(2);
+  expect(threads[0]!.messages.map((message) => message.body)).toEqual(['Keep this draft', 'Later reply']);
+  expect(threads[1]!.selector).toMatchObject({ from: 7, to: 9, exact: '🌱' });
+  expect(locateComments(project.source, threads).orphans).toEqual([]);
+  expect(threads[0]!.messages[0]!.author).toMatchObject({
+    displayName: 'Guest',
+    actorId: expect.stringMatching(/^shared:/),
+  });
+  expect(await workspace.readFile(path)).toBe(project.source);
+  expect(remote.getSnapshot().saved).toBe(true);
 });

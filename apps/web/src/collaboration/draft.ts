@@ -1,6 +1,9 @@
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
-import { DraftChannel, UPDATE, VECTOR } from './draft-channel.js';
+import type { SourceRange } from '@recto/core';
+import { DraftComments, commentBody, type DraftComment } from './draft-comments.js';
+import { DraftImages } from './draft-images.js';
+import { DraftChannel, IMAGE, UPDATE, VECTOR } from './draft-channel.js';
 import { DraftChanges, type ChangeAuthor } from './draft-changes.js';
 import { deleteDraft, saveDraft, type DraftRecord } from './journal.js';
 import {
@@ -16,6 +19,7 @@ import {
   type Writer,
 } from './draft-presence.js';
 
+export { MAX_COMMENT_LENGTH, type DraftComment } from './draft-comments.js';
 export { writerName, MAX_WRITERS, type Writer } from './draft-presence.js';
 
 interface Options {
@@ -36,6 +40,10 @@ export interface DraftSnapshot {
   paused: boolean;
   finished: boolean;
   saved: boolean;
+  sourceSaved: boolean;
+  comments: readonly DraftComment[];
+  pendingComments: number;
+  canComment: boolean;
   stored: boolean;
   storageError: string | undefined;
   error: string | undefined;
@@ -97,6 +105,11 @@ interface Link {
   channel: DraftChannel;
   writer?: Writer;
   attribution?: boolean;
+  images?: boolean;
+  comments?: boolean;
+  commentsSeen?: number;
+  replay?: DraftComments;
+  posting?: { resolve(): void; reject(reason: Error): void };
   nextAuthor?: ChangeAuthor;
   sent: number;
   received: number;
@@ -111,6 +124,8 @@ export class SharedDraft {
   readonly text = this.doc.getText('source');
   readonly awareness: Awareness;
   readonly changes: DraftChanges;
+  readonly images = new DraftImages();
+  private discussion: DraftComments;
   private readonly subscribers = new Set<() => void>();
   private readonly host: DraftRecord['host'];
   private snapshot: DraftSnapshot;
@@ -173,6 +188,8 @@ export class SharedDraft {
     } else if (host) {
       this.text.insert(0, source.replaceAll('\r\n', '\n'));
     }
+    this.discussion = new DraftComments(this.text, recovered?.comments);
+    const sourceSaved = Boolean(host && host.source === source);
     this.snapshot = {
       id,
       key,
@@ -183,7 +200,11 @@ export class SharedDraft {
       synced: false,
       paused: false,
       finished: false,
-      saved: Boolean(host && host.source === source),
+      sourceSaved,
+      saved: sourceSaved && !this.discussion.pending,
+      comments: this.discussion.threads,
+      pendingComments: this.discussion.pending,
+      canComment: Boolean(host && !this.discussion.full),
       stored: Boolean(recovered),
       storageError: undefined,
       error: undefined,
@@ -215,7 +236,14 @@ export class SharedDraft {
 
   private patch(change: Partial<DraftSnapshot>) {
     if (this.disposed) return;
-    this.snapshot = { ...this.snapshot, ...change };
+    const next = { ...this.snapshot, ...change };
+    const hostLink = this.links.get(0);
+    const canPost = this.host || (hostLink?.comments && hostLink.received && !hostLink.replay && !hostLink.posting);
+    next.canComment = Boolean(canPost && !next.paused && !next.finished && !this.discussion.full);
+    next.comments = this.discussion.threads;
+    next.pendingComments = this.discussion.pending;
+    next.saved = next.sourceSaved && !next.pendingComments && !hostLink?.posting;
+    this.snapshot = next;
     for (const subscriber of this.subscribers) subscriber();
   }
 
@@ -226,6 +254,104 @@ export class SharedDraft {
 
   get usesCRLF() {
     return this.crlf;
+  }
+
+  commentRange(threadId: string): SourceRange | undefined {
+    return this.discussion.range(threadId);
+  }
+
+  async addComment(range: SourceRange, body: string): Promise<void> {
+    return this.submit(this.discussion.anchor(range), body);
+  }
+
+  async reply(threadId: string, body: string): Promise<void> {
+    if (!this.discussion.threads.some((thread) => thread.id === threadId))
+      throw new Error('That thread is not in this draft.');
+    return this.submit(threadId, body);
+  }
+
+  private submit(target: unknown, body: string) {
+    if (!this.snapshot.canComment || this.disposed) throw new Error('Comments are unavailable right now.');
+    const text = commentBody(body);
+    if (this.host) {
+      this.publishComment(this.self, text, target);
+      return;
+    }
+    // Keep the composer intact until the host has accepted and echoed the message.
+    const link = this.links.get(0)!;
+    return new Promise<void>((resolve, reject) => {
+      link.posting = { resolve, reject };
+      this.patch({ synced: false });
+      link.channel.send({ type: 'post', target, body: text });
+    });
+  }
+
+  private broadcastComment(message: object) {
+    for (const link of this.links.values()) if (link.comments && link.sent) link.channel.send(message);
+  }
+
+  private publishComment(author: Writer, body: unknown, target: unknown) {
+    const entry = this.discussion.post(author.name, body, target);
+    this.broadcastComment({ type: 'comment', entry });
+    this.markDirty();
+    this.checkSync();
+  }
+
+  private commentControl(link: Link, m: Record<string, unknown>) {
+    if (this.host) {
+      if (m.type === 'commentsSeen' && count(m.total)) {
+        if (m.total > this.discussion.entries.length || m.total < (link.commentsSeen ?? 0)) throw new Error(INVALID);
+        link.commentsSeen = m.total;
+        this.checkSync();
+        return true;
+      }
+      if (m.type !== 'post') return false;
+      // Requests preceding a guest's ordered pause acknowledgement were in
+      // flight when the host opened the final review. Include them too.
+      if (!this.discussion.full && (!this.snapshot.paused || link.remoteAck?.pause !== link.pauseSequence)) {
+        try {
+          this.publishComment(link.writer!, m.body, m.target);
+          link.channel.send({ type: 'postResult', accepted: true });
+          return true;
+        } catch {
+          // A concurrent deletion may have detached the submitted passage.
+        }
+      }
+      link.channel.send({ type: 'postResult', accepted: false });
+    } else if (m.type === 'comment' || m.type === 'commentsReady') {
+      if (m.type === 'comment') {
+        (link.replay ?? this.discussion).append(m.entry);
+        if (link.replay) return true;
+      } else {
+        // Swap the complete history atomically on reconnect. A partial replay
+        // cannot truncate a guest's existing browser copy.
+        if (!link.replay) throw new Error(INVALID);
+        this.discussion = link.replay;
+        delete link.replay;
+      }
+      link.channel.send({ type: 'commentsSeen', total: this.discussion.entries.length });
+      this.markDirty();
+    } else if (m.type === 'postResult' && link.posting && typeof m.accepted === 'boolean') {
+      if (m.accepted) link.posting.resolve();
+      else link.posting.reject(new Error('Comment not accepted. Check the selection and session status.'));
+      delete link.posting;
+      this.patch({});
+      this.checkSync();
+    } else if (m.type === 'commentsSaved' && !link.replay) {
+      this.discussion.markSaved(m.ids);
+      this.markDirty();
+    } else return false;
+    return true;
+  }
+
+  async commentsSaved(ids: readonly string[]) {
+    if (!this.host || this.disposed || !ids.length) return;
+    const changed = this.discussion.markSaved(ids);
+    if (!changed.length) return;
+    for (let i = 0; i < changed.length; i += 100)
+      this.broadcastComment({ type: 'commentsSaved', ids: changed.slice(i, i + 100) });
+    this.markDirty();
+    await this.flush();
   }
 
   private changeAuthor(origin: unknown): ChangeAuthor | undefined {
@@ -283,6 +409,8 @@ export class SharedDraft {
           type: 'hello',
           version: 2,
           attribution: 1,
+          comments: 1,
+          images: 1,
           host: Boolean(this.host),
           slot: this.host ? slot : undefined,
           name: this.self.name,
@@ -301,6 +429,9 @@ export class SharedDraft {
   private hello(link: Link, m: Record<string, unknown>) {
     if (link.writer || m.host !== !this.host || m.version !== 2 || typeof m.name !== 'string') throw new Error(INVALID);
     link.attribution = m.attribution === 1;
+    link.images = m.images === 1;
+    link.comments = m.comments === 1;
+    if (!this.host && link.comments) link.replay = new DraftComments(this.text);
     if (m.id !== undefined) {
       if (
         typeof m.id !== 'string' ||
@@ -353,6 +484,11 @@ export class SharedDraft {
         this.publishRoster();
         link.channel.send({ type: 'saved', hash: this.savedDigest });
         if (this.snapshot.paused) this.sendPause(link, true);
+        if (link.comments) {
+          for (const entry of this.discussion.entries) link.channel.send({ type: 'comment', entry });
+          link.channel.send({ type: 'commentsReady' });
+        }
+        if (link.images) this.images.send(link.channel);
         for (const member of this.snapshot.writers) {
           if (member.id === link.slot) continue;
           const state =
@@ -365,6 +501,11 @@ export class SharedDraft {
       return;
     }
     if (!link.sent) throw new Error(INVALID);
+    if (kind === IMAGE) {
+      if (this.host || !link.images || !link.received || link.nextAuthor) throw new Error(INVALID);
+      this.images.receive(link.channel, data);
+      return;
+    }
     // Two individually valid offline edits can exceed the cap when merged.
     // Only stage updates large enough to overflow, counting CRLF expansion.
     if (this.snapshot.source.length + data.length * (this.crlf ? 2 : 1) > MAX_SOURCE) {
@@ -404,6 +545,7 @@ export class SharedDraft {
       return;
     }
     if (!link.received || !link.writer) throw new Error(INVALID);
+    if (link.comments && this.commentControl(link, m)) return;
     if (!this.host && link.attribution && m.type === 'author' && m.update === link.received + 1) {
       // Guests cannot submit an author. Only the host maps a live slot to a
       // name from the ordered roster, immediately before the matching update.
@@ -412,6 +554,10 @@ export class SharedDraft {
       else if (author && author.id !== this.self.id) link.nextAuthor = author;
       else throw new Error(INVALID);
     } else if (m.type === 'ack' && count(m.sent) && count(m.received) && count(m.pause) && validDigest(m.hash)) {
+      // The channel is ordered. Once paused, a guest cannot regress its
+      // acknowledgement to submit another comment during the final review.
+      if (this.host && (m.pause > link.pauseSequence || m.pause < (link.remoteAck?.pause ?? 0)))
+        throw new Error(INVALID);
       link.remoteAck = { sent: m.sent, received: m.received, pause: m.pause, hash: m.hash };
       this.checkSync();
     } else if (m.type === 'cursor') {
@@ -442,7 +588,7 @@ export class SharedDraft {
       if (this.currentDigest) this.recordReceipt(this.currentDigest);
       else {
         const { source } = this.snapshot;
-        this.patch({ saved: false });
+        this.patch({ sourceSaved: false });
         this.markDirty();
         void digest(source)
           .then((hash) => {
@@ -459,13 +605,13 @@ export class SharedDraft {
   private recordReceipt(hash: string) {
     const saved = hash === this.savedDigest;
     if (saved) this.savedSource = this.snapshot.source;
-    this.patch({ saved });
+    this.patch({ sourceSaved: saved });
     this.markDirty();
   }
 
   private changed = (update: Uint8Array, origin: unknown) => {
     const source = this.source();
-    this.patch({ source, saved: Boolean(this.host && source === this.savedSource), synced: false });
+    this.patch({ source, sourceSaved: Boolean(this.host && source === this.savedSource), synced: false });
     this.markDirty();
     if (source.length > MAX_SOURCE) {
       this.fail(new Error('Draft too large to synchronize. Download the source before leaving.'));
@@ -498,7 +644,7 @@ export class SharedDraft {
           this.savedSource = source;
           this.markDirty();
         }
-        this.patch({ saved: hash === this.savedDigest });
+        this.patch({ sourceSaved: hash === this.savedDigest });
         for (const link of this.links.values()) {
           if (link.received)
             link.channel.send({
@@ -515,13 +661,15 @@ export class SharedDraft {
   }
 
   // State vectors alone cannot confirm deletions. Require the exact text,
-  // both message counts and the current pause sequence on every live link.
+  // both update counts, all posted comments and the current pause sequence on every live link.
   private checkSync() {
     const synced =
       this.links.size > 0 &&
       [...this.links.values()].every((link) => {
         const ack = link.remoteAck;
         return (
+          !link.posting &&
+          (!this.host || !link.comments || (link.commentsSeen ?? 0) === this.discussion.entries.length) &&
           link.received > 0 &&
           ack?.received === link.sent &&
           ack.sent === link.received &&
@@ -538,7 +686,7 @@ export class SharedDraft {
     const hash = await digest(source);
     this.savedDigest = hash;
     this.savedSource = source;
-    this.patch({ saved: source === this.snapshot.source });
+    this.patch({ sourceSaved: source === this.snapshot.source });
     this.markDirty();
     for (const link of this.links.values()) if (link.sent) link.channel.send({ type: 'saved', hash });
     await this.flush();
@@ -598,6 +746,8 @@ export class SharedDraft {
     for (const [id, link] of this.links) {
       if (slot !== undefined && id !== slot) continue;
       this.links.delete(id);
+      this.images.disconnect(link.channel);
+      link.posting?.reject(new Error('Connection lost. Check the discussion before posting again.'));
       link.channel.close();
     }
     if (!this.links.size) {
@@ -681,6 +831,7 @@ export class SharedDraft {
       ...(this.host ? { host: this.host } : {}),
       version: this.journalVersion + 1,
       state: Y.encodeStateAsUpdate(this.doc),
+      comments: this.discussion.entries,
       updatedAt: Date.now(),
     });
     this.journalVersion++;
@@ -693,6 +844,7 @@ export class SharedDraft {
     this.disposed = true;
     clearTimeout(this.timer);
     globalThis.removeEventListener?.('pagehide', this.onHide);
+    this.images.dispose();
     this.changes.dispose();
     this.doc.destroy();
     this.subscribers.clear();

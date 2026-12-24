@@ -81,3 +81,47 @@ it('preserves selection for copying, supports legacy caret lookup and ignores st
   click(element(host, 'p'));
   expect(onEdit).toHaveBeenCalledTimes(1);
 });
+
+it('renders inline and numbered block equations and navigates to the matching TeX', async () => {
+  const onEdit = vi.fn();
+  const source = '# Test\r\n\r\nSee $x^2$ here.\r\n\r\n$$\r\n\\frac{a}{b}\r\n$$ {#eq-fraction}';
+  const { host } = mountUi(createElement(SharedPreview, { source, extension: 'qmd', onEdit }));
+  await advance(20);
+  expect(host.querySelectorAll('math')).toHaveLength(2);
+  expect(host.querySelector('.math-display')?.textContent).toContain('(1)');
+  expect(host.querySelector('[data-source-offset], annotation')).toBeNull();
+  expect(host.textContent).not.toContain('\\frac');
+  for (const selector of ['msup', 'math[display="block"] mfrac']) {
+    element(host, selector).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  }
+  const lf = source.replaceAll('\r\n', '\n');
+  expect(onEdit.mock.calls).toEqual([[lf.indexOf('x^2')], [lf.indexOf('$$') + 2]]);
+});
+
+it('limits peer MathML to inert notation without links, styles or foreign markup', () => {
+  const html = safePreview(
+    '<math href="/private"><mi style="background:url(//peer)" onload="bad()">x</mi><mglyph src="/resource" />' +
+      '<annotation-xml encoding="text/html"><img src="//peer"></annotation-xml></math>',
+  );
+  expect(html).toBe('<math><mi>x</mi></math>');
+});
+
+it('maps rendered selections to a comment range without switching panes or using stale text', async () => {
+  const onRange = vi.fn(),
+    onEdit = vi.fn();
+  const show = (source: string) => createElement(SharedPreview, { source, extension: 'md', onEdit, onRange });
+  const { host, render } = mountUi(show('Intro\r\n\r\nFind this section.'));
+  await advance(20);
+  const text = host.querySelectorAll('p')[1]!.firstChild!;
+  const selection = document.createRange();
+  selection.setStart(text, 5);
+  selection.setEnd(text, 9);
+  document.getSelection()!.addRange(selection);
+  const select = () => element(host, '.shared-paper').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  select();
+  expect(onRange).toHaveBeenCalledWith({ from: 12, to: 16 });
+  expect(onEdit).not.toHaveBeenCalled();
+  render(show('New text'));
+  select();
+  expect(onRange).toHaveBeenCalledTimes(1);
+});

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { diffLines } from 'diff';
-import { Download, Eye, FileDiff, MousePointer2, PenLine, Save } from 'lucide-react';
+import { FileDown, FileDiff, MousePointer2, Save } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark.js';
-import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
+import { commentExcerpt } from './draft-comments.js';
+import { reviewComments } from './review-comments.js';
 import { useEvent } from '../hooks/useEvent.js';
 import type { HostDocument } from './Collaboration.js';
-import { SharedEditor } from './SharedEditor.js';
+import { SharedWorkspace } from './SharedWorkspace.js';
 import { TrustedDevices } from './TrustedDevices.js';
-import { SharedPreview } from './SharedPreview.js';
+
 import { validateSource, type SharedDraft, type DraftSnapshot } from './draft.js';
 
 export function downloadSource(source: string, extension: 'md' | 'qmd') {
@@ -51,7 +52,7 @@ function ChangeStatus({ draft }: { draft: SharedDraft }) {
 
 function Changes({ before, after }: { before: string; after: string }) {
   const parts = useMemo(() => diffLines(before, after, { timeout: 150, maxEditLength: 2000 }), [before, after]);
-  if (before === after) return <p>This version is already saved.</p>;
+  if (before === after) return <p>The source text is already saved.</p>;
   if (!parts)
     return (
       <>
@@ -109,19 +110,21 @@ export function DraftSession({
 }: Props) {
   const starting = Boolean(landing);
   const offlineGuest = hasOfflineGuest();
-  const [pane, setPane] = useState<{ mode: 'source' | 'visual' | 'preview'; anchor?: number }>({ mode: 'visual' });
-  const locked = state.paused || state.finished;
   const [pointers, setPointers] = useState(true);
   const [showChanges, setShowChanges] = useState(false);
   const [baseline, setBaseline] = useState(host?.source ?? '');
-  const [review, setReview] = useState<{ finish: boolean; source: string }>();
+  const [review, setReview] = useState<{
+    finish: boolean;
+    source: string;
+    comments: ReturnType<typeof reviewComments>;
+  }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [blocked, setBlocked] = useState(false);
   const open = (finish: boolean) => {
     if (review || busy) return;
     if (host && finish) draft.pause(true);
-    setReview({ finish, source: draft.source() });
+    setReview({ finish, source: draft.source(), comments: host ? reviewComments(draft) : [] });
     setError('');
   };
   const cancel = () => {
@@ -162,6 +165,8 @@ export function DraftSession({
   // A normal review is frozen at opening. Finishing waits for the pause acknowledgement
   // so a last in-flight edit is included before the final review.
   const source = review?.finish ? state.source : review?.source;
+  const comments = review?.finish && host ? reviewComments(draft) : (review?.comments ?? []);
+  const reviewedIds = comments.flatMap((thread) => thread.messages.map((message) => message.id));
   const waiting = host && review?.finish && state.connected && (!state.paused || !state.synced);
   const issue =
     conflict || blocked
@@ -207,6 +212,18 @@ export function DraftSession({
       await host.save(source);
       setBaseline(source);
       await draft.saved(source);
+      if (comments.length) {
+        try {
+          if (!host.saveComments) throw new Error('Comments cannot be saved from this project.');
+          await host.saveComments(source, comments);
+          await draft.commentsSaved(reviewedIds);
+        } catch (e) {
+          setError(
+            'Source saved. Comments are still pending. Retry this save. ' + (e instanceof Error ? e.message : ''),
+          );
+          return;
+        }
+      }
       const now = draft.getSnapshot();
       if (review?.finish && now.saved && (now.finished || !now.connected || (now.synced && now.paused))) {
         await finish(true);
@@ -220,11 +237,29 @@ export function DraftSession({
   };
   return (
     <main className={starting ? 'together together-landing' : 'together together-session'}>
-      {!starting && (
-        <header className="together-toolbar">
-          <BrandMark className="brand-mark" title="Recto" motion="still" />
-          <strong title={host?.path}>{host?.path ?? 'Shared draft.' + state.extension}</strong>
-          <div className="together-actions">
+      <SharedWorkspace
+        draft={draft}
+        state={state}
+        host={host}
+        starting={starting}
+        pointers={pointers}
+        showChanges={showChanges}
+        actions={
+          <>
+            <button title="Download source" aria-label="Download source" onClick={download}>
+              <FileDown />
+            </button>
+            {host && (
+              <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
+                <Save />
+                Review &amp; save
+              </button>
+            )}
+            <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
+          </>
+        }
+        switches={
+          <>
             <button
               aria-pressed={pointers}
               onClick={() => setPointers(!pointers)}
@@ -241,105 +276,62 @@ export function DraftSession({
               <FileDiff />
               Others’ edits
             </button>
-            <button
-              aria-pressed={pane.mode === 'visual'}
-              onClick={() => setPane({ mode: pane.mode === 'visual' ? 'source' : 'visual' })}
-              title="Show or hide the visual editor beside the Markdown source"
-            >
-              <PenLine />
-              Visual
-            </button>
-            <button
-              aria-pressed={pane.mode === 'preview'}
-              onClick={() => setPane({ mode: pane.mode === 'preview' ? 'visual' : 'preview' })}
-              title="Preview the rendered document. Click text to edit it in Visual."
-            >
-              <Eye />
-              Preview
-            </button>
-            <button onClick={download}>
-              <Download />
-              Download source
-            </button>
-            {host && (
-              <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
-                <Save />
-                Review &amp; save
-              </button>
+          </>
+        }
+        status={
+          <>
+            {showChanges && <ChangeStatus draft={draft} />}
+            <span>
+              {state.stored
+                ? 'Copy on this device'
+                : state.storageError
+                  ? 'Recovery unavailable'
+                  : 'Storing local copy…'}
+            </span>
+            {state.id && <span>Draft {state.id.slice(0, 8)}</span>}
+            <span>
+              {state.finished
+                ? 'Disconnected'
+                : !state.connected
+                  ? host
+                    ? 'No guests connected'
+                    : 'Offline'
+                  : !state.synced
+                    ? 'Syncing…'
+                    : host
+                      ? 'Synced with connected guests'
+                      : 'Synced with host'}
+            </span>
+            <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
+            <TrustedDevices />
+          </>
+        }
+      >
+        {!starting && writers}
+        {/* Keep other guests' verification frames and manual answers mounted as the first writer joins. */}
+        {(starting || children || state.finished || state.paused || state.error || state.storageError || issue) && (
+          <section className={starting ? 'together-card' : 'together-alerts'}>
+            {starting && (
+              <header>
+                <BrandMark className="brand-mark" title="Recto" motion="still" /> <span> / </span> Write together
+              </header>
             )}
-            <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
-          </div>
-        </header>
-      )}
-      {!starting && writers}
-      {/* Keep other guests' verification frames and manual answers mounted as the first writer joins. */}
-      {(starting || children || state.finished || state.paused || state.error || state.storageError || issue) && (
-        <section className={starting ? 'together-card' : 'together-alerts'}>
-          {starting && (
-            <header>
-              <BrandMark className="brand-mark" title="Recto" motion="still" /> <span> / </span> Write together
-            </header>
-          )}
-          {state.finished && <p>The session ended. You can still download this copy.</p>}
-          {state.paused && !host && <p>The host is reviewing the final version. Editing is paused.</p>}
-          {state.error && <p role="alert">{state.error}</p>}
-          {issue && <p role="alert">{issue}</p>}
-          {state.storageError && <p role="alert">{state.storageError}</p>}
-          {children}
-          {landing}
-        </section>
-      )}
-      {!starting && (
-        <div className={'together-panes' + (pane.mode === 'source' ? '' : ' split')}>
-          <SharedEditor
-            draft={draft}
-            pointers={pointers}
-            showChanges={showChanges}
-            locked={locked}
-            visual={pane.mode === 'visual'}
-            visualAnchor={pane.anchor}
-          />
-          {pane.mode === 'preview' && (
-            <PaneErrorBoundary label="Shared preview">
-              <SharedPreview
-                source={state.source}
-                extension={state.extension}
-                onEdit={locked ? undefined : (anchor) => setPane({ mode: 'visual', anchor })}
-              />
-            </PaneErrorBoundary>
-          )}
-        </div>
-      )}
-      {!starting && (
-        <footer className="together-info">
-          {showChanges && <ChangeStatus draft={draft} />}
-          <span>
-            {state.stored ? 'Copy on this device' : state.storageError ? 'Recovery unavailable' : 'Storing local copy…'}
-          </span>
-          {state.id && <span>Draft {state.id.slice(0, 8)}</span>}
-          <span>
-            {state.finished
-              ? 'Disconnected'
-              : !state.connected
-                ? host
-                  ? 'No guests connected'
-                  : 'Offline'
-                : !state.synced
-                  ? 'Syncing…'
-                  : host
-                    ? 'Synced with connected guests'
-                    : 'Synced with host'}
-          </span>
-          <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
-          <TrustedDevices />
-        </footer>
-      )}
+            {state.finished && <p>The session ended. You can still download this copy.</p>}
+            {state.paused && !host && <p>The host is reviewing the final version. Editing is paused.</p>}
+            {state.error && <p role="alert">{state.error}</p>}
+            {issue && <p role="alert">{issue}</p>}
+            {state.storageError && <p role="alert">{state.storageError}</p>}
+            {children}
+            {landing}
+          </section>
+        )}
+      </SharedWorkspace>
       {review && source !== undefined && (
         <ReviewDialog cancel={cancel}>
           <h2 id="review-heading">
             {review.finish ? (host ? 'Finish writing together?' : 'Leave this draft?') : 'Review changes'}
           </h2>
-          {waiting && <p role="status">Waiting for all connected writers to confirm the same text…</p>}
+          {waiting && <p role="status">Waiting for all connected writers to confirm the text and comments…</p>}
           {review.finish &&
             (offlineGuest || (state.connected && !state.synced) || (!host && !state.connected && !state.finished)) && (
               <p role="alert">
@@ -358,13 +350,32 @@ export function DraftSession({
           )}
           {state.storageError && <p role="alert">{state.storageError}</p>}
           {host && !waiting && <Changes before={baseline} after={source} />}
-          {source !== state.source && (
+          {host && !waiting && comments.length > 0 && (
+            <section className="review-comments">
+              <h3>New comments and replies ({reviewedIds.length})</h3>
+              {comments.map((thread) => (
+                <div key={thread.id}>
+                  <strong>
+                    {commentExcerpt(thread.selector.exact, { from: 0, to: thread.selector.exact.length }) ||
+                      'At cursor'}
+                  </strong>
+                  {thread.messages.map((message) => (
+                    <p key={message.id}>
+                      <bdi>{message.author.displayName}</bdi> · {message.body}
+                    </p>
+                  ))}
+                </div>
+              ))}
+              <p>These messages will be saved in the project’s comment files. Source downloads contain text only.</p>
+            </section>
+          )}
+          {(source !== state.source || (host && state.pendingComments > reviewedIds.length)) && (
             <p>More edits have arrived. Saving this version leaves those changes for the next review.</p>
           )}
           {issue && <p role="alert">{issue}</p>}
           {error && <p role="alert">{error}</p>}
           <div className="together-actions">
-            {host && source !== baseline && !issue && !waiting && (
+            {host && (source !== baseline || comments.length > 0) && !issue && !waiting && (
               <button className="primary" disabled={busy} onClick={() => void save()}>
                 {review.finish && (state.synced || state.finished || !state.connected)
                   ? 'Save and finish'

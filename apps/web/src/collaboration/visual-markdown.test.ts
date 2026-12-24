@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { markdown } from '@codemirror/lang-markdown';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { visualMarkdown } from './visual-markdown.js';
@@ -10,7 +9,7 @@ function show(doc: string) {
   view = new EditorView({
     parent: document.body,
     doc,
-    extensions: [visualMarkdown, markdown(), EditorView.lineWrapping],
+    extensions: [visualMarkdown, EditorView.lineWrapping],
   });
   return view.contentDOM;
 }
@@ -96,4 +95,54 @@ describe('shared visual Markdown', () => {
     view.dispatch({ selection: { anchor: source.length } });
     expect(doc.textContent).toBe('Example next');
   });
+});
+
+it('renders inline and multiline equations and opens the correct TeX for editing', () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const source = 'Compare $a^2$ to $b_i$ here.\n\n$$\n\\frac{x}{y}\n$$ {#eq-test}\n\nLast.';
+  const doc = show(source);
+  expect(doc.querySelectorAll('math')).toHaveLength(3);
+  expect(doc.querySelector('.display math mfrac')?.textContent).toBe('xy');
+  expect(doc.querySelector('annotation')).toBeNull();
+  expect(view.state.doc.toString()).toBe(source);
+  doc.querySelectorAll<HTMLElement>('.visual-equation')[1]!.click();
+  expect(view.state.selection.main.head).toBe(source.indexOf('b_i'));
+  expect(doc.textContent).toContain('$b_i$');
+  expect(doc.querySelectorAll('math')).toHaveLength(2);
+  doc.querySelector<HTMLElement>('.visual-equation.display')!.click();
+  expect(view.state.selection.main.head).toBe(source.indexOf('$$') + 2);
+  expect(doc.textContent).toContain('$$\\frac{x}{y}$$');
+  const x = source.indexOf('{x}') + 1;
+  view.dispatch({ changes: { from: x, to: x + 1, insert: '2' }, selection: { anchor: source.length } });
+  expect(doc.querySelector('.display math mfrac')?.textContent).toBe('2y');
+  expect(view.state.doc.toString()).toBe(source.replace('{x}', '{2}'));
+});
+
+it('leaves dollars in YAML, code, escaped syntax, currency and link destinations alone', () => {
+  const doc = show(
+    [
+      '---',
+      'title: "$title$"',
+      '---',
+      '',
+      'Pay $10 or $20. Text \\$x$ and `$example$` or [link](/$file$).',
+      '',
+      '```',
+      '$$x$$',
+      '```',
+      '',
+      'Plain $y_1$ and $$z^2$$.',
+    ].join('\n'),
+  );
+  expect(doc.querySelectorAll('math')).toHaveLength(2);
+  expect(doc.querySelector('msub')?.textContent).toBe('y1');
+  expect(doc.querySelector('msup')?.textContent).toBe('z2');
+});
+
+it('never creates resources, links or user styles from peer math', () => {
+  const source = '$\\href{https://peer}{link}$ $\\includegraphics{/image}$ $\\htmlStyle{color:red}{X}$ $\\bad{$';
+  const doc = show(source);
+  expect(doc.querySelectorAll('.visual-equation')).toHaveLength(4);
+  expect(doc.querySelector('.visual-equation img, a, svg, [src], [href], .visual-equation [style]')).toBeNull();
+  expect(view.state.doc.toString()).toBe(source);
 });
