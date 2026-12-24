@@ -1,9 +1,22 @@
 # Recto guide for AI agents
 
-You are working in a project folder that a person edits with **Recto**, a browser-only editor for Markdown (`.md`)
-and Quarto (`.qmd`) documents. This guide explains how to lay out the folder and write documents so that Recto's
-preview, citations, comments and exports (PDF, HTML, DOCX) work. Follow it exactly. When it does not cover something,
-write standard Pandoc Markdown.
+Recto is a browser-based editor for Markdown (`.md`) and Quarto (`.qmd`). Opening the public website does
+not connect you to someone else's tab or files. Choose the instructions that match your access.
+
+- **Chat only.** Provide named files the person can save, such as `paper.qmd` and `references.bib`.
+  See the [complete example](#11-complete-example). Use standard Pandoc Markdown for syntax this guide does not cover.
+- **Browser control.** Open [the example](https://recto.md/?example) to explore without permissions.
+  Select a document, edit in **Source**, check **Rendered**, then use **Export** for PDF, HTML or DOCX.
+  For a real project, let the person choose the folder and approve access.
+- **Browser tools.** In browsers with WebMCP, Recto registers tools when a folder is open.
+  The welcome screen and example expose none. See [the tool list](#tools).
+- **Local files.** With the person's permission, edit the project directly. For interaction with the tab, have
+  them enable the folder channel in Settings, then run `node .recto/agent/recto-agent.mjs state` from the project
+  root. See [connection and MCP setup](#12-talking-to-the-open-recto-tab).
+
+Before changing a project, check [folder layout](#2-folder-layout), [front matter](#3-front-matter),
+[document syntax](#4-writing-the-body), [citations](#5-citations) and [review comments](#8-review-comments).
+Finish with the [checklist](#10-checklist-before-you-finish).
 
 ## 1. How Recto works
 
@@ -245,7 +258,6 @@ Inline math $E = mc^2$, and a numbered display equation:
 $$
 R = P - ET - Q
 $$ {#eq-balance}
-$$
 ```
 
 Use LaTeX math between `$…$` or `$$…$$`. Put a label `{#eq-…}` after the closing `$$` to number it.
@@ -574,7 +586,7 @@ node .recto/agent/recto-agent.mjs inbox done "$id"
 ```
 
 The helper searches upward from your working directory for `.recto/agent/`. Use `--dir <directory>` to give it
-the channel directory or the project root that contains it. A copy is also [available with the app](recto-agent.mjs).
+the channel directory or the project root that contains it. A copy is also [available with the app](https://recto.md/recto-agent.mjs).
 `call` prints the result as JSON and waits up to 120 seconds by default. Use `--timeout <seconds>` to change that.
 If Recto stops listening, the helper exits early with an error. A timeout can leave a tool running in the tab if
 the tab already started it.
@@ -747,8 +759,10 @@ If `.recto/agent/state.json` is missing or stale, an open Recto tab for the fold
 ```
 
 Recto opens a confirmation dialog asking the person whether to activate the agent channel for that folder. If they
-activate it, Recto removes `connect.json` and writes `state.json` immediately. With `recto-agent.mjs`, run
-`connect` or pass `--wait` to `call` to perform this handshake automatically.
+activate it, Recto removes `connect.json` and writes `state.json` immediately. If the folder has no helper yet, you can
+download and inspect [the standalone helper](https://recto.md/recto-agent.mjs) and run
+`node /path/to/recto-agent.mjs connect` from the project root to request activation. The person still decides
+whether to grant access.
 
 ### Tools
 
@@ -791,8 +805,9 @@ For writes, `exact` and `body` can each contain up to 10,000 UTF-16 code units. 
 of up to 100 code units and defaults to `AI agent`. Recto records the actor ID as `ai-agent`.
 
 `threads` returns at most 25 threads and 10 recent messages per thread, with `total` and `messageCount` giving the full
-counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Messages have
-`author` (display name), `createdAt` and `body`. The list cuts `exact` and `body` to 1,000 UTF-16 code units and
+counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Point comments also include
+`point` (UTF-16 offset or `null` when detached). Messages have `author` (display name), `createdAt`, `body` and
+optionally `editedAt`. The list cuts `exact` and `body` to 1,000 UTF-16 code units and
 excludes deleted threads.
 For the inbox, read `inbox/<id>.json` files in `createdAt` order, oldest first. Each item contains `protocol: 1`,
 `id`, an ISO timestamp `createdAt`, `kind` (`"selection"` or `"thread"`), `message`, `document` (a relative path
@@ -806,7 +821,7 @@ Rules:
 - Use `export` instead of installing Pandoc or Quarto when the person wants Recto's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.recto/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
-  and arguments, without the files. The inbox tools are available while the tab's agent channel is active.
+  and arguments, independently of the folder channel setting. Only the inbox tools require an active folder channel.
 
 ### Requests from the person
 

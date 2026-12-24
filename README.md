@@ -91,6 +91,8 @@ Commit `.recto/comments/` alongside your documents to share comments across bran
 
 ## Working with AI agents
 
+Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen and example register no tools.
+
 To share the [guide for AI agents](https://recto.md/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
 
 The guide covers project layout, document syntax, review comments, preview and export. Once Recto is ready offline, you can open the guide and `llms.txt` without a connection.

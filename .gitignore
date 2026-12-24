@@ -122,3 +122,6 @@ Adobe After Effects Auto-Save/
 /markroot-*.zip
 /markroot-example/
 /markroot-github-sign-in/
+
+# Local Lighthouse audit reports
+.lighthouseci/

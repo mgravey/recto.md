@@ -1,13 +1,20 @@
 # Recto
 
-> Recto is a browser-only editor for Markdown and Quarto (.qmd) documents stored in a local folder. It renders a
-> scholarly preview (title block, numbered figures, tables and equations, citations, cross-references), keeps review
-> comments in Git-tracked YAML sidecars, and exports PDF, HTML and DOCX with Pandoc. It never runs code.
+> Recto is a browser-based Markdown and Quarto (.qmd) editor with live preview, citations, Git review and offline access. It exports PDF, HTML and DOCX using Pandoc and Typst. It never executes document code or runs the Quarto CLI.
 
-## For AI agents
+The public URL cannot give you access to a person's files or open tab. With only chat access, provide file contents for the person to save. With authorized local access, read the guide before editing.
 
-- [Agent guide](agent-guide.md): how to lay out a project folder and write documents, citations and review comments
-  that Recto renders and exports correctly, and (section 12) how to talk to an open Recto tab through
-  `.recto/agent/`. Read it before editing a Recto project.
-- [Recto agent helper](recto-agent.mjs): a Node.js 18+ CLI and MCP stdio server for the open tab. Recto also
-  copies it into `.recto/agent/` when the channel starts.
+## Using Recto
+
+- [Open Recto](https://recto.md/): Use Open folder in a supported Chromium browser to edit local files.
+- [Try the example](https://recto.md/?example): Explore the editor without folder access. Download project before leaving to keep edits.
+- [Agent guide](https://recto.md/agent-guide.md): Project layout, front matter, citations, figures, review comments, export and a complete example.
+
+## Interacting with an open tab
+
+- [Connection and tools](https://recto.md/agent-guide.md#12-talking-to-the-open-recto-tab): For a local folder, the person can enable the agent channel in Settings. WebMCP is available in supporting browsers with a folder open.
+- [Node.js helper](https://recto.md/recto-agent.mjs): CLI and MCP stdio server for Node.js 18+. After activation, run `node .recto/agent/recto-agent.mjs state` from the project root, then use `tools` to list actions.
+
+## Optional
+
+- [Project README](https://github.com/mgravey/recto.md#readme): Browser requirements, setup, offline use and repository workflows.

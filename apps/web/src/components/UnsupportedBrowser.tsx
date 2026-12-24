@@ -1,3 +1,4 @@
+import { AgentGuideLink } from './AgentGuideLink.js';
 import { BrandMark } from './BrandMark.js';
 
 // Browser support for the File System Access directory picker is tracked in AGENTS.md ("Browser support").
@@ -44,6 +45,7 @@ export function UnsupportedBrowser({ reason, onExample }: { reason: UnsupportedR
           </p>
         </>
       )}
+      <AgentGuideLink />
     </main>
   );
 }

@@ -9,24 +9,65 @@
     />
     <meta name="color-scheme" content="light dark" />
     <meta name="application-name" content="Recto" />
+    <title>Recto – Markdown and Quarto editor in your browser</title>
     <meta
       name="description"
-      content="Write in Recto. Publish with Quarto. Edit Markdown and Quarto files in your browser with live preview, citations, Git and offline access."
+      content="Edit Markdown and Quarto files in your browser. Preview citations, figures and equations, review changes with Git and export PDF, HTML or DOCX."
     />
-    <meta property="og:title" content="Recto" />
-    <meta property="og:description" content="Write in Recto. Publish with Quarto." />
     <link rel="canonical" href="https://recto.md/" />
+    <link rel="help" type="text/markdown" href="./agent-guide.md" title="Guide for AI agents" />
+    <link rel="help" type="text/plain" href="./llms.txt" title="Recto resources for AI agents" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Recto" />
+    <meta property="og:url" content="https://recto.md/" />
+    <meta property="og:title" content="Recto – Markdown and Quarto editor in your browser" />
+    <meta
+      property="og:description"
+      content="Write offline, preview citations and equations, review changes with Git and export PDF, HTML or DOCX."
+    />
+    <meta property="og:image" content="https://recto.md/brand/recto-512.png" />
+    <meta property="og:image:alt" content="Recto’s open book logo" />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Recto",
+        "url": "https://recto.md/",
+        "image": "https://recto.md/brand/recto-512.png",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "JavaScript required. Local folders require the File System Access API.",
+        "description": "Browser-based Markdown and Quarto editor with live preview, Git review and PDF, HTML and DOCX export.",
+        "isAccessibleForFree": true
+      }
+    </script>
     <meta name="theme-color" content="#006f62" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/brand/recto-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/brand/recto-180.png" sizes="180x180" />
     <link rel="mask-icon" href="/brand/recto-mask.svg" color="#006f62" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Recto</title>
     <script src="/theme-init.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="welcome">
+        <img src="/brand/recto-mark.svg" width="88" height="88" alt="" />
+        <h1>Recto <span>Markdown and Quarto editor</span></h1>
+        <p>
+          Edit local Markdown and Quarto files in your browser. Preview citations, figures and equations as you write,
+          review changes with Git and export PDF, HTML or DOCX.
+        </p>
+        <noscript><p>Enable JavaScript to use the editor. You can read the guides without it.</p></noscript>
+        <nav>
+          <a href="?example">Try an example</a> ·
+          <a href="https://github.com/mgravey/recto.md#readme">Getting started</a> ·
+          <a href="./agent-guide.md">Guide for AI agents</a> ·
+          <a href="./llms.txt">llms.txt</a>
+        </nav>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

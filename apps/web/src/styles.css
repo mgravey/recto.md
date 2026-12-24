@@ -831,6 +831,14 @@ button:disabled {
   padding: 30px 20px;
   text-align: center;
 }
+/* Static welcome while the editor loads, or when JavaScript is unavailable. */
+#root > .welcome {
+  margin: auto;
+  padding-top: min(15vh, 120px);
+}
+#root > .welcome a {
+  color: var(--accent);
+}
 .workspace:has(> .welcome) {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }

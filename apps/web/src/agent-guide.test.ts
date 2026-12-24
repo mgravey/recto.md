@@ -47,7 +47,7 @@ function visibleText(html: string): string {
 
 describe('agent guide', () => {
   it('is linked from llms.txt', () => {
-    expect(llms).toContain('agent-guide.md');
+    expect(llms).toContain('(https://recto.md/agent-guide.md)');
     expect(guide.startsWith('# Recto guide for AI agents')).toBe(true);
   });
 
@@ -259,6 +259,6 @@ describe('agent guide', () => {
     expect(commands).toEqual(['call', 'call', 'connect', 'state', 'tools', 'inbox', 'inbox', 'inbox done', 'mcp']);
     for (const command of commands) expect(help).toMatch(new RegExp(`^  ${command}(?: |$)`, 'm'));
     expect(fences(channelSection, 'toml')[0]).toMatch(/^args = \["[^"]*\/recto-agent\.mjs",.*"mcp"\]$/m);
-    expect(llms).toContain('(recto-agent.mjs)');
+    expect(llms).toContain('(https://recto.md/recto-agent.mjs)');
   });
 });
