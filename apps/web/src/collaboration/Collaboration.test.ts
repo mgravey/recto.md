@@ -222,3 +222,101 @@ it('provides manual copy and paste plus explicit relay consent on a failed autom
   expect(host.querySelector('iframe')).toBeNull();
   expect(host.textContent).toContain('Waiting for both relay checks');
 });
+
+it('reserves one place per invitation, ignores stale connections and keeps other manual answers intact', () => {
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Create invitation'));
+  click(button(host, 'Pair manually'));
+  changeValue(field(host, 'Paste their response'), 'response in progress');
+  for (let i = 2; i < 7; i++) click(button(host, 'Invite writer'));
+  expect(peers).toHaveLength(7);
+  expect(host.textContent).toContain('All 8 places');
+  expect(host.textContent).not.toContain('Invite writer');
+
+  const third = host.querySelector('[aria-label="Connection 3"]')!;
+  click(button(third, 'Cancel invitation'));
+  click(button(host, 'Invite writer'));
+  const abandoned = new Pipe();
+  act(() => {
+    peers[2]!.onState({ phase: 'failed', manual: false, error: 'Old invitation failed' });
+    peers[2]!.onChannel(abandoned as unknown as RTCDataChannel);
+  });
+  expect(abandoned.readyState).toBe('closed');
+  expect(host.textContent).not.toContain('Old invitation failed');
+
+  const stalled = new Pipe();
+  stalled.peer = new Pipe();
+  act(() => {
+    peers[0]!.onState({ phase: 'connected', manual: false, peer: 'Jo', route: 'Direct' });
+    peers[0]!.onChannel(stalled as unknown as RTCDataChannel);
+  });
+  expect(field(host, 'Paste their response').value).toBe('response in progress');
+  expect(host.textContent).toContain('Waiting for the guest to sync');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  click(button(host, 'Remove guest'));
+  expect(stalled.readyState).toBe('closed');
+  expect(host.textContent).toContain('Invite writer');
+  expect(host.textContent).toContain('Editing');
+});
+
+it('shows live membership and per-guest routes and removes only the chosen writer', async () => {
+  const { host, guest, edit } = await pair();
+  click(button(host, 'Invite writer'));
+  const visitor = mountUi(createElement(Collaboration, { invitation: '#second' })).host;
+  changeValue(field(visitor, 'Display name'), 'Kim');
+  click(button(visitor, 'Join'));
+  const a = new Pipe(),
+    b = new Pipe();
+  a.peer = b;
+  b.peer = a;
+  act(() => {
+    for (const [index, pipe] of [a, b].entries()) {
+      peers[2 + index]!.onState({ phase: 'connected', manual: false, route: 'Relayed', peer: index ? 'Host' : 'Kim' });
+      peers[2 + index]!.onChannel(pipe as unknown as RTCDataChannel);
+    }
+  });
+  await settle(() => editors.size === 3 && [...editors.values()].every((d) => d.getSnapshot().synced));
+  for (const tab of [host, guest, visitor]) {
+    expect(tab.querySelectorAll('.together-writers li')).toHaveLength(3);
+    expect(tab.querySelector('.together-writers')?.textContent).toContain('Kim');
+    expect(button(tab, 'Pointers').getAttribute('aria-pressed')).toBe('true');
+  }
+  click(button(guest, 'Pointers'));
+  expect(button(guest, 'Pointers').getAttribute('aria-pressed')).toBe('false');
+  expect(host.textContent).toContain('Direct');
+  expect(host.textContent).toContain('Relayed');
+  expect(visitor.textContent).not.toContain('Invite writer');
+  expect(guest.querySelector('[aria-label="Remove Kim"]')).toBeNull();
+  vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  click(button(host, 'Remove Kim'));
+  expect(a.readyState).toBe('open');
+  click(button(host, 'Remove Kim'));
+  await settle(
+    () =>
+      visitor.textContent.includes('The session ended') && guest.querySelectorAll('.together-writers li').length === 2,
+  );
+  expect(host.textContent).not.toContain('Relayed');
+  editors.delete('Kim');
+  await edit(' still working');
+  expect(editors.get('Host')!.source()).toBe(project.source + ' still working');
+});
+
+it('keeps the host journal when a guest disconnects while the final save is in flight', async () => {
+  const { host, edit, save, synced, onClose } = await pair();
+  await edit(' final');
+  let done!: () => void;
+  save.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  );
+  click(button(host, 'Finish'));
+  await settle(synced);
+  click(button(host, 'Save and finish'));
+  act(() => peers[0]!.onState({ phase: 'reconnecting', manual: false }));
+  expect(host.textContent).toContain('A guest is offline');
+  await act(async () => done());
+  await settle(() => onClose.mock.calls.length === 1);
+  const local = (await listDrafts()).find((r) => r.host);
+  expect(local?.savedSource).toBe(project.source + ' final');
+});

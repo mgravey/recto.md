@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { diffLines } from 'diff';
-import { Download, Eye, LockKeyhole, Save } from 'lucide-react';
+import { Download, Eye, MousePointer2, Save } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark.js';
 import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
 import { useEvent } from '../hooks/useEvent.js';
 import type { HostDocument } from './Collaboration.js';
 import { SharedEditor, SharedPreview } from './SharedEditor.js';
 import { validateSource, type SharedDraft, type DraftSnapshot } from './draft.js';
-import type { Route } from './transport-peer.js';
 
 export function downloadSource(source: string, extension: 'md' | 'qmd') {
   const link = document.createElement('a');
@@ -21,8 +20,9 @@ interface Props {
   draft: SharedDraft;
   state: DraftSnapshot;
   host?: HostDocument;
-  alias: string;
-  route: Route | undefined;
+  writers: ReactNode;
+  landing: ReactNode;
+  hasOfflineGuest(): boolean;
   conflict?: boolean;
   leave(): void;
   children: ReactNode;
@@ -75,8 +75,21 @@ function ReviewDialog({ children, cancel }: { children: ReactNode; cancel(): voi
   );
 }
 
-export function DraftSession({ draft, state, host, alias, route, conflict, leave, children }: Props) {
+export function DraftSession({
+  draft,
+  state,
+  host,
+  writers,
+  landing,
+  hasOfflineGuest,
+  conflict,
+  leave,
+  children,
+}: Props) {
+  const starting = Boolean(landing);
+  const offlineGuest = hasOfflineGuest();
   const [preview, setPreview] = useState(false);
+  const [pointers, setPointers] = useState(true);
   const [baseline, setBaseline] = useState(host?.source ?? '');
   const [review, setReview] = useState<{ finish: boolean; source: string }>();
   const [busy, setBusy] = useState(false);
@@ -107,6 +120,7 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
     else download();
   });
   useEffect(() => {
+    if (starting) return;
     const warn = (event: BeforeUnloadEvent) => {
       const s = draft.getSnapshot();
       if ((s.ready && (!s.saved || !s.synced) && !s.finished) || (!s.stored && !s.saved)) {
@@ -120,21 +134,20 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
       window.removeEventListener('keydown', shortcut);
       window.removeEventListener('beforeunload', warn);
     };
-  }, [draft, shortcut]);
+  }, [draft, shortcut, starting]);
 
   // A normal review is frozen at opening. Finishing waits for the pause acknowledgement
   // so a last in-flight edit is included before the final review.
   const source = review?.finish ? state.source : review?.source;
   const waiting = host && review?.finish && state.connected && (!state.paused || !state.synced);
-  useEffect(() => {
-    // A replacement connection resets the pause sequence during a final review.
-    if (host && review?.finish && state.connected && state.synced && !state.paused) draft.pause(true);
-  }, [draft, host, review, state.connected, state.synced, state.paused]);
   const issue =
     conflict || blocked
       ? 'Saving stopped. The original file changed or is unavailable. Download this draft and compare it with the project.'
       : undefined;
   const finish = async (clear: boolean) => {
+    // A guest may disconnect while the file is being saved. Keep the host's
+    // existing draft ID so that guest can merge outstanding edits later.
+    const retain = hasOfflineGuest();
     draft.end();
     await draft.flush();
     const latest = draft.getSnapshot();
@@ -146,7 +159,7 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
       setBusy(false);
       return;
     }
-    if (clear && !issue && latest.saved && latest.stored) {
+    if (clear && !retain && !issue && latest.saved && latest.stored) {
       try {
         await draft.clearSavedCopy();
       } catch {
@@ -160,7 +173,7 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
   const exit = () => {
     const now = draft.getSnapshot();
     setBusy(true);
-    void finish((now.synced || now.finished) && !error);
+    void finish((now.synced || now.finished || Boolean(host && !now.connected)) && !error);
   };
   const save = async () => {
     if (!host || busy || issue || source === undefined) return;
@@ -172,7 +185,7 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
       setBaseline(source);
       await draft.saved(source);
       const now = draft.getSnapshot();
-      if (review?.finish && now.saved && (now.finished || (now.synced && now.paused))) {
+      if (review?.finish && now.saved && (now.finished || !now.connected || (now.synced && now.paused))) {
         await finish(true);
       } else if (!review?.finish) setReview(undefined);
     } catch (e) {
@@ -183,77 +196,104 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
     }
   };
   return (
-    <main className="together together-session">
-      <header className="together-toolbar">
-        <BrandMark className="brand-mark" title="Recto" motion="still" />
-        <strong title={host?.path}>{host?.path ?? 'Shared draft.' + state.extension}</strong>
-        <div className="together-actions">
-          <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
-            <Eye />
-            Preview
-          </button>
-          <button onClick={download}>
-            <Download />
-            Download source
-          </button>
-          {host && (
-            <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
-              <Save />
-              Review &amp; save
+    <main className={starting ? 'together together-landing' : 'together together-session'}>
+      {!starting && (
+        <header className="together-toolbar">
+          <BrandMark className="brand-mark" title="Recto" motion="still" />
+          <strong title={host?.path}>{host?.path ?? 'Shared draft.' + state.extension}</strong>
+          <div className="together-actions">
+            <button
+              aria-pressed={pointers}
+              onClick={() => setPointers(!pointers)}
+              title="Share your mouse pointer and show other writers’ pointers"
+            >
+              <MousePointer2 />
+              Pointers
             </button>
+            <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
+              <Eye />
+              Preview
+            </button>
+            <button onClick={download}>
+              <Download />
+              Download source
+            </button>
+            {host && (
+              <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
+                <Save />
+                Review &amp; save
+              </button>
+            )}
+            <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
+          </div>
+        </header>
+      )}
+      {!starting && writers}
+      {/* Keep other guests' verification frames and manual answers mounted as the first writer joins. */}
+      {(starting || children || state.finished || state.paused || state.error || state.storageError || issue) && (
+        <section className={starting ? 'together-card' : 'together-alerts'}>
+          {starting && (
+            <header>
+              <BrandMark className="brand-mark" title="Recto" motion="still" /> <span> / </span> Write together
+            </header>
           )}
-          <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
-        </div>
-      </header>
-      <div className="together-info">
-        <span>
-          <bdi>{alias}</bdi> · {host ? 'Host' : 'Guest'}
-          {state.peer && (
-            <>
-              {' '}
-              with <bdi>{state.peer}</bdi>
-            </>
-          )}
-        </span>
-        <span>
-          <LockKeyhole />
-          {state.connected ? (route ?? 'Checking connection') : state.finished ? 'Session ended' : 'Offline'}
-        </span>
-        {state.id && <span>Draft {state.id.slice(0, 8)}</span>}
-      </div>
-      {(children || state.finished || state.paused || state.error || state.storageError || issue) && (
-        <section className="together-alerts">
           {state.finished && <p>The session ended. You can still download this copy.</p>}
           {state.paused && !host && <p>The host is reviewing the final version. Editing is paused.</p>}
           {state.error && <p role="alert">{state.error}</p>}
           {issue && <p role="alert">{issue}</p>}
           {state.storageError && <p role="alert">{state.storageError}</p>}
           {children}
+          {landing}
         </section>
       )}
-      <div className={'together-panes' + (preview ? ' split' : '')}>
-        <SharedEditor draft={draft} locked={state.paused || state.finished} />
-        {preview && (
-          <PaneErrorBoundary label="Shared preview">
-            <SharedPreview source={state.source} extension={state.extension} />
-          </PaneErrorBoundary>
-        )}
-      </div>
-      <footer className="together-info">
-        <span>
-          {state.stored ? 'Copy on this device' : state.storageError ? 'Recovery unavailable' : 'Storing local copy…'}
-        </span>
-        <span>{state.synced ? 'Synced with peer' : state.finished ? 'Disconnected' : 'Waiting for peer'}</span>
-        <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
-      </footer>
+      {!starting && (
+        <div className={'together-panes' + (preview ? ' split' : '')}>
+          <SharedEditor draft={draft} pointers={pointers} locked={state.paused || state.finished} />
+          {preview && (
+            <PaneErrorBoundary label="Shared preview">
+              <SharedPreview source={state.source} extension={state.extension} />
+            </PaneErrorBoundary>
+          )}
+        </div>
+      )}
+      {!starting && (
+        <footer className="together-info">
+          <span>
+            {state.stored ? 'Copy on this device' : state.storageError ? 'Recovery unavailable' : 'Storing local copy…'}
+          </span>
+          {state.id && <span>Draft {state.id.slice(0, 8)}</span>}
+          <span>
+            {state.finished
+              ? 'Disconnected'
+              : !state.connected
+                ? host
+                  ? 'No guests connected'
+                  : 'Offline'
+                : !state.synced
+                  ? 'Syncing…'
+                  : host
+                    ? 'Synced with connected guests'
+                    : 'Synced with host'}
+          </span>
+          <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
+        </footer>
+      )}
       {review && source !== undefined && (
         <ReviewDialog cancel={cancel}>
           <h2 id="review-heading">
             {review.finish ? (host ? 'Finish writing together?' : 'Leave this draft?') : 'Review changes'}
           </h2>
-          {waiting && <p role="status">Waiting for both writers to confirm the same text…</p>}
-          {review.finish && !state.synced && (
-            <p role="alert">The other writer’s latest edits may be missing. Leaving now ends the connection.</p>
+          {waiting && <p role="status">Waiting for all connected writers to confirm the same text…</p>}
+          {review.finish &&
+            (offlineGuest || (state.connected && !state.synced) || (!host && !state.connected && !state.finished)) && (
+              <p role="alert">
+                {host
+                  ? 'Some guests’ latest edits may be missing. Finishing ends the session for everyone.'
+                  : 'The host may be missing some of your edits. Leaving closes your connection.'}
+              </p>
+            )}
+          {review.finish && offlineGuest && (
+            <p>A guest is offline. Keep the recovery copy to merge their edits later with a fresh invitation.</p>
           )}
           {review.finish && !state.saved && (
             <p>
@@ -270,7 +310,9 @@ export function DraftSession({ draft, state, host, alias, route, conflict, leave
           <div className="together-actions">
             {host && source !== baseline && !issue && !waiting && (
               <button className="primary" disabled={busy} onClick={() => void save()}>
-                {review.finish && (state.synced || state.finished) ? 'Save and finish' : 'Save reviewed version'}
+                {review.finish && (state.synced || state.finished || !state.connected)
+                  ? 'Save and finish'
+                  : 'Save reviewed version'}
               </button>
             )}
             {review.finish && (

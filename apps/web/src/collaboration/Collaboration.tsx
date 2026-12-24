@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Check, Copy, Download, LockKeyhole, UsersRound } from 'lucide-react';
+import { Check, Copy, Download, LockKeyhole, UserPlus, UsersRound, X } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark.js';
-import { SharedDraft, validateSource, writerName } from './draft.js';
+import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
-import { PairTransport, isManualInvite, type PairState } from './transport.js';
+import { isManualInvite, type PairState, type PairTransport } from './transport.js';
 import { DraftSession, downloadSource } from './DraftSession.js';
 import { RelayCheck } from './RelayCheck.js';
+import { WritingRoom, type WriterLink } from './writing-room.js';
 import './collaboration.css';
 
 export interface HostDocument {
@@ -21,12 +22,6 @@ interface Props {
   onPaired?(): void;
   conflict?: boolean;
   onClose?(): void;
-}
-
-interface Room {
-  draft: SharedDraft;
-  transport: PairTransport;
-  alias: string;
 }
 
 function Card({ children }: { children: ReactNode }) {
@@ -85,9 +80,9 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
     <>
       {pair.invite && (
         <>
-          <h2>Invite one writer</h2>
+          <h2>Invite a writer</h2>
           <p>
-            Send this link privately. It expires ten minutes after creation. Anyone with the link can request access.
+            Send this link privately to one person. It expires after ten minutes. Create a separate link for each guest.
           </p>
           <CopyBox key={pair.invite} label="Invitation" text={pair.invite} />
           {pair.manual ? (
@@ -182,7 +177,7 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
         </p>
       )}
       {pair.phase === 'reconnecting' && (
-        <p role="status">Reconnecting… Your edits stay on this device until both writers reconnect.</p>
+        <p role="status">Reconnecting… Edits will sync when this connection returns.</p>
       )}
     </>
   );
@@ -234,7 +229,7 @@ function Setup({
         <>
           <p>
             Share the full source of <strong>{host.path}</strong>, including YAML, comments in the text and code cells.
-            Your guest can keep a copy. Only you can save to this project.
+            Invite up to seven guests. Each can keep a copy. Only you can save to this project.
           </p>
           <details>
             <summary>Inspect the source</summary>
@@ -244,7 +239,7 @@ function Setup({
       ) : (
         <p>
           {invitation
-            ? 'Edit one document with its host. No folder or account is required. You can download the source.'
+            ? 'Edit with the host and up to six other guests. No folder or account is required. You can download the source.'
             : 'Ask the host for a new invitation to connect. You can still download local copies here.'}
         </p>
       )}
@@ -255,8 +250,9 @@ function Setup({
             <input value={alias} maxLength={40} autoComplete="off" onChange={(e) => setAlias(e.target.value)} />
           </label>
           <p className="together-note">
-            A direct connection can reveal your IP address to the other writer and uses Cloudflare STUN. Both browsers
-            keep local recovery copies until you finish a saved draft or delete them.
+            Everyone sees names, edits, selections and pointers. The host forwards changes and must stay connected.
+            Direct connections use Cloudflare STUN and can reveal IP addresses between the host and each guest. Recovery
+            copies stay in each browser until a saved session is closed or the copies are deleted.
           </p>
           {host && (
             <p className="together-note">
@@ -285,6 +281,12 @@ function Setup({
                   <input type="radio" name="draft" checked={key === r.key} onChange={() => setKey(r.key)} />
                 )}{' '}
                 {new Date(r.updatedAt).toLocaleString()} · {r.id.slice(0, 8)}
+                {typeof r.alias === 'string' && (
+                  <>
+                    {' '}
+                    · <bdi>{writerName(r.alias)}</bdi>
+                  </>
+                )}
               </label>
               <button onClick={() => downloadSource(r.source, r.extension)}>
                 <Download />
@@ -293,7 +295,7 @@ function Setup({
               <button onClick={() => void remove(r)}>Delete</button>
             </div>
           ))}
-          {recovered && <p>Both writers must choose the copy with ID {recovered.id.slice(0, 8)}.</p>}
+          {recovered && <p>To merge local edits, choose a copy with the same draft ID ({recovered.id.slice(0, 8)}).</p>}
         </fieldset>
       )}
       {warning && <p role="alert">{warning}</p>}
@@ -328,103 +330,179 @@ function Setup({
   );
 }
 
+function InviteControls({ room, count }: { room: WritingRoom; count: number }) {
+  return (
+    <div className="together-actions together-invites">
+      {count < MAX_WRITERS - 1 ? (
+        <>
+          <button onClick={() => room.invite(false)}>
+            <UserPlus />
+            Invite writer
+          </button>
+          <button onClick={() => room.invite(true)}>Pair manually</button>
+        </>
+      ) : (
+        <span role="status">All {MAX_WRITERS} places are taken or reserved.</span>
+      )}
+    </div>
+  );
+}
+
+function removeGuest(room: WritingRoom, link: WriterLink, name: string) {
+  if (!link.joined || window.confirm('Remove ' + name + ' from this draft? They can keep their copy.'))
+    room.remove(link);
+}
+
+function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapshot; links: readonly WriterLink[] }) {
+  const hosting = state.self === 0;
+  return (
+    <div className="together-info together-writers">
+      <span className="together-count">
+        <UsersRound />
+        {state.writers.length} / {MAX_WRITERS}
+      </span>
+      <ul aria-label="Writers">
+        {state.writers.map((writer) => {
+          const link = links.find((l) => l.slot === writer.id);
+          const self = writer.id === state.self;
+          const label = 'Remove ' + writer.name;
+          return (
+            <li key={writer.id}>
+              <i style={{ backgroundColor: writer.color }} />
+              <bdi title={writer.name}>{writer.name}</bdi>
+              {self && <span>(you)</span>}
+              {writer.id === 0 && <span>Host</span>}
+              {link && (
+                <span>
+                  <LockKeyhole />
+                  {link.pair.route ?? 'Checking connection'}
+                </span>
+              )}
+              {hosting && link && !state.finished && (
+                <button
+                  aria-label={label}
+                  title={label}
+                  disabled={state.paused}
+                  onClick={() => removeGuest(room, link, writer.name)}
+                >
+                  <X />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {hosting && !state.finished && !state.paused && !state.error && (
+        <InviteControls room={room} count={links.length} />
+      )}
+    </div>
+  );
+}
+
 function RoomView({
   room,
-  pair,
-  active,
   cancel,
   leave,
   ...props
 }: Props & {
-  room: Room;
-  pair: PairState;
-  active: boolean;
+  room: WritingRoom;
   cancel(): void;
   leave(): void;
 }) {
-  const { draft, transport, alias } = room;
+  const { draft } = room;
+  const { links, active, notice } = useSyncExternalStore(room.subscribe, room.getSnapshot);
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
   useEffect(() => {
-    if (state.error || state.finished) transport.close();
-  }, [state.error, state.finished, transport]);
-  const pairing = <Pairing pair={pair} transport={transport} active={active} />;
-  if (!active || !state.ready)
-    return (
-      <Card>
-        {state.error || state.finished ? (
-          <p role="alert">{state.error ?? 'The writer left.'}</p>
-        ) : pair.phase === 'connected' ? (
-          <p role="status">Receiving the draft…</p>
-        ) : (
-          pairing
+    if (state.error || state.finished) room.closeLinks();
+  }, [state.error, state.finished, room]);
+
+  // An authenticated channel may still be waiting for its first draft messages.
+  // Keep the seat removable even if the other browser stalls at that point.
+  const pending = links.filter(
+    ({ pair, slot }) =>
+      pair.phase !== 'connected' || pair.relayAvailable || (props.host && !state.writers.some((w) => w.id === slot)),
+  );
+  const pairing =
+    !state.error && !state.finished && (notice || pending.length > 0) ? (
+      <>
+        {notice && (
+          <div className="together-actions">
+            <p role="status">{notice}</p>
+            <button onClick={() => room.dismiss()}>Dismiss</button>
+          </div>
         )}
+        {pending.map((link) => (
+          <section key={link.serial} className="together-pair" aria-label={'Connection ' + link.slot}>
+            {props.host && (active || links.length > 1) && (
+              <div className="together-pair-title">
+                <strong>
+                  Guest {link.slot}
+                  {(link.pair.peer || link.joined) && (
+                    <>
+                      {' '}
+                      · <bdi>{link.name}</bdi>
+                    </>
+                  )}
+                </strong>
+                {!state.writers.some((w) => w.id === link.slot) && (
+                  <button onClick={() => removeGuest(room, link, link.name)}>
+                    {link.joined ? 'Remove guest' : 'Cancel invitation'}
+                  </button>
+                )}
+              </div>
+            )}
+            {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
+              <p role="status">Waiting for the guest to sync…</p>
+            )}
+            <Pairing pair={link.pair} transport={link.transport} active={link.joined} />
+          </section>
+        ))}
+      </>
+    ) : null;
+  const landing =
+    !active || !state.ready ? (
+      <>
+        {active && !pending.length && !state.error && !state.finished && <p role="status">Receiving the draft…</p>}
+        {props.host && !state.error && <InviteControls room={room} count={links.length} />}
         <div className="together-actions">
           <button onClick={cancel}>Cancel</button>
         </div>
-      </Card>
-    );
+      </>
+    ) : null;
   return (
-    <DraftSession {...props} alias={alias} draft={draft} state={state} route={pair.route} leave={leave}>
-      {!state.error && !state.finished && (pair.phase !== 'connected' || pair.relayAvailable) && pairing}
+    <DraftSession
+      {...props}
+      draft={draft}
+      state={state}
+      leave={leave}
+      landing={landing}
+      hasOfflineGuest={room.hasOfflineGuest}
+      writers={<Writers room={room} state={state} links={links} />}
+    >
+      {pairing}
     </DraftSession>
   );
 }
 
 export default function Collaboration(props: Props) {
-  const [room, setRoom] = useState<Room>();
-  const [pair, setPair] = useState<PairState>({ phase: 'connecting', manual: false });
-  const [active, setActive] = useState(false);
+  const [room, setRoom] = useState<WritingRoom>();
   const [error, setError] = useState('');
   const [closed, setClosed] = useState(false);
-  const current = useRef<Room | undefined>(undefined);
-  useEffect(
-    () => () => {
-      current.current?.transport.close();
-      current.current?.draft.dispose();
-    },
-    [],
-  );
+  useEffect(() => () => room?.dispose(), [room]);
   const start = (input: string, manual: boolean, recovered?: DraftRecord) => {
+    let next: WritingRoom | undefined;
     try {
       const { host, invitation } = props;
       if (host) validateSource(host.source);
-      const alias = writerName(input);
-      const draft = new SharedDraft({ alias, host, recovered });
-      const transport = new PairTransport({
-        name: alias,
-        onState: (state) => {
-          if (current.current?.draft !== draft) return;
-          if (state.phase === 'reconnecting' || state.phase === 'failed') draft.disconnect();
-          setPair(state);
-        },
-        onChannel: (channel) => {
-          if (current.current?.draft !== draft) {
-            channel.close();
-            return;
-          }
-          draft.connect(channel);
-          setActive(true);
-          props.onPaired?.();
-        },
-      });
-      current.current = { transport, draft, alias };
-      setRoom(current.current);
+      next = new WritingRoom({ alias: writerName(input), host, recovered }, props.onPaired);
+      if (host) next.invite(manual);
+      else next.join(invitation ?? '');
+      setRoom(next);
       setError('');
-      if (host) transport.host(manual);
-      else transport.join(invitation ?? '');
     } catch (e) {
-      cancel();
+      next?.dispose();
       setError(e instanceof Error ? e.message : 'Could not start a shared draft.');
     }
-  };
-  const cancel = () => {
-    const previous = current.current;
-    current.current = undefined;
-    previous?.transport.close();
-    previous?.draft.dispose();
-    setRoom(undefined);
-    setPair({ phase: 'connecting', manual: false });
-    setActive(false);
   };
   if (closed)
     return (
@@ -444,14 +522,12 @@ export default function Collaboration(props: Props) {
     <RoomView
       {...props}
       room={room}
-      pair={pair}
-      active={active}
       cancel={() => {
-        cancel();
+        setRoom(undefined);
         if (!props.host) props.onClose?.();
       }}
       leave={() => {
-        cancel();
+        setRoom(undefined);
         setClosed(true);
         props.onClose?.();
       }}

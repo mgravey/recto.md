@@ -27,7 +27,8 @@ Finish with the [checklist](#10-checklist-before-you-finish).
 - **Open remote repository** keeps an independent browser copy of a GitHub or GitLab branch with local Git
   history. Only an explicit push publishes the committed changes as one provider commit. The folder agent channel
   is unavailable for browser copies. To work on disk, download the working files as a ZIP or use a native clone.
-- **Write together** shares one source document. The host reviews and saves changes. The folder channel and
+- **Write together** shares one source document with up to seven guests. The host forwards edits to each guest,
+  reviews changes and saves to the project. The folder channel and
   browser tools are suspended during sharing. Avoid external writes until the session ends, since a changed file blocks saving.
 - While a solo document is open, Recto checks it about once a second. If you change it and the person has no unsaved
   edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a

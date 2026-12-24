@@ -10,6 +10,7 @@ import DOMPurify from 'dompurify';
 import { sourceSetup } from '../components/source-setup.js';
 import { usePreviewRender } from '../hooks/usePreviewRender.js';
 import { MAX_SOURCE, type SharedDraft } from './draft.js';
+import { pointerLayer } from './pointers.js';
 
 const empty = [] as const;
 const access = (locked: boolean) => [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
@@ -54,7 +55,15 @@ function guardEdits(draft: SharedDraft) {
 }
 
 // This editor has exactly one source of transactions. No React string writes or project undo stack.
-export function SharedEditor({ draft, locked }: { draft: SharedDraft; locked: boolean }) {
+export function SharedEditor({
+  draft,
+  locked,
+  pointers = true,
+}: {
+  draft: SharedDraft;
+  locked: boolean;
+  pointers?: boolean;
+}) {
   const parent = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const editing = useMemo(() => new Compartment(), []);
@@ -129,8 +138,10 @@ export function SharedEditor({ draft, locked }: { draft: SharedDraft; locked: bo
     };
   }, [draft, editing]);
   useLayoutEffect(() => {
-    view.current?.dispatch({ effects: editing.reconfigure(access(locked)) });
-  }, [locked, draft, editing]);
+    view.current?.dispatch({
+      effects: editing.reconfigure([access(locked), pointers && !locked ? pointerLayer(draft) : []]),
+    });
+  }, [locked, pointers, draft, editing]);
   return <div ref={parent} className="shared-source" />;
 }
 

@@ -69,11 +69,13 @@
   background: var(--surface);
   tab-size: 2;
 }
-.together-card label {
+.together-card label,
+.together-pair label {
   display: block;
   font-weight: 600;
 }
-.together-card :is(input:not([type='radio']), textarea) {
+.together-card :is(input:not([type='radio']), textarea),
+.together-pair textarea {
   width: 100%;
   display: block;
   border: 1px solid var(--line-strong);
@@ -83,7 +85,8 @@
   padding: 8px 10px;
   margin: 6px 0 12px;
 }
-.together-card textarea {
+.together-card textarea,
+.together-pair textarea {
   font:
     13px/1.6 'IBM Plex Mono',
     monospace;
@@ -129,13 +132,13 @@
   font-size: 13px;
   font-weight: 600;
 }
-.together :is(.together-card, .together-toolbar, .together-alerts) button:not(.primary) {
+.together :is(.together-card, .together-toolbar, .together-alerts, .together-invites) button:not(.primary) {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
 }
 .together
-  :is(.together-card, .together-toolbar, .together-alerts)
+  :is(.together-card, .together-toolbar, .together-alerts, .together-invites)
   button:not(.primary):is(:hover, [aria-pressed='true']) {
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -197,13 +200,88 @@
   align-items: center;
   gap: 5px;
 }
-.together-info span:first-child {
+.together footer span:first-child {
   margin-right: auto;
 }
 .together-info svg {
   width: 13px;
   height: 13px;
   color: var(--accent);
+}
+.together-writers {
+  gap: 8px 14px;
+  flex-shrink: 0;
+}
+.together-writers ul {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: min(100%, 280px);
+  gap: 6px 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.together-writers li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.together-writers bdi,
+.together-count {
+  color: var(--ink);
+  font-weight: 600;
+}
+.together-writers bdi {
+  max-width: 13ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.together-writers i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.together .together-writers li button:not(.cm-button) {
+  padding: 4px;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+}
+.together-writers li button svg {
+  color: var(--muted);
+}
+.together-writers li button:hover svg {
+  color: var(--danger);
+}
+.together-pair-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.together-pair + .together-pair,
+.together-card .together-invites {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.together-alerts .together-pair {
+  max-width: 720px;
+  font-size: 14px;
+}
+.together-alerts .together-pair h2 {
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+.together-alerts .together-field {
+  margin: 8px 0;
 }
 .together footer {
   border-top: 1px solid var(--line);

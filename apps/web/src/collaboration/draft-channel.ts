@@ -34,10 +34,10 @@ export class DraftChannel {
       }
     };
     rtc.addEventListener('close', onClose);
-    rtc.addEventListener('error', this.failed);
+    // The transport can reconnect this seat after a transient RTC failure.
+    // Reserve onError for protocol and queue failures that require intervention.
+    rtc.addEventListener('error', onClose);
   }
-
-  private failed = () => this.onError(new Error('The peer connection stopped working. Reconnect to sync.'));
 
   private receive(data: unknown) {
     if (typeof data === 'string') {
@@ -120,7 +120,7 @@ export class DraftChannel {
         else this.rtc.send(frame);
       }
     } catch {
-      this.failed();
+      this.onClose();
     }
   };
 
@@ -128,7 +128,7 @@ export class DraftChannel {
     this.closed = true;
     this.rtc.onmessage = this.rtc.onbufferedamountlow = null;
     this.rtc.removeEventListener('close', this.onClose);
-    this.rtc.removeEventListener('error', this.failed);
+    this.rtc.removeEventListener('error', this.onClose);
     this.rtc.close();
     this.queue = [];
     this.parts = [];

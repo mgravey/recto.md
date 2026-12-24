@@ -91,7 +91,7 @@ For a local checkout, use the [SVG mark](apps/web/public/brand/recto-mark.svg) a
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
 - A guide for AI agents, served with the app at [`agent-guide.md`](https://recto.md/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Recto
 
-Recto never executes QMD code cells. Your folder stays local. **Write together** sends the selected document’s full source to the guest you approve. For browser copies, only an explicit push sends committed changes to the chosen provider. Optional DOI/arXiv citation lookups send just the identifier. External preview resources require permission.
+Recto never executes QMD code cells. Your folder stays local. **Write together** sends the selected document’s full source to every guest you approve. For browser copies, only an explicit push sends committed changes to the chosen provider. Optional DOI/arXiv citation lookups send just the identifier. External preview resources require permission.
 
 This is not yet a production release. Native-Git interoperability, the full Pandoc/QMD fixture matrix, conflict review, and PDF fidelity still require the release-gate testing listed in [DOCUMENTATION.md](./DOCUMENTATION.md).
 
@@ -127,12 +127,15 @@ Commit `.recto/comments/` alongside your documents to share comments across bran
 
 ## Write together
 
-1. Open a saved Markdown or Quarto file in a folder or browser copy and choose **Write together**. Inspect the source first. The guest receives all of it, including YAML, hidden text and code cells, and can keep a copy. Other files, comment sidecars and Git access stay private.
-2. Select **Create invitation** and send the ten-minute link privately. The guest chooses a name and clicks **Join**. Approve only the intended guest. Compare the codes over a trusted channel and click **Codes match** on both devices.
-3. Edit together in Source. **Preview** shows text without loading external resources or project files. Each writer can undo their own edits or **Download source**. Only the host can **Review & save** to the project. Later edits wait for the next review.
-4. Choose **Finish** to pause both editors and check the final changes. A save never commits or publishes. To recover after a reload, create a fresh invitation and select the same recovery ID in both browsers. Local copies can be lost when browser data is cleared.
+Edit one Markdown or Quarto file with **up to eight people**. The host connects separately to each guest and forwards edits, selections and pointers. Keep the host tab open so everyone can sync.
 
-One-link pairing requires the [pairing Worker](./workers/pairing/README.md). For a static site, use **Pair manually**, exchange the longer link, then paste the guest’s response. Anyone with this manual link can see the host’s connection details. Both modes try direct WebRTC with Cloudflare STUN and may expose your IP address to the other writer. On configured deployments, one-link pairing also offers an encrypted TURN relay if both writers agree. Both browsers then complete a Cloudflare Turnstile check for this site. Relay credentials expire after two hours. Renewing requires both writers to agree and verify again. Solo editing makes no pairing requests. See [connection, storage and recovery details](./COLLABORATION.md).
+1. Choose **Write together** in a folder or browser copy and inspect the source. Everyone receives the full file, including YAML, hidden text and code cells, and can keep a copy. Other files, comment sidecars and Git access stay private.
+2. Select **Create invitation** and privately send the ten-minute link to one guest. They choose a name and click **Join**. Approve the intended guest, compare codes over a trusted channel and click **Codes match** on both devices.
+3. Choose **Invite writer** for each additional guest. Each invitation reserves one of seven places. Cancel an unused invitation to free its place. The host can remove a guest using the × next to their name.
+4. Edit in Source. Every writer has a color. **Pointers** turns mouse sharing and display on or off without hiding text cursors and selections. **Preview** omits external resources and project files. Each writer can undo their own edits or **Download source**.
+5. Only the host can **Review & save** to the project. Later changes wait for the next review. **Finish** pauses all connected writers for a final check. A save never commits or publishes. To merge offline work after a reload, recover the same draft ID and use fresh invitations.
+
+One-link pairing uses the [pairing Worker](./workers/pairing/README.md). For a static site, use **Pair manually** for each guest and paste their response. Anyone with the longer manual link can see the host’s connection details. Both modes try direct WebRTC with Cloudflare STUN and may expose IP addresses between the host and that guest. A one-link connection can switch to encrypted TURN after the host and guest consent and pass Cloudflare Turnstile. Each relayed connection uses two credentials for up to two hours. Renewal repeats both checks. Other guests can stay direct. Solo editing makes no pairing requests. See [connection, storage and recovery details](./COLLABORATION.md).
 
 ## Working with AI agents
 

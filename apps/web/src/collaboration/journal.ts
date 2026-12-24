@@ -3,6 +3,7 @@
 export interface DraftRecord {
   key: string;
   id: string;
+  alias?: string;
   host?: { workspaceId: string; path: string };
   extension: 'md' | 'qmd';
   crlf: boolean;

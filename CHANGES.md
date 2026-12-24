@@ -2,7 +2,8 @@
 
 ## Write together
 
-- Edit one Markdown or Quarto file with a second writer using WebRTC. Both writers see cursors and can download the draft. The host reviews and saves each version.
+- Write together in one Markdown or Quarto file with up to eight people. The host approves a separate WebRTC connection for each guest, can remove individual guests and reviews each save.
+- Show a color-coded roster, selections, cursors and optional live mouse pointers to everyone. Reconnect one guest while the others continue editing.
 - Recover local drafts from IndexedDB with a new invitation. External changes block project writes.
 - Pair manually on a static site, or deploy the optional Cloudflare Worker for one-link pairing and consent-based TURN over TLS.
 - Verify both relay requests with Cloudflare Turnstile on the exact Recto hostname. Limit new grants to 20 individual credentials per UTC day. Direct and manual sessions skip the check.
