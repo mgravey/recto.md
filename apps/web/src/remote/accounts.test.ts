@@ -116,17 +116,25 @@ function popup(deny = false, wrongIssuer = false) {
   return { close, url: () => authorize };
 }
 
-it('selects the registered GitHub ID only for the matching deployment directory', () => {
+it('selects the registered GitHub and GitLab IDs only for the matching deployment directory', () => {
   vi.stubEnv('VITE_GITHUB_CLIENT_ID', '');
+  vi.stubEnv('VITE_GITLAB_CLIENT_ID', '');
   const github = server('github');
+  const gitlab = server('gitlab');
   vi.stubGlobal('window', { location: new URL('index.html?example', applications.site) });
   expect(sharedClient(github)).toBe(applications.github['https://github.com']);
+  expect(sharedClient(gitlab)).toBe(applications.gitlab['https://gitlab.com']);
+  expect(sharedClient(lab)).toBe('');
   vi.stubGlobal('window', { location: new URL('preview/', applications.site) });
   expect(sharedClient(github)).toBe('');
+  expect(sharedClient(gitlab)).toBe('');
   vi.stubGlobal('window', { location: site });
   expect(sharedClient(github)).toBe('');
+  expect(sharedClient(gitlab)).toBe('');
   vi.stubEnv('VITE_GITHUB_CLIENT_ID', 'local-test-app');
+  vi.stubEnv('VITE_GITLAB_CLIENT_ID', 'local-lab-app');
   expect(sharedClient(github)).toBe('local-test-app');
+  expect(sharedClient(gitlab)).toBe('local-lab-app');
 });
 
 it('uses distinct callback URLs and never offers a public provider ID to a custom server', () => {
