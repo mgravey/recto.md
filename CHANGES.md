@@ -8,7 +8,10 @@
 
 ## Browser repositories
 
-- Configure shared GitLab.com sign-in for recto.md. Users can browse with read access or opt into publishing when signing in.
+- Choose GitHub, GitLab or a custom server on the welcome screen. Custom connections default to institutional GitLab and also support GitHub Enterprise Server.
+- Enable publishing by default for GitLab sign-in and token setup. Read-only access remains available. Existing connections keep their permissions.
+- Offer an editable branch name when publishing committed changes to a new remote branch. Future syncs follow the new branch after a successful push.
+- Configure shared GitLab.com sign-in for recto.md.
 - Return to a connected account from the cloud button. Sort by recent activity, name or matching paper files on default branches.
 - Create personal GitHub and GitLab repositories with a README and `paper.qmd`. New repositories default to private. GitHub OAuth now requests public and private access by default, with narrower public options available.
 - Create documents and add existing files from the workspace header. Set a project starting document in `recto.json` or let Recto find a Quarto file.

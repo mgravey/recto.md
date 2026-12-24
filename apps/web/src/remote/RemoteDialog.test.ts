@@ -111,6 +111,15 @@ it('requires a token and a reviewed push plan, and blocks dirty pulls', async ()
   await click('Push');
   expect(run.mock.calls[0]?.[2]).toEqual({ plan, message: 'Edit paper' });
   expect(props.onUpdate).toHaveBeenCalledWith(link, 'secret');
+  expect(field(host, 'Push to').value).toBe('current');
+  changeValue(field(host, 'Push to'), 'new');
+  expect(field(host, 'New remote branch name').value).toBe('recto-edit-paper-abc');
+  changeValue(field(host, 'New remote branch name'), 'draft');
+  expect(button(host, 'Create branch and push').disabled).toBe(true);
+  changeValue(field(host, 'New remote branch name'), 'edits/figures');
+  await click('Create branch and push');
+  expect(run.mock.calls.at(-1)?.[2]).toEqual({ plan, message: 'Edit paper', newBranch: 'edits/figures' });
+  changeValue(field(host, 'Push to'), 'current');
   await click('Forget token');
   expect(props.onUpdate).toHaveBeenLastCalledWith(link, '');
   expect(button(host, 'Push').disabled).toBe(true);
@@ -118,11 +127,14 @@ it('requires a token and a reviewed push plan, and blocks dirty pulls', async ()
 
 it('lets the user switch between default and custom servers and resets credentials', async () => {
   const { host, click } = await setup();
-  await click('Connect GitHub');
-  expect(field(host, 'Server').value).toBe('default');
+  await click('GitHub');
+  expect(host.textContent).toContain('https://github.com');
   expect(host.querySelector('a')?.href).toContain('https://github.com/settings/personal-access-tokens/');
   changeValue(field(host, 'Access token'), 'private');
-  changeValue(field(host, 'Server'), 'custom');
+  await click('Back');
+  await click('Custom server');
+  expect(field(host, 'Server type').value).toBe('gitlab');
+  changeValue(field(host, 'Server type'), 'github');
   expect(host.querySelector('input[type=password]')).toBeNull();
   changeValue(field(host, 'GitHub server URL'), 'https://enterprise.example.org');
   expect(field(host, 'Access token').value).toBe('');
@@ -131,7 +143,8 @@ it('lets the user switch between default and custom servers and resets credentia
   expect(host.textContent).toContain('isn’t configured');
   expect(host.textContent).toContain('github-callback.html?server=');
   expect(host.textContent).not.toContain('extension');
-  changeValue(field(host, 'Server'), 'default');
+  await click('Back');
+  await click('GitHub');
   expect(field(host, 'Access token').value).toBe('');
 });
 
@@ -140,7 +153,7 @@ it.each(['GitHub', 'GitLab'])(
   async (provider) => {
     vi.stubEnv('VITE_' + provider.toUpperCase() + '_CLIENT_ID', 'public-id');
     const { host, click } = await setup();
-    await click('Connect ' + provider);
+    await click(provider);
     expect(button(host, 'Sign in with ' + provider).disabled).toBe(false);
     expect(host.querySelector('input[type=password]')).toBeNull();
     expect(host.textContent).not.toMatch(/Application ID|Client ID|extension/);
@@ -150,11 +163,23 @@ it.each(['GitHub', 'GitLab'])(
       await click('Access token');
       await click('GitHub sign-in');
       expect(field(host, 'Requested access').value).toBe('');
+    } else {
+      const opt = field<HTMLInputElement>(host, 'Allow publishing changes');
+      expect(opt.checked).toBe(true);
+      await act(async () => opt.click());
+      expect(host.textContent).toContain('Read-only access');
+      await click('Access token');
+      expect(host.querySelector('a')?.href).toContain('scopes=read_api');
+      await click('GitLab sign-in');
+      expect(field<HTMLInputElement>(host, 'Allow publishing changes').checked).toBe(false);
     }
-    changeValue(field(host, 'Server'), 'custom');
+    await click('Back');
+    await click('Custom server');
+    if (provider === 'GitHub') changeValue(field(host, 'Server type'), 'github');
     changeValue(field(host, provider + ' server URL'), 'https://enterprise.example.test');
     expect(field(host, 'Access token').value).toBe('');
-    changeValue(field(host, 'Server'), 'default');
+    await click('Back');
+    await click(provider);
     if (provider === 'GitHub') expect(field(host, 'Requested access').value).toBe('repo');
     await click('Access token');
     expect(field(host, 'Access token').value).toBe('');
@@ -172,7 +197,7 @@ it.each([true, false])('offers an update before opening an outdated popup (contr
   });
   const update = vi.spyOn(offline, 'applyUpdate').mockImplementation(() => {});
   const { host, click } = await setup();
-  await click('Connect GitHub');
+  await click('GitHub');
   expect(host.textContent).not.toContain('Sign in with GitHub');
   expect(load).toHaveBeenCalledTimes(controlled ? 1 : 0);
   expect(update).not.toHaveBeenCalled();
@@ -192,7 +217,7 @@ it('allows sign-in during an unrelated update if the active shell has the callba
     engines: [],
   });
   const { host, click } = await setup();
-  await click('Connect GitHub');
+  await click('GitHub');
   expect(button(host, 'Sign in with GitHub').disabled).toBe(false);
   expect(host.textContent).not.toContain('Update and reload');
 });
@@ -209,10 +234,15 @@ it('lists a GitLab account, filters the results and switches branches without si
     .mockResolvedValue({ branches: ['draft', 'main'], defaultBranch: 'main' });
   const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
   const { host, props, click } = await setup();
-  await click('Connect GitLab');
-  changeValue(field(host, 'Server'), 'custom');
+  await click('Custom server');
   changeValue(field(host, 'GitLab server URL'), 'https://example.org/gitlab');
-  expect(host.querySelector('a')?.href).toContain('https://example.org/gitlab/-/user_settings/personal_access_tokens');
+  expect(host.querySelector('a')?.href).toContain(
+    'https://example.org/gitlab/-/user_settings/personal_access_tokens?name=Recto&scopes=api',
+  );
+  await click('GitLab sign-in');
+  expect(host.textContent).toContain('oauth-callback.html?server=https%3A%2F%2Fexample.org%2Fgitlab');
+  expect(field<HTMLInputElement>(host, 'Allow publishing changes').checked).toBe(true);
+  await click('Access token');
   changeValue(field(host, 'Access token'), 'token');
   await click('Browse repositories');
   expect(host.textContent).toContain('@user');
@@ -312,9 +342,11 @@ it('resumes the connected server, scans only on request, and forgets the account
   expect(host.textContent).toContain('Scan unavailable');
   changeValue(field(host, 'Your repositories'), 'paper.md');
   expect(names()).toEqual(['user/a']);
-  changeValue(field(host, 'Server'), 'default');
+  await act(async () => button(host, 'Back').click());
+  await act(async () => button(host, 'GitLab').click());
   expect(host.textContent).not.toContain('@test');
-  changeValue(field(host, 'Server'), 'custom');
+  await act(async () => button(host, 'Back').click());
+  await act(async () => button(host, 'Custom server').click());
   await act(async () => button(host, 'Disconnect').click());
   expect(onAccountChange).toHaveBeenLastCalledWith(undefined);
   expect(host.textContent).not.toContain('@test');
@@ -339,9 +371,8 @@ it.each(['GitHub', 'GitLab'])(
       .mockResolvedValueOnce(Response.json({}, { status: 201 }));
     const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
     const { host, props, click } = await setup();
-    await click('Connect ' + provider);
+    await click(hub ? 'GitHub' : 'Custom server');
     if (!hub) {
-      changeValue(field(host, 'Server'), 'custom');
       changeValue(field(host, 'GitLab server URL'), 'https://git.example.test/code');
     }
     changeValue(field(host, 'Access token'), 'grant');
@@ -382,7 +413,7 @@ it('keeps the created repository in the list after a failed starter commit and n
     .mockResolvedValueOnce(Response.json({ full_name: 'user/example', default_branch: 'main' }))
     .mockResolvedValueOnce(Response.json({ message: 'denied' }, { status: 403 }));
   const { host, props, click } = await setup();
-  await click('Connect GitHub');
+  await click('GitHub');
   changeValue(field(host, 'Access token'), 'grant');
   await click('Browse repositories');
   await click('New repository');

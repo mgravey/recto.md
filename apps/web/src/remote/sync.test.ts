@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { workspacePath } from '@recto/core';
 import { MemoryWorkspace } from '@recto/workspace';
 import { SnapshotStore, IsomorphicGitRepository } from '@recto/git';
-import { Provider, remoteUrl, Snapshot } from './provider.js';
+import { Provider, RemoteError, remoteUrl, Snapshot } from './provider.js';
 import { readLink, saveLink, type RemoteLink } from './storage.js';
 import { unpublishedWork } from './removal.js';
 import { inspectCopy, syncCopy } from './sync.js';
@@ -212,3 +212,85 @@ it('checks untracked files and unpushed commits including other branches before 
   await commit();
   expect(await unpublishedWork(workspace)).toEqual({ dirty: true, unpushed: true });
 });
+
+it.each(['github', 'gitlab'] as const)(
+  'creates a new %s branch at the reviewed parent and follows it for sync',
+  async (provider) => {
+    const { workspace, commit, sync, head, copy } = await setup(provider);
+    const change = await commit();
+    const newBranch = 'team/review';
+    head.mockImplementation(async (name) => {
+      if (name === newBranch) throw new RemoteError(404, 'missing');
+      return first;
+    });
+    const responses =
+      provider === 'github'
+        ? [
+            { sha: change.plan.changes[0]!.after!.oid },
+            { sha: change.plan.tree },
+            { sha: second },
+            { ref: 'refs/heads/team/review', object: { sha: second } },
+          ]
+        : [
+            { blob_id: change.plan.changes[0]!.before!.oid, last_commit_id: first },
+            { id: second, parent_ids: [first] },
+          ];
+    const send = vi.fn(async (_url: URL, _init: RequestInit) => Response.json(responses.shift()));
+    vi.stubGlobal('fetch', send);
+    await sync({ ...change, newBranch });
+    const [url, init] = send.mock.calls.at(-1)!;
+    expect(init.method).toBe('POST');
+    const body = JSON.parse(String(init.body));
+    if (provider === 'github') {
+      expect(url.pathname).toMatch(/\/git\/refs$/);
+      expect(body).toEqual({ ref: 'refs/heads/team/review', sha: second });
+    } else {
+      expect(url.pathname).toMatch(/\/repository\/commits$/);
+      expect(body).toMatchObject({ branch: newBranch, start_sha: first, force: false });
+    }
+    expect(await readLink(workspace)).toMatchObject({ branch: newBranch, remote: second, local: change.plan.head });
+    expect((await inspectCopy(copy)).plan?.changes).toEqual([]);
+    head.mockResolvedValue(second);
+    await sync('fetch');
+    expect(head).toHaveBeenLastCalledWith(newBranch);
+  },
+);
+
+it.each(['github', 'gitlab'] as const)(
+  'never updates an existing or inaccessible %s branch when asked to create one',
+  async (provider) => {
+    const { workspace, commit, sync, head } = await setup(provider);
+    const change = await commit();
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    await expect(sync({ ...change, newBranch: '../bad' })).rejects.toThrow('valid branch');
+    await expect(sync({ ...change, newBranch: 'topic/1' })).rejects.toThrow('different');
+    expect(head).not.toHaveBeenCalled();
+    await expect(sync({ ...change, newBranch: 'taken' })).rejects.toThrow('already exists');
+    head.mockResolvedValueOnce(first).mockRejectedValueOnce(new RemoteError(403, 'denied'));
+    await expect(sync({ ...change, newBranch: 'restricted' })).rejects.toThrow('denied');
+    expect(send).not.toHaveBeenCalled();
+    expect(await readLink(workspace)).toMatchObject({ branch: 'topic/1', remote: first });
+  },
+);
+
+it.each(['github', 'gitlab'] as const)(
+  'keeps the original %s destination if the final branch creation fails',
+  async (provider) => {
+    const { workspace, commit, sync, head, copy } = await setup(provider);
+    const change = await commit();
+    head.mockResolvedValueOnce(first).mockRejectedValueOnce(new RemoteError(404, 'missing'));
+    const responses =
+      provider === 'github'
+        ? [{ sha: change.plan.changes[0]!.after!.oid }, { sha: change.plan.tree }, { sha: second }]
+        : [{ blob_id: change.plan.changes[0]!.before!.oid, last_commit_id: first }];
+    const send = vi.fn(async () =>
+      responses.length ? Response.json(responses.shift()) : Response.json({ message: 'conflict' }, { status: 409 }),
+    );
+    vi.stubGlobal('fetch', send);
+    await expect(sync({ ...change, newBranch: 'review' })).rejects.toMatchObject({ status: 409 });
+    expect(send).toHaveBeenCalledTimes(provider === 'github' ? 4 : 2);
+    expect(await readLink(workspace)).toMatchObject({ branch: 'topic/1', remote: first });
+    expect((await inspectCopy(copy)).plan).toEqual(change.plan);
+  },
+);

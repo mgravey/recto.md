@@ -27,7 +27,7 @@ import {
 } from '@recto/settings';
 import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
-import { isBrowserCopy, readLink, type RemoteLink } from '../remote/storage.js';
+import { copyLabel, isBrowserCopy, readLink, type RemoteLink } from '../remote/storage.js';
 import { useEvent } from './useEvent.js';
 import { examplePaper } from '../example/project.js';
 import { addFiles, skippedDirectories } from '../add-files.js';
@@ -325,6 +325,15 @@ export function useWorkspaceDocuments({
     setUnavailableProject((project) =>
       project?.id === id ? { ...project, name: trimmed || project.handle.name } : project,
     );
+  }
+
+  function updateBrowserCopy(link: RemoteLink, token: string) {
+    setRemote({ link, token });
+    const id = workspaceIdRef.current;
+    if (!id || !remote || remote.link.branch === link.branch) return;
+    const project = link.url.slice(0, -4);
+    if (rootName === copyLabel(project, remote.link.branch))
+      void renameProject(id, copyLabel(project, link.branch)).catch(reportError);
   }
 
   async function openBrowserCopy(handle: FileSystemDirectoryHandle, token: string) {
@@ -677,6 +686,7 @@ export function useWorkspaceDocuments({
     renameProject,
     chooseFolder,
     openBrowserCopy,
+    updateBrowserCopy,
     reloadAfterPull,
     remote,
     setRemote,

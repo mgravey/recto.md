@@ -85,6 +85,10 @@ export async function listCopies() {
   return copies;
 }
 
+export function copyLabel(project: string, branch: string) {
+  return `${project.split('/').at(-1)} · ${branch}`.replace(/[^\w. ·-]/gu, '-').slice(0, 100);
+}
+
 export async function importBranch(api: Provider, branch: string, progress: (text: string) => void) {
   const remote = await api.head(branch);
   if (remote.length !== 40) throw new Error('Only SHA-1 Git repositories are supported.');
@@ -95,7 +99,7 @@ export async function importBranch(api: Provider, branch: string, progress: (tex
   const id = crypto.randomUUID();
   const directory = await root.getDirectoryHandle(id, { create: true });
   try {
-    const label = `${api.remote.project.split('/').at(-1)} · ${branch}`.replace(/[^\w. ·-]/gu, '-').slice(0, 100);
+    const label = copyLabel(api.remote.project, branch);
     const handle = await directory.getDirectoryHandle(label, { create: true });
     const workspace = new FileSystemAccessWorkspace(handle);
     const { SnapshotStore } = await import('@recto/git');

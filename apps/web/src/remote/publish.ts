@@ -1,5 +1,6 @@
 import type { SnapshotFile, SnapshotStore } from '@recto/git';
-import type { Provider } from './provider.js';
+import { newBranchError } from '../branch-name.js';
+import { RemoteError, type Provider } from './provider.js';
 
 interface Change {
   path: string;
@@ -51,9 +52,24 @@ export async function publish(
   plan: PushPlan,
   message: string,
   progress: (text: string) => void,
+  newBranch?: string,
 ) {
   if (!message.trim() || !plan.changes.length) throw new Error('A message and committed changes are required.');
+  if (newBranch !== undefined) {
+    const error = newBranchError(newBranch, branch);
+    if (error) throw new Error(error);
+  }
   if ((await api.head(branch)) !== parent) throw new Error(moved);
+  if (newBranch !== undefined) {
+    const exists = await api.head(newBranch).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof RemoteError && error.status === 404) return false;
+        throw error;
+      },
+    );
+    if (exists) throw new Error('That branch already exists. Choose another name.');
+  }
   if (api.remote.provider === 'github') {
     const tree = [];
     for (const { path, before, after } of plan.changes) {
@@ -81,6 +97,13 @@ export async function publish(
     );
     const sha = checkedId(commit.sha);
     if ((await api.head(branch)) !== parent) throw new Error(moved);
+    if (newBranch !== undefined) {
+      const ref = 'refs/heads/' + newBranch;
+      const created = await api.request<{ ref: string; object?: { sha?: string } }>('/git/refs', json({ ref, sha }));
+      if (created.ref !== ref || created.object?.sha !== sha)
+        throw new Error('Check the new branch on GitHub before retrying. Its creation could not be verified.');
+      return sha;
+    }
     const ref = branch.split('/').map(encodeURIComponent).join('/');
     await api.request(`/git/refs/heads/${ref}`, json({ sha, force: false }, 'PATCH'));
     return sha;
@@ -109,7 +132,12 @@ export async function publish(
   if ((await api.head(branch)) !== parent) throw new Error(moved);
   const result = await api.request<{ id: string; parent_ids: string[] }>(
     '/repository/commits',
-    json({ branch, commit_message: message, actions }),
+    json({
+      branch: newBranch ?? branch,
+      ...(newBranch !== undefined ? { start_sha: parent, force: false } : {}),
+      commit_message: message,
+      actions,
+    }),
   );
   if (result.parent_ids?.[0] !== parent)
     throw new Error('GitLab accepted the commit on a newer branch. Fetch and pull before continuing.');

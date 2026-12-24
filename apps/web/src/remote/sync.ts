@@ -23,7 +23,7 @@ export async function inspectCopy({ workspace, git, link }: BrowserRepository) {
 export async function syncCopy(
   copy: BrowserRepository,
   api: Provider,
-  action: 'fetch' | 'pull' | { plan: PushPlan; message: string },
+  action: 'fetch' | 'pull' | { plan: PushPlan; message: string; newBranch?: string },
   progress: (text: string) => void,
   update: (link: RemoteLink) => void,
 ) {
@@ -43,20 +43,28 @@ export async function syncCopy(
       update(link);
       throw new Error('This copy changed in another tab. Reopen sync and review the latest changes.');
     }
-    const remember = async (local: string, remote: string) => {
-      const next = { ...link, local, remote };
+    const remember = async (local: string, remote: string, branch = link.branch) => {
+      const next = { ...link, local, remote, branch };
       await saveLink(workspace, next);
       update(next);
     };
     const done = (message: string, pulled = false) => ({ message, pulled });
     if (typeof action === 'object') {
-      const { plan, message } = action;
+      const { plan, message, newBranch } = action;
       const [head] = await git.history(1);
       if (head?.oid !== plan.head || (await git.currentBranch()) !== 'main')
         throw new Error('Local commits changed. Review the changes again.');
-      const remote = await publish(api, store, link.branch, link.remote, plan, message, progress);
-      await remember(head.oid, remote);
-      return done(`Published ${remote.slice(0, 8)} on ${link.branch}.`);
+      const remote = await publish(api, store, link.branch, link.remote, plan, message, progress, newBranch);
+      const target = newBranch ?? link.branch;
+      try {
+        await remember(head.oid, remote, target);
+      } catch (cause) {
+        throw new Error(
+          `Published on ${target}, but Recto could not save the sync details. Check the branch before retrying.`,
+          { cause },
+        );
+      }
+      return done(`Published ${remote.slice(0, 8)} on ${target}.`);
     }
 
     const remote = await api.head(link.branch);

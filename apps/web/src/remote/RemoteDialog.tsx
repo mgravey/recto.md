@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Cloud, Download, FolderOpen, Github, Gitlab, Trash2, X } from 'lucide-react';
 import { isAbortError } from '@recto/core';
 import type { DocumentSnapshot } from '@recto/document';
+import { RepositoryProviders, type RepositoryEntry } from '../components/RepositoryProviders.js';
+import { suggestBranch, newBranchError } from '../branch-name.js';
 import { download } from '../hooks/useExport.js';
 import { parseRemote, remoteUrl, Provider } from './provider.js';
 import { importBranch, listCopies, type RemoteLink } from './storage.js';
 import { inspectCopy, syncCopy, type BrowserRepository } from './sync.js';
 import { AccountPanel } from './AccountPanel.js';
-import { names, serverFor, server, type Service, type Remote } from './server.js';
+import { names, publicServers, serverFor, server, type Service, type Remote } from './server.js';
 import type { ConnectedAccount } from './RepositoryList.js';
 import './remote.css';
 
 interface Props {
+  startAt?: RepositoryEntry | 'url' | undefined;
   account?: ConnectedAccount | undefined;
   onAccountChange?(account: ConnectedAccount | undefined): void;
   onRemoveCopy?(handle: FileSystemDirectoryHandle): Promise<boolean>;
@@ -27,6 +30,7 @@ function describe(error: unknown) {
 }
 
 export function RemoteDialog({
+  startAt,
   copy,
   onClose,
   onOpen,
@@ -45,7 +49,13 @@ export function RemoteDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const controller = useRef<AbortController | undefined>(undefined);
   const [url, setUrl] = useState(copy?.link.url ?? '');
-  const [service, setService] = useState<Service | undefined>(copy ? undefined : account?.host.provider);
+  const [custom, setCustom] = useState(
+    startAt === 'custom' ||
+      (!startAt && !copy && !!account && account.host.base !== publicServers[account.host.provider]),
+  );
+  const [service, setService] = useState<Service | undefined>(
+    copy || startAt === 'url' ? undefined : startAt === 'custom' ? 'gitlab' : (startAt ?? account?.host.provider),
+  );
   const [selected, setSelected] = useState<Remote>();
   const [customProvider, setCustomProvider] = useState<Service>();
   const [customBase, setCustomBase] = useState<string>();
@@ -56,6 +66,8 @@ export function RemoteDialog({
   const [copies, setCopies] = useState<Awaited<ReturnType<typeof listCopies>>>([]);
   const [inspection, setInspection] = useState<Awaited<ReturnType<typeof inspectCopy>>>();
   const [message, setMessage] = useState('');
+  const [newBranch, setNewBranch] = useState<string>();
+  const branchError = copy && newBranch !== undefined ? newBranchError(newBranch.trim(), copy.link.branch) : '';
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
@@ -67,7 +79,7 @@ export function RemoteDialog({
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    element.querySelector<HTMLInputElement>('input[type=url]')?.focus();
+    element.querySelector<HTMLInputElement>('input[type=search],input[type=url]')?.focus();
     return () => {
       controller.current?.abort();
       element.close();
@@ -81,6 +93,7 @@ export function RemoteDialog({
         .then((value) => {
           if (!active) return;
           setInspection(value);
+          setNewBranch(undefined);
           setMessage(value.head.message);
         })
         .catch((cause: unknown) => {
@@ -189,7 +202,14 @@ export function RemoteDialog({
     if (!copy) return;
     void run(async (signal) => {
       const api = new Provider(parseRemote(copy.link.url, copy.link.server), token, signal);
-      const change = action === 'push' ? { plan: plan!, message: message.trim() } : action;
+      const change =
+        action === 'push'
+          ? {
+              plan: plan!,
+              message: message.trim(),
+              ...(newBranch !== undefined ? { newBranch: newBranch.trim() } : {}),
+            }
+          : action;
       let latest = copy.link;
       let pulled = false;
       try {
@@ -224,12 +244,20 @@ export function RemoteDialog({
         <div>
           <h2 id="remote-heading">
             {service && !selected
-              ? 'Connect to ' + names[service]
+              ? custom
+                ? 'Custom server'
+                : 'Connect to ' + names[service]
               : copy
                 ? 'Sync browser copy'
                 : 'Open remote repository'}
           </h2>
-          <p>{copy ? `${copy.link.url} · ${branch}` : 'GitHub, GitLab and self-hosted servers'}</p>
+          <p>
+            {copy
+              ? `${copy.link.url} · ${copy.link.branch}`
+              : service && !custom
+                ? (fixed?.base ?? publicServers[service])
+                : 'GitHub, GitLab and self-hosted servers'}
+          </p>
         </div>
         <button className="dialog-close" disabled={locked} onClick={close} aria-label="Close repository dialog">
           <X size={17} />
@@ -239,7 +267,13 @@ export function RemoteDialog({
         {service && (
           <div className="remote-login" hidden={!!selected}>
             <AccountPanel
+              key={service}
               service={service}
+              custom={custom}
+              onServiceChange={(next) => {
+                setService(next);
+                setError('');
+              }}
               active={!selected}
               account={account}
               onAccountChange={changeAccount}
@@ -266,30 +300,31 @@ export function RemoteDialog({
           <>
             {!selected && !connected && (
               <>
-                <div className="remote-services">
-                  {(['github', 'gitlab'] as const)
-                    .filter((item) => !fixed || fixed.provider === item)
-                    .map((item) => (
-                      <button
-                        key={item}
-                        className="remote-action"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!copy) {
-                            resetChoice();
-                            setUrl('');
-                          } else {
-                            setToken('');
-                            setError('');
-                            setResult('');
-                          }
-                          setService(item);
-                        }}
-                      >
-                        {item === 'github' ? <Github size={17} /> : <Gitlab size={17} />} Connect {names[item]}
-                      </button>
-                    ))}
-                </div>
+                {fixed ? (
+                  <button
+                    className="remote-action"
+                    disabled={busy}
+                    onClick={() => {
+                      setToken('');
+                      setError('');
+                      setResult('');
+                      setService(fixed.provider);
+                    }}
+                  >
+                    {fixed.provider === 'github' ? <Github size={17} /> : <Gitlab size={17} />} Connect{' '}
+                    {names[fixed.provider]}
+                  </button>
+                ) : (
+                  <RepositoryProviders
+                    disabled={busy}
+                    onChoose={(entry) => {
+                      resetChoice();
+                      setUrl('');
+                      setCustom(entry === 'custom');
+                      setService(entry === 'custom' ? 'gitlab' : entry);
+                    }}
+                  />
+                )}
                 <div className="remote-separator">{copy ? 'or use a token' : 'or open by URL'}</div>
               </>
             )}
@@ -443,6 +478,53 @@ export function RemoteDialog({
                 {plan &&
                   (plan.changes.length ? (
                     <>
+                      <label className="field">
+                        <span>Push to</span>
+                        <select
+                          disabled={busy}
+                          value={newBranch === undefined ? 'current' : 'new'}
+                          onChange={(event) =>
+                            setNewBranch(
+                              event.target.value === 'new'
+                                ? suggestBranch(message, plan.head, [copy.link.branch])
+                                : undefined,
+                            )
+                          }
+                        >
+                          <option value="current">Current branch · {copy.link.branch}</option>
+                          <option value="new">
+                            New branch
+                            {newBranch === undefined
+                              ? ' · ' + suggestBranch(message, plan.head, [copy.link.branch])
+                              : ''}
+                          </option>
+                        </select>
+                      </label>
+                      {newBranch !== undefined && (
+                        <>
+                          <label className="field">
+                            <span>New remote branch name</span>
+                            <input
+                              disabled={busy}
+                              spellCheck={false}
+                              autoComplete="off"
+                              maxLength={200}
+                              value={newBranch}
+                              onChange={(event) => setNewBranch(event.target.value)}
+                            />
+                          </label>
+                          {branchError ? (
+                            <p className="remote-error" role="alert">
+                              {branchError}
+                            </p>
+                          ) : (
+                            <p>
+                              The original branch stays unchanged. After this push, this copy will sync with{' '}
+                              <strong>{newBranch.trim()}</strong>.
+                            </p>
+                          )}
+                        </>
+                      )}
                       <strong>
                         Push {plan.changes.length} committed file {plan.changes.length === 1 ? 'change' : 'changes'} as
                         one new commit
@@ -556,10 +638,10 @@ export function RemoteDialog({
             </button>
             <button
               className="primary"
-              disabled={busy || !plan?.changes.length || !token.trim() || !message.trim()}
+              disabled={busy || !!branchError || !plan?.changes.length || !token.trim() || !message.trim()}
               onClick={() => sync('push')}
             >
-              Push
+              {newBranch === undefined ? 'Push' : 'Create branch and push'}
             </button>
           </>
         ) : (

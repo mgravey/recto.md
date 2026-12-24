@@ -10,14 +10,14 @@ Preview your paper as you write, review changes with Git and export PDF, HTML or
 
 ## Open a remote repository
 
-1. Choose **Open remote repository** on the welcome screen or in the project menu. Choose **Connect GitHub** or **Connect GitLab**, select the default server or **Custom**, and connect to browse your repositories. You can also paste an HTTPS repository URL such as `https://github.com/octocat/Spoon-Knife`. Public projects usually work without a token.
+1. Choose **GitHub**, **GitLab** or **Custom server** on the welcome screen. From an open project, use the project menu → **Open remote repository**. If your repository list opens, choose **Back** to switch connections. You can also paste an HTTPS repository URL such as `https://github.com/octocat/Spoon-Knife`. Public projects usually work without a token.
 2. Choose a repository from your account or select **Load branches** after pasting a URL. Pick a branch and select **Open browser copy**. Recto downloads its current files and starts a separate local Git history on `main`. Reopen it offline from recent projects or the saved copies in that dialog.
 3. Edit and save. In **Settings**, set your display name and Git email before your first commit. Use **Git** to stage files and commit locally. Saving and committing never publish changes.
-4. Select **Sync repository** in the status bar or **Git → Fetch, pull or push…**. **Fetch** checks for updates without changing working files. **Pull** merges into a clean local `main`. **Push** publishes the listed committed file changes as **one new commit** on the selected remote branch. Check the destination, file list and message first. Local and remote commit IDs differ. Use a native clone for complete history or to sync an existing local folder.
+4. Select **Sync repository** in the status bar or **Git → Fetch, pull or push…**. **Fetch** checks for updates without changing working files. **Pull** merges into a clean local `main`. **Push** publishes the listed committed file changes as **one new commit** on the selected remote branch. Check the destination, file list and message first. To keep the current remote branch untouched, choose **Push to → New branch**, edit the suggested name if needed and select **Create branch and push**. This copy then follows the new remote branch. The local sync branch stays `main`. Local and remote commit IDs differ. Use a native clone for complete history or to sync an existing local folder.
 
 ### Connect an account
 
-Choose **Connect GitHub** or **Connect GitLab**. Keep the default server or choose **Custom** and enter a trusted HTTPS base address such as `https://git.example.org:8443` or `https://example.org/gitlab`. Custom servers must allow browser API requests from the Recto site.
+Choose **GitHub** for github.com or **GitLab** for gitlab.com. For an institutional GitLab, choose **Custom server**, leave **Server type** on **GitLab** and enter the trusted HTTPS base address, such as `https://gitlab.university.edu` or `https://example.org/gitlab`. Omit the group and project. Choose **Access token** to use a token from that server, or **GitLab sign-in** if you have its OAuth Application ID. GitHub Enterprise Server is also available under **Server type**. Custom servers must allow browser API requests from the Recto site.
 
 - **Provider sign-in** opens the provider’s consent screen when a shared app is configured. Review access, approve and choose a repository. No browser extension is needed. GitLab handles the exchange directly. For GitHub, a small Worker on the Recto domain exchanges the authorization code. Repository requests go straight to your provider.
 - **Access token** works on a fully static deployment. Follow the link in the dialog to create a short-lived token on your server, then paste it in Recto and select **Browse repositories**. Limit access to the repositories you need. For GitHub, choose Contents read access or read and write for publishing. For GitLab, choose `read_api` for reading or `api` for publishing.
@@ -26,7 +26,7 @@ The [public registry](./apps/web/src/remote/oauth-apps.json) includes shared Git
 
 After approval, the popup closes and your repositories appear in the original browser tab or installed Recto app. If the popup shows a second editor, close it, save your work and choose **Update ready · Reload** in Recto. If there is no update button, close all Recto tabs and app windows, reopen Recto and sign in again. Keep your site data so you retain your browser copies.
 
-GitHub OAuth requests full access to public and private repositories by default. Choose a narrower option for public work. GitLab starts with read access. Select **Allow publishing changes** before signing in to create repositories or push. Each self-hosted server needs its own registration for shared sign-in.
+GitHub OAuth requests full access to public and private repositories by default. Choose a narrower option for public work. GitLab preselects **Allow publishing changes** for creating repositories and pushing edits. Clear it before signing in for read-only access. Reconnect to change a previous grant. Token setup also requests write access by default. Saving or committing locally never pushes automatically. Each self-hosted server needs its own registration for shared sign-in.
 
 ### Find or create a project
 

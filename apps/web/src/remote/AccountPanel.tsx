@@ -10,16 +10,17 @@ import { RepositoryList, type AccountActions, type ConnectedAccount } from './Re
 interface Props extends AccountActions {
   account: ConnectedAccount | undefined;
   service: Service;
+  custom: boolean;
+  onServiceChange(service: Service): void;
   fixed?: Server | undefined;
   onBack(): void;
   onSettingsChange(): void;
 }
 
 export function AccountPanel(props: Props) {
-  const { fixed, service, busy, onBack, onSettingsChange } = props;
+  const { fixed, service, busy, custom, onBack, onSettingsChange } = props;
   const saved = !fixed && props.account?.host.provider === service ? props.account.host.base : undefined;
-  const [custom, setCustom] = useState(!!saved && saved !== publicServers[service]);
-  const [address, setAddress] = useState(custom ? saved! : '');
+  const [address, setAddress] = useState(custom && saved && saved !== publicServers[service] ? saved : '');
   const base = fixed?.base ?? (custom ? address : publicServers[service]);
   let host: Server | undefined;
   try {
@@ -32,21 +33,16 @@ export function AccountPanel(props: Props) {
       <button className="remote-text" disabled={busy} onClick={onBack}>
         <ArrowLeft size={14} /> Back
       </button>
-      {!fixed && (
+      {!fixed && custom && (
         <label className="field">
-          <span>Server</span>
+          <span>Server type</span>
           <select
             disabled={busy}
-            value={custom ? 'custom' : 'default'}
-            onChange={(event) => {
-              setCustom(event.target.value === 'custom');
-              onSettingsChange();
-            }}
+            value={service}
+            onChange={(event) => props.onServiceChange(event.target.value as Service)}
           >
-            <option value="default">{new URL(publicServers[service]).host} (default)</option>
-            <option value="custom">
-              Custom · {service === 'gitlab' ? 'self-hosted GitLab' : 'GitHub Enterprise Server'}
-            </option>
+            <option value="gitlab">GitLab · institutional or self-hosted</option>
+            <option value="github">GitHub Enterprise Server</option>
           </select>
         </label>
       )}
@@ -58,7 +54,7 @@ export function AccountPanel(props: Props) {
             disabled={busy}
             spellCheck={false}
             autoComplete="off"
-            placeholder={service === 'gitlab' ? 'https://code.example.org/gitlab' : 'https://github.example.org'}
+            placeholder={service === 'gitlab' ? 'https://gitlab.university.edu' : 'https://github.example.org'}
             value={base}
             onChange={(event) => {
               setAddress(event.target.value);
@@ -67,7 +63,12 @@ export function AccountPanel(props: Props) {
           />
         </label>
       )}
-      {!fixed && custom && <p>Use a trusted HTTPS server that allows browser requests from {location.origin}.</p>}
+      {!fixed && custom && (
+        <p>
+          Enter the trusted HTTPS base URL, including any installation prefix. Leave out the group and project. The
+          server must allow browser requests from {location.origin}.
+        </p>
+      )}
       {host ? (
         <SignIn key={String(custom) + base} {...props} host={host} />
       ) : (
@@ -158,7 +159,7 @@ function SignIn(props: Props & { host: Server }) {
   const shared = sharedClient(host);
   const [client, setClient] = useState(() => shared || (github ? '' : savedGitlabId(host)));
   const [token, setToken] = useState('');
-  const [permission, setPermission] = useState(false);
+  const [permission, setPermission] = useState(true);
   const [githubScope, setGithubScope] = useState<GitHubScope>('repo');
   const [oauth, setOauth] = useState(Boolean(client));
   const [setup, setSetup] = useState(!client);
@@ -222,7 +223,6 @@ function SignIn(props: Props & { host: Server }) {
             if (oauth) return;
             onSettingsChange();
             setToken('');
-            setPermission(false);
             setOauth(true);
           }}
         >
@@ -235,7 +235,6 @@ function SignIn(props: Props & { host: Server }) {
           onClick={() => {
             if (!oauth) return;
             onSettingsChange();
-            setPermission(false);
             setOauth(false);
           }}
         >
@@ -263,15 +262,22 @@ function SignIn(props: Props & { host: Server }) {
               </label>
             ))
           ) : (
-            <label className="remote-permission">
-              <input
-                disabled={busy}
-                type="checkbox"
-                checked={permission}
-                onChange={(event) => setPermission(event.target.checked)}
-              />
-              Allow publishing changes (api access)
-            </label>
+            <>
+              <label className="remote-permission">
+                <input
+                  disabled={busy}
+                  type="checkbox"
+                  checked={permission}
+                  onChange={(event) => setPermission(event.target.checked)}
+                />
+                Allow publishing changes (api access)
+              </label>
+              <p>
+                {permission
+                  ? 'GitLab grants read and write API access across your accessible projects and groups. Recto publishes edits only when you push.'
+                  : 'Read-only access. You can edit locally and reconnect with publishing enabled to push.'}
+              </p>
+            </>
           )}
           {!shared &&
             (github ? (
@@ -307,8 +313,9 @@ function SignIn(props: Props & { host: Server }) {
                     . Never enter a client secret.
                   </p>
                   <p>
-                    Turn off Confidential, select <code>read_api</code> and optionally <code>api</code>, and register
-                    this exact redirect URI.
+                    Turn off Confidential. Select <code>read_api</code> and <code>api</code> for publishing, then
+                    register this exact redirect URI. For an app with only <code>read_api</code>, turn off publishing
+                    above.
                   </p>
                   <code className="remote-callback">{callbackUrl(host)}</code>
                   <label className="field">
@@ -331,7 +338,10 @@ function SignIn(props: Props & { host: Server }) {
       ) : (
         <>
           <p>
-            Connect without registering an application. Choose a short-lived token with only the permissions you need.
+            {github
+              ? 'Connect without registering an application.'
+              : 'Sign in to GitLab on this server with your usual account, including institutional SSO if needed. Create a personal access token there or choose GitLab sign-in above if you have an Application ID.'}{' '}
+            Choose a short-lived token with only the permissions you need.
           </p>
           <label className="remote-permission">
             <input
@@ -349,7 +359,9 @@ function SignIn(props: Props & { host: Server }) {
             and paste it here.{' '}
             {github
               ? 'Choose the repositories and Contents access you need.'
-              : 'Choose read_api for reading or api for publishing.'}
+              : permission
+                ? 'Choose api to create repositories and push changes.'
+                : 'Choose read_api to browse without publishing.'}
           </p>
           <label className="field">
             <span>Access token</span>

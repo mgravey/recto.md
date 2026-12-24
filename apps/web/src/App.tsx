@@ -52,6 +52,7 @@ import { SourceEditor } from './components/SourceEditor.js';
 import { Preview } from './components/Preview.js';
 import { decodeFragment } from './components/preview-utils.js';
 import { ProjectSwitcher, RecentProjects } from './components/ProjectSwitcher.js';
+import { RepositoryProviders, type RepositoryEntry } from './components/RepositoryProviders.js';
 import { WorkspaceFileActions } from './components/WorkspaceFileActions.js';
 import { WorkspaceTree } from './components/WorkspaceTree.js';
 import { DocumentOutline } from './components/DocumentOutline.js';
@@ -159,7 +160,7 @@ export function App() {
 function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
   const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
-  const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync'>();
+  const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync' | 'url' | RepositoryEntry>();
   const [account, setAccount] = useState<ConnectedAccount>();
   const openRemote = browserStorageAvailable() ? () => setRemoteDialog('open') : undefined;
   const localPicker = 'showDirectoryPicker' in window;
@@ -231,6 +232,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     remote,
     setRemote,
     openBrowserCopy,
+    updateBrowserCopy,
     reloadAfterPull,
     openFile,
     openWorkspaceLink,
@@ -1805,15 +1807,23 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                     Open folder
                   </button>
                 )}
-                {!workspace && openRemote && (
+                {!workspace && openRemote && account && (
                   <button className="try-example" onClick={openRemote}>
-                    <GitBranch size={16} /> Open remote repository
+                    <Cloud size={16} /> Repositories · @{account.username}
                   </button>
                 )}
                 <button className="try-example" onClick={() => changeMode(true)}>
                   <BookOpen size={16} /> Try an example
                 </button>
               </div>
+              {!workspace && openRemote && (
+                <div className="welcome-remote">
+                  <RepositoryProviders home onChoose={setRemoteDialog} />
+                  <button className="welcome-repo-link" onClick={() => setRemoteDialog('url')}>
+                    Open by URL or from a saved copy
+                  </button>
+                </div>
+              )}
               {!workspace && (
                 <RecentProjects
                   projects={recentProjects}
@@ -2185,6 +2195,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       {remoteDialog && (
         <Suspense fallback={null}>
           <RemoteDialog
+            startAt={remoteDialog === 'open' || remoteDialog === 'sync' ? undefined : remoteDialog}
             account={account}
             onAccountChange={(next) => {
               if (remote?.token && remote.token === account?.credential && remote.token !== next?.credential)
@@ -2213,7 +2224,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             onOpen={openBrowserCopy}
             onUpdate={(link, token) => {
               if (!token && remote?.token === account?.credential) setAccount(undefined);
-              setRemote({ link, token });
+              updateBrowserCopy(link, token);
             }}
             onRefresh={async (pulled) => {
               await repo.refresh();

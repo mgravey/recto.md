@@ -185,3 +185,9 @@
   color: var(--danger);
   flex: none;
 }
+.remote-providers .remote-action {
+  flex: 1 1 105px;
+}
+.remote-providers .remote-action:last-child {
+  flex-basis: 135px;
+}

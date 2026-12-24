@@ -1,5 +1,6 @@
 import { memo, useState, type ReactNode } from 'react';
 import { Check, GitBranch, GitCommitHorizontal, GitCompare, RefreshCw, Undo2, X } from 'lucide-react';
+import { suggestBranch } from '../branch-name.js';
 import type { WorkspacePath } from '@recto/core';
 import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@recto/git';
 
@@ -61,6 +62,7 @@ export const GitPanel = memo(function GitPanel({
       </div>
     );
   const changed = status.filter((item) => item.state !== 'unmodified');
+  const suggestion = suggestBranch(message.trim() || changed[0]?.path || 'edits', history[0]?.oid ?? '', branches);
   const candidates = branches.filter((branch) => branch !== currentBranch);
   const selected = selectedBranch || candidates[0] || '';
   return (
@@ -100,7 +102,14 @@ export const GitPanel = memo(function GitPanel({
           aria-label="New branch name"
           value={newBranch}
           onChange={(event) => setNewBranch(event.target.value)}
-          placeholder="new-branch"
+          placeholder={suggestion}
+          onFocus={(event) => {
+            if (!newBranch) {
+              setNewBranch(suggestion);
+              const input = event.currentTarget;
+              requestAnimationFrame(() => input.select());
+            }
+          }}
         />
         <button
           disabled={!newBranch.trim()}
