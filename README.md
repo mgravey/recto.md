@@ -125,7 +125,7 @@ The deployment target is `https://recto.md/`. GitHub Actions checks, builds and 
 
 Commit `.recto/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
 
-For simultaneous writing, see the [two-person editing proposal](./COLLABORATION.md). It describes sharing one document over WebRTC while the host keeps control of the project and saves. Live editing is still in planning.
+The [two-person editing proposal](./COLLABORATION.md) covers writers on different home networks. Recto would try a direct WebRTC connection using Cloudflare STUN. If that fails, both writers could opt into an encrypted Cloudflare TURN relay. Only the host could save to the project. Live editing is still in planning.
 
 ## Working with AI agents
 

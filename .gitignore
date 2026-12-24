@@ -129,11 +129,12 @@ Adobe After Effects Auto-Save/
 # Disposable host and guest browser profiles for two-person editing tests
 /.recto-collaboration-profiles/
 
-# Local OAuth secrets, Worker output and previous sign-in downloads
+# Local OAuth and TURN secrets, Worker output and previous sign-in downloads
 .dev.vars
 .dev.vars.*
 .wrangler/
 /workers/github-oauth/secrets*.json
+/workers/pairing/secrets*.json
 /gitlab-oauth-credentials*.json
 /recto-github-sign-in*.zip
 /recto-github-sign-in/
