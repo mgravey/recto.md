@@ -150,6 +150,7 @@
 }
 .together .brand-mark {
   width: 64px;
+  height: auto;
   margin-right: 0;
 }
 .together [role='alert'] {

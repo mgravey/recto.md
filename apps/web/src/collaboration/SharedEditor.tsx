@@ -1,18 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, showPanel, type PanelConstructor } from '@codemirror/view';
 import { markdown } from '@codemirror/lang-markdown';
 import { yCollab } from 'y-codemirror.next';
 import { UndoManager } from 'yjs';
-import { workspacePath } from '@recto/core';
-import { DocumentSession } from '@recto/document';
-import DOMPurify from 'dompurify';
 import { sourceSetup } from '../components/source-setup.js';
-import { usePreviewRender } from '../hooks/usePreviewRender.js';
 import { MAX_SOURCE, type SharedDraft } from './draft.js';
 import { pointerLayer } from './pointers.js';
+import { visualMarkdown } from './visual-markdown.js';
+import './visual-markdown.css';
 
-const empty = [] as const;
 const access = (locked: boolean) => [EditorState.readOnly.of(locked), EditorView.editable.of(!locked)];
 
 const tooLarge = StateEffect.define<null>();
@@ -54,40 +51,33 @@ function guardEdits(draft: SharedDraft) {
   });
 }
 
-// This editor has exactly one source of transactions. No React string writes or project undo stack.
-export function SharedEditor({
-  draft,
-  locked,
-  pointers = true,
-}: {
-  draft: SharedDraft;
-  locked: boolean;
-  pointers?: boolean;
-}) {
-  const parent = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | undefined>(undefined);
-  const editing = useMemo(() => new Compartment(), []);
-  useLayoutEffect(() => {
-    const undoManager = new UndoManager(draft.text, { trackedOrigins: new Set() });
-    const undo = (redo: boolean) => {
-      if (view.current && !readOnly(view.current.state, draft)) {
-        if (redo) undoManager.redo();
-        else undoManager.undo();
-      }
-      return true;
-    };
-    const editor = new EditorView({
-      parent: parent.current!,
+// Each pane writes incremental changes to the same Y.Text. A single undo manager
+// tracks both local bindings and lives as long as the source editor.
+function mountEditors(draft: SharedDraft, parent: HTMLDivElement) {
+  const undoManager = new UndoManager(draft.text, { trackedOrigins: new Set() });
+  const editing = new Compartment();
+  let visual: EditorView | undefined;
+  function undo(redo: boolean) {
+    if (!readOnly(source.state, draft)) {
+      if (redo) undoManager.redo();
+      else undoManager.undo();
+    }
+    return true;
+  }
+  function createPane(root: HTMLDivElement, rich: boolean) {
+    return new EditorView({
+      parent: root,
       doc: draft.text.toString(),
       extensions: [
         editing.of(access(true)),
         warning,
         guardEdits(draft),
-        EditorView.contentAttributes.of({ 'aria-label': 'Shared Markdown source' }),
+        EditorView.contentAttributes.of({ 'aria-label': rich ? 'Shared visual editor' : 'Shared Markdown source' }),
         EditorView.domEventHandlers({
           // yCollab's own native history handler writes straight into Yjs.
           beforeinput: (_, editor) => readOnly(editor.state, draft),
           blur: () => {
+            undoManager.stopCapturing();
             draft.awareness.setLocalStateField('cursor', null);
           },
         }),
@@ -96,7 +86,7 @@ export function SharedEditor({
           { key: 'Mod-Shift-z', run: () => undo(true) },
           { key: 'Mod-y', run: () => undo(true) },
         ]),
-        sourceSetup,
+        rich ? visualMarkdown : sourceSetup,
         markdown(),
         EditorView.lineWrapping,
         EditorView.theme(
@@ -111,113 +101,96 @@ export function SharedEditor({
           { dark: document.documentElement.dataset.theme === 'dark' },
         ),
         yCollab(draft.text, draft.awareness, { undoManager }),
+        // Follow local typing in the opposite pane without moving its selection.
+        EditorView.updateListener.of(({ view, selectionSet, state }) => {
+          if (!selectionSet || !view.hasFocus || !visual) return;
+          const other = rich ? source : visual;
+          other.dispatch({ effects: EditorView.scrollIntoView(state.selection.main.head) });
+        }),
       ],
     });
-    view.current = editor;
-    const historyKey = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        (event.target as Element | null)?.closest?.('input, textarea, select, dialog')
-      )
-        return;
-      const key = event.key.toLowerCase();
-      if (key === 'z' || key === 'y') {
-        event.preventDefault();
-        undo(key === 'y' || event.shiftKey);
+  }
+  const source = createPane(parent, false);
+  const historyKey = (event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      !(event.metaKey || event.ctrlKey) ||
+      event.altKey ||
+      (event.target as Element | null)?.closest?.('input, textarea, select, dialog')
+    )
+      return;
+    const key = event.key.toLowerCase();
+    if (key === 'z' || key === 'y') {
+      event.preventDefault();
+      undo(key === 'y' || event.shiftKey);
+    }
+  };
+  window.addEventListener('keydown', historyKey);
+  return {
+    configure(root: HTMLDivElement | null, locked: boolean, pointers: boolean) {
+      if (root && !visual) {
+        visual = createPane(root, true);
+        visual.dispatch({ effects: EditorView.scrollIntoView(source.state.selection.main.head) });
+      } else if (!root && visual) {
+        visual.destroy();
+        visual = undefined;
       }
-    };
-    window.addEventListener('keydown', historyKey);
-    return () => {
+      for (const pane of [source, visual]) {
+        pane?.dispatch({
+          effects: editing.reconfigure([access(locked), pointers && !locked ? pointerLayer(draft) : []]),
+        });
+      }
+    },
+    editAt(offset: number) {
+      if (!visual || readOnly(visual.state, draft)) return;
+      const anchor = Math.min(offset, visual.state.doc.length);
+      visual.focus();
+      visual.dispatch({ selection: { anchor }, scrollIntoView: true });
+    },
+    destroy() {
       window.removeEventListener('keydown', historyKey);
-      view.current = undefined;
-      editor.destroy();
+      visual?.destroy();
+      source.destroy();
       undoManager.destroy();
-    };
-  }, [draft, editing]);
+    },
+  };
+}
+
+export function SharedEditor({
+  draft,
+  locked,
+  pointers = true,
+  visual = false,
+  visualAnchor,
+}: {
+  draft: SharedDraft;
+  locked: boolean;
+  pointers?: boolean;
+  visual?: boolean;
+  visualAnchor?: number | undefined;
+}) {
+  const sourceRoot = useRef<HTMLDivElement>(null);
+  const visualRoot = useRef<HTMLDivElement>(null);
+  const editors = useRef<ReturnType<typeof mountEditors> | undefined>(undefined);
   useLayoutEffect(() => {
-    view.current?.dispatch({
-      effects: editing.reconfigure([access(locked), pointers && !locked ? pointerLayer(draft) : []]),
-    });
-  }, [locked, pointers, draft, editing]);
-  return <div ref={parent} className="shared-source" />;
-}
-
-// Constrain even same-origin resource attributes. Preview markup from a peer must be inert.
-export function safePreview(html: string) {
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: [
-      'article',
-      'header',
-      'section',
-      'div',
-      'span',
-      'p',
-      'h1',
-      'h2',
-      'h3',
-      'h4',
-      'h5',
-      'h6',
-      'em',
-      'i',
-      'b',
-      'strong',
-      'sup',
-      'sub',
-      's',
-      'del',
-      'ins',
-      'pre',
-      'code',
-      'kbd',
-      'br',
-      'hr',
-      'ul',
-      'ol',
-      'li',
-      'blockquote',
-      'table',
-      'thead',
-      'tbody',
-      'th',
-      'tr',
-      'td',
-      'caption',
-      'figure',
-      'figcaption',
-      'dl',
-      'dt',
-      'dd',
-    ],
-    ALLOWED_ATTR: [],
-    ALLOW_ARIA_ATTR: false,
-    ALLOW_DATA_ATTR: false,
-  });
-}
-
-export function SharedPreview({ source, extension }: { source: string; extension: string }) {
-  const [delayed, setDelayed] = useState(source);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDelayed(source), 160);
-    return () => window.clearTimeout(timer);
-  }, [source]);
-  const previewSnapshot = useMemo(
-    () => new DocumentSession(workspacePath('draft.' + extension), delayed).snapshot(),
-    [delayed, extension],
+    const mounted = mountEditors(draft, sourceRoot.current!);
+    editors.current = mounted;
+    return () => {
+      editors.current = undefined;
+      mounted.destroy();
+    };
+  }, [draft]);
+  useLayoutEffect(() => {
+    editors.current?.configure(visualRoot.current, locked, pointers);
+  }, [draft, locked, pointers, visual]);
+  useLayoutEffect(() => {
+    if (visual && visualAnchor !== undefined) editors.current?.editAt(visualAnchor);
+  }, [draft, visual, visualAnchor]);
+  return (
+    <>
+      <div ref={sourceRoot} className="shared-source" />
+      {visual && <div ref={visualRoot} className="shared-visual" />}
+    </>
   );
-  const [error, setError] = useState<unknown>();
-  const { rendered, renderedCurrent } = usePreviewRender({
-    previewSnapshot,
-    workspace: undefined,
-    citations: empty,
-    allowRemoteResources: false,
-    baseSource: undefined,
-    reportError: setError,
-  });
-  const html = useMemo(() => safePreview(rendered?.html ?? ''), [rendered]);
-  if (error && !renderedCurrent) return <p role="alert">This version could not be rendered.</p>;
-  return <article className="shared-paper" dangerouslySetInnerHTML={{ __html: html }} />;
 }

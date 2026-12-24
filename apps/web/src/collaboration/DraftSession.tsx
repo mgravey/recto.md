@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { diffLines } from 'diff';
-import { Download, Eye, MousePointer2, Save } from 'lucide-react';
+import { Download, Eye, MousePointer2, PenLine, Save } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark.js';
 import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
 import { useEvent } from '../hooks/useEvent.js';
 import type { HostDocument } from './Collaboration.js';
-import { SharedEditor, SharedPreview } from './SharedEditor.js';
+import { SharedEditor } from './SharedEditor.js';
+import { SharedPreview } from './SharedPreview.js';
 import { validateSource, type SharedDraft, type DraftSnapshot } from './draft.js';
 
 export function downloadSource(source: string, extension: 'md' | 'qmd') {
@@ -88,7 +89,8 @@ export function DraftSession({
 }: Props) {
   const starting = Boolean(landing);
   const offlineGuest = hasOfflineGuest();
-  const [preview, setPreview] = useState(false);
+  const [pane, setPane] = useState<{ mode: 'source' | 'visual' | 'preview'; anchor?: number }>({ mode: 'visual' });
+  const locked = state.paused || state.finished;
   const [pointers, setPointers] = useState(true);
   const [baseline, setBaseline] = useState(host?.source ?? '');
   const [review, setReview] = useState<{ finish: boolean; source: string }>();
@@ -210,7 +212,19 @@ export function DraftSession({
               <MousePointer2 />
               Pointers
             </button>
-            <button aria-pressed={preview} onClick={() => setPreview(!preview)}>
+            <button
+              aria-pressed={pane.mode === 'visual'}
+              onClick={() => setPane({ mode: pane.mode === 'visual' ? 'source' : 'visual' })}
+              title="Show or hide the visual editor beside the Markdown source"
+            >
+              <PenLine />
+              Visual
+            </button>
+            <button
+              aria-pressed={pane.mode === 'preview'}
+              onClick={() => setPane({ mode: pane.mode === 'preview' ? 'visual' : 'preview' })}
+              title="Preview the rendered document. Click text to edit it in Visual."
+            >
               <Eye />
               Preview
             </button>
@@ -247,11 +261,21 @@ export function DraftSession({
         </section>
       )}
       {!starting && (
-        <div className={'together-panes' + (preview ? ' split' : '')}>
-          <SharedEditor draft={draft} pointers={pointers} locked={state.paused || state.finished} />
-          {preview && (
+        <div className={'together-panes' + (pane.mode === 'source' ? '' : ' split')}>
+          <SharedEditor
+            draft={draft}
+            pointers={pointers}
+            locked={locked}
+            visual={pane.mode === 'visual'}
+            visualAnchor={pane.anchor}
+          />
+          {pane.mode === 'preview' && (
             <PaneErrorBoundary label="Shared preview">
-              <SharedPreview source={state.source} extension={state.extension} />
+              <SharedPreview
+                source={state.source}
+                extension={state.extension}
+                onEdit={locked ? undefined : (anchor) => setPane({ mode: 'visual', anchor })}
+              />
             </PaneErrorBoundary>
           )}
         </div>

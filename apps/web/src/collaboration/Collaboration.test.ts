@@ -27,7 +27,7 @@ vi.mock('./transport.js', () => ({
     host(manual: boolean) {
       this.options.onState({
         phase: manual ? 'manual' : 'waiting',
-        invite: 'https://recto.md/join.html#hidden',
+        invite: 'https://recto.md/join.html#hidden' + (manual ? '.offer' : ''),
         manual,
       });
     }
@@ -55,10 +55,13 @@ vi.mock('./transport.js', () => ({
 }));
 
 vi.mock('./SharedEditor.js', () => ({
-  SharedEditor: ({ draft, locked }: { draft: SharedDraft; locked: boolean }) => {
+  SharedEditor: ({ draft, locked, visual }: { draft: SharedDraft; locked: boolean; visual: boolean }) => {
     editors.set(draft.awareness.getLocalState()?.user.name, draft);
-    return locked ? 'Read only' : 'Editing';
+    return locked ? 'Read only' : visual ? 'Editing both panes' : 'Editing';
   },
+}));
+
+vi.mock('./SharedPreview.js', () => ({
   SharedPreview: () => 'Text preview',
 }));
 
@@ -190,8 +193,14 @@ it('keeps the review immutable and saves the final acknowledged text after pausi
   const { host, guest, edit, save, onClose, synced } = await pair();
   expect(guest.textContent).not.toContain(project.path);
   expect(guest.textContent).not.toContain('Review & save');
+  expect(guest.textContent).toContain('Editing both panes');
+  click(button(guest, 'Visual'));
+  expect(guest.textContent).not.toContain('Editing both panes');
+  expect(guest.querySelector('.together-panes.split')).toBeNull();
   click(button(guest, 'Preview'));
   expect(guest.textContent).toContain('Text preview');
+  click(button(guest, 'Visual'));
+  expect(guest.textContent).toContain('Editing both panes');
   await edit(' reviewed');
   click(button(host, 'Review & save'));
   await edit(' later');
@@ -239,6 +248,67 @@ it('retains the local recovery copy when a guarded write fails, and refuses to r
   click(next.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!);
   expect(button(next, 'Create invitation').disabled).toBe(true);
   expect(next.textContent).toContain('Download and compare');
+});
+
+it('shares only the complete private invitation on request and the manual answer as text', async () => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  const canShare = vi.fn().mockReturnValue(true);
+  vi.stubGlobal('navigator', { share, canShare });
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  changeValue(field(host, 'Display name'), 'Ana');
+  click(button(host, 'Create invitation'));
+  expect(share).not.toHaveBeenCalled();
+  await act(async () => button(host, 'Share invitation').click());
+  expect(share).toHaveBeenNthCalledWith(1, { url: 'https://recto.md/join.html#hidden' });
+  click(button(host, 'Cancel'));
+  click(button(host, 'Pair manually'));
+  await act(async () => button(host, 'Share invitation').click());
+  expect(share).toHaveBeenNthCalledWith(2, { url: 'https://recto.md/join.html#hidden.offer' });
+  const guest = mountUi(createElement(Collaboration, { invitation: '#manual' })).host;
+  click(button(guest, 'Join'));
+  await act(async () => button(guest, 'Share response').click());
+  expect(share).toHaveBeenNthCalledWith(3, { text: 'response' });
+  expect(canShare).toHaveBeenCalledWith({ text: 'response' });
+});
+
+it('cancels the native menu quietly and keeps copying available after a share error', async () => {
+  const share = vi
+    .fn()
+    .mockRejectedValueOnce({ name: 'AbortError' })
+    .mockRejectedValueOnce({ name: 'NotAllowedError' });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { share, clipboard: { writeText } });
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Create invitation'));
+  await act(async () => button(host, 'Share invitation').click());
+  expect(host.textContent).not.toContain('Sharing failed');
+  await act(async () => button(host, 'Share invitation').click());
+  expect(host.textContent).toContain('Sharing failed');
+  expect(writeText).not.toHaveBeenCalled();
+  await act(async () => button(host, 'Copy invitation').click());
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(field(host, 'Invitation').value);
+  expect(host.textContent).toContain('Copied');
+});
+
+it('keeps the copy control when the system has no compatible share target', () => {
+  const share = vi.fn();
+  for (const navigator of [
+    {},
+    { share, canShare: () => false },
+    {
+      share,
+      canShare: () => {
+        throw new Error();
+      },
+    },
+  ]) {
+    vi.stubGlobal('navigator', navigator);
+    const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+    click(button(host, 'Pair manually'));
+    expect(host.querySelector('[aria-label="Share invitation"]')).toBeNull();
+    expect(button(host, 'Copy invitation').disabled).toBe(false);
+  }
+  expect(share).not.toHaveBeenCalled();
 });
 
 it('provides manual copy and paste plus explicit relay consent on a failed automatic attempt', () => {

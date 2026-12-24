@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Check, Copy, Download, LockKeyhole, UserPlus, UsersRound, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Check, Copy, Download, LockKeyhole, Share, UserPlus, UsersRound, X } from 'lucide-react';
+import { isAbortError } from '@recto/core';
 import { BrandMark } from '../components/BrandMark.js';
 import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
@@ -37,9 +38,32 @@ function Card({ children }: { children: ReactNode }) {
   );
 }
 
-function CopyBox({ label, text }: { label: string; text: string }) {
+function ShareBox({ label, text }: { label: 'Invitation' | 'Response'; text: string }) {
   const [message, setMessage] = useState('');
+  const [sharing, setSharing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const payload = useMemo(() => {
+    if (typeof navigator.share !== 'function') return;
+    // Keep the private fragment intact. Manual answers are opaque text.
+    const data: ShareData = label === 'Invitation' ? { url: text } : { text };
+    try {
+      if (!navigator.canShare || navigator.canShare(data)) return data;
+    } catch {
+      // Some platforms reject long manual offers. Copy remains available.
+    }
+  }, [label, text]);
+  const share = async () => {
+    if (!payload || sharing) return;
+    setMessage('');
+    setSharing(true);
+    try {
+      await navigator.share(payload);
+    } catch (error) {
+      if (!isAbortError(error)) setMessage('Sharing failed. Use Copy ' + label.toLowerCase() + ' instead.');
+    } finally {
+      setSharing(false);
+    }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -64,7 +88,18 @@ function CopyBox({ label, text }: { label: string; text: string }) {
         />
       </label>
       <div className="together-actions">
-        <button className="primary" onClick={() => void copy()}>
+        {payload && (
+          <button
+            className="primary"
+            disabled={sharing}
+            onClick={() => void share()}
+            aria-label={'Share ' + label.toLowerCase()}
+          >
+            <Share />
+            Share
+          </button>
+        )}
+        <button className={payload ? undefined : 'primary'} onClick={() => void copy()}>
           <Copy />
           Copy {label.toLowerCase()}
         </button>
@@ -84,7 +119,7 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
           <p>
             Send this link privately to one person. It expires after ten minutes. Create a separate link for each guest.
           </p>
-          <CopyBox key={pair.invite} label="Invitation" text={pair.invite} />
+          <ShareBox key={pair.invite} label="Invitation" text={pair.invite} />
           {pair.manual ? (
             <>
               <label>
@@ -109,7 +144,7 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
         <>
           <h2>Reply to the host</h2>
           <p>Send this response back privately, then keep the tab open to compare codes.</p>
-          <CopyBox label="Response" text={pair.answer} />
+          <ShareBox label="Response" text={pair.answer} />
         </>
       )}
       {pair.phase === 'approve' && (
@@ -132,7 +167,10 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
           <h2>
             Compare codes with <bdi>{pair.peer}</bdi>
           </h2>
-          <p>Call the other writer or use a separate trusted channel. Cancel if the codes differ.</p>
+          <p>
+            Anyone with the link can choose that name. Compare this code by phone or in a separate trusted chat before
+            sharing the draft. Cancel if the codes differ.
+          </p>
           <strong className="together-code">{pair.code}</strong>
           {pair.verified ? (
             <p role="status">Waiting for the other writer to confirm…</p>

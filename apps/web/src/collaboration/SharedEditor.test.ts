@@ -6,7 +6,8 @@ import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { MAX_SOURCE, SharedDraft } from './draft.js';
-import { SharedEditor, SharedPreview, safePreview } from './SharedEditor.js';
+import { SharedEditor } from './SharedEditor.js';
+import { SharedPreview, safePreview } from './SharedPreview.js';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -36,9 +37,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function editor(locked = false) {
-  act(() => root.render(createElement(SharedEditor, { draft, locked })));
+function editor(locked = false, visual = false, visualAnchor?: number) {
+  act(() => root.render(createElement(SharedEditor, { draft, locked, visual, visualAnchor })));
   return EditorView.findFromDOM(container.querySelector<HTMLElement>('.cm-editor')!)!;
+}
+
+function visualEditor() {
+  return EditorView.findFromDOM(container.querySelector<HTMLElement>('.shared-visual .cm-editor')!)!;
 }
 
 function shortcut(target: EventTarget, key: string, shiftKey = false) {
@@ -65,6 +70,57 @@ function historyInput(view: EditorView, inputType: string) {
 }
 
 describe('SharedEditor', () => {
+  it('syncs both panes immediately and keeps local undo across pane switches and remote edits', () => {
+    const source = editor(false, true);
+    const visual = visualEditor();
+    const changed = vi.fn();
+    draft.doc.on('update', changed);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    source.focus();
+    source.dispatch({ changes: { from: 0, insert: '# ' }, selection: { anchor: 2 } });
+    expect(visual.state.doc.toString()).toBe('# one\ntwo');
+    expect(changed).toHaveBeenCalledTimes(1);
+    visual.focus();
+    visual.dispatch({ changes: { from: 6, to: 9, insert: '**two**' }, selection: { anchor: 10 } });
+    expect(draft.awareness.getLocalState()?.cursor.head).toEqual(Y.createRelativePositionFromTypeIndex(draft.text, 10));
+    expect(source.state.doc.toString()).toBe('# one\n**two**');
+    expect(changed).toHaveBeenCalledTimes(2);
+    draft.doc.transact(() => draft.text.insert(5, ' peer'), 'peer');
+    expect(visual.state.doc.toString()).toBe('# one peer\n**two**');
+    expect(visual.state.doc.eq(source.state.doc)).toBe(true);
+    expect(editor()).toBe(source);
+    expect(container.querySelector('.shared-visual')).toBeNull();
+    shortcut(source.contentDOM, 'z');
+    expect(draft.source()).toBe('# one peer\r\ntwo');
+    editor(false, true);
+    expect(visualEditor()).not.toBe(visual);
+    shortcut(visualEditor().contentDOM, 'z', true);
+    expect(draft.source()).toBe('# one peer\r\n**two**');
+    expect(visualEditor().state.doc.eq(source.state.doc)).toBe(true);
+  });
+
+  it('starts editing at a preview offset and applies pause, history and size guards to Visual', () => {
+    const source = editor(false, true, 5);
+    const visual = visualEditor();
+    expect(visual.state.selection.main.head).toBe(5);
+    expect(document.activeElement).toBe(visual.contentDOM);
+    const paste = 'x'.repeat(MAX_SOURCE - visual.state.doc.length);
+    visual.dispatch({ changes: { from: 0, insert: paste }, userEvent: 'input.paste' });
+    expect(container.querySelector('.shared-visual [role=alert]')?.textContent).toContain('Edit skipped');
+    visual.dispatch({ changes: { from: 0, insert: 'A' } });
+    draft.pause(true);
+    visual.dispatch({ changes: { from: 0, insert: 'B' } });
+    shortcut(visual.contentDOM, 'z');
+    historyInput(visual, 'historyUndo');
+    expect(draft.source()).toBe('Aone\r\ntwo');
+    editor(true, true);
+    expect(visualEditor()).toBe(visual);
+    expect(visual.contentDOM.getAttribute('contenteditable')).toBe('false');
+    draft.doc.transact(() => draft.text.insert(0, 'peer '), 'peer');
+    expect(visual.state.doc.toString()).toBe('peer Aone\ntwo');
+    expect(source.state.doc.eq(visual.state.doc)).toBe(true);
+  });
+
   it('undoes only local edits and retains the peer change and the host line endings', () => {
     const view = editor();
     expect(view.state.doc.toString()).toBe('one\ntwo');
