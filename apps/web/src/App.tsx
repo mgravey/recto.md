@@ -36,6 +36,7 @@ import {
   Save,
   Search,
   Settings2,
+  UsersRound,
   X,
 } from 'lucide-react';
 import { isAbortError, type SourceRange, type WorkspacePath } from '@recto/core';
@@ -102,6 +103,9 @@ import { usePaneNavigation } from './hooks/usePaneNavigation.js';
 import { useReview } from './hooks/useReview.js';
 import { useDocumentHistory, isHistoryShortcut } from './hooks/useDocumentHistory.js';
 import { useHistoryPreview } from './hooks/useHistoryPreview.js';
+import type { HostDocument } from './collaboration/Collaboration.js';
+
+const Collaboration = lazy(() => import('./collaboration/Collaboration.js'));
 
 const VisualEditor = lazy(() =>
   import('./components/VisualEditor.js').then((module) => ({ default: module.VisualEditor })),
@@ -158,6 +162,7 @@ export function App() {
 }
 
 function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
+  const [sharing, setSharing] = useState<HostDocument>();
   const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
   const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync' | RepositoryEntry>();
@@ -210,6 +215,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     if (!isAbortError(error)) setNotice(errorMessage(error));
   }, []);
   const {
+    operations,
     workspace,
     rootName,
     entries,
@@ -292,10 +298,11 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       },
     ),
   });
+  const { paused, track } = operations;
   const resolvedCitations = useResolvedCitations({
     source: snapshot?.source,
     local: projectCitations,
-    enabled: settings.resolveRemoteCitations,
+    enabled: !paused && settings.resolveRemoteCitations,
     setNotice,
   });
   const citations = resolvedCitations.citations;
@@ -327,6 +334,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     reportError,
   });
   const { git, gitStatus, gitBase, setGitBase } = repo;
+  const refreshRepository = track(repo.refresh);
   const saveDocumentEvent = useEvent(() => saveDocument());
   const applyReviewedSource = useEvent((source: string, origin: 'review') => applySource(source, origin));
   const showReview = useEvent(() => {
@@ -377,8 +385,8 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const commentState = useComments({
     workspace,
     workspaceId: workspaceIdRef.current,
-    session,
-    snapshot,
+    session: paused ? undefined : session,
+    snapshot: paused ? undefined : snapshot,
     selection: selectedRange,
     reviewing: Boolean(review) || historyPreview.active,
     git,
@@ -499,8 +507,8 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     handleCommentSelection(range);
   });
   const { rendered, renderedAnimatedSvgs, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
-    previewSnapshot,
-    workspace,
+    previewSnapshot: paused ? undefined : previewSnapshot,
+    workspace: paused ? undefined : workspace,
     workspacePaths,
     citations,
     citationStatuses: resolvedCitations.statuses,
@@ -539,12 +547,12 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   }, [detachedViewerRoot, snapshot?.path]);
 
   useEffect(() => {
-    if (!settings.autosave || !snapshot?.dirty || commentState.busy) return;
+    if (paused || !settings.autosave || !snapshot?.dirty || commentState.busy) return;
     const timer = window.setTimeout(() => {
       void saveDocument().catch(reportError);
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [settings.autosave, snapshot, workspace, fileVersion, commentState.busy, saveDocument, reportError]);
+  }, [paused, settings.autosave, snapshot, workspace, fileVersion, commentState.busy, saveDocument, reportError]);
 
   useEffect(() => {
     if (example || !snapshot?.dirty || rootName === 'No folder open') return;
@@ -580,7 +588,14 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     fileVersionRef,
     setFileVersion,
     autoReload: settings.reloadExternalChanges,
-    paused: example || remoteDialog === 'sync' || Boolean(review) || historyPreview.active || commentState.busy,
+    detectOnly: Boolean(sharing),
+    paused:
+      example ||
+      (paused && !sharing) ||
+      remoteDialog === 'sync' ||
+      Boolean(review) ||
+      historyPreview.active ||
+      commentState.busy,
     setNotice,
     onReload: (reloaded, version) => setNotice({ reloaded, version }),
   });
@@ -696,16 +711,16 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         return opened !== undefined && opened === activeSession.current;
       }),
     inbox: () => inbox,
-  });
+  }).map((tool) => ({ ...tool, run: track(tool.run) }));
   const agentConsent = useAgentConsent(reportError);
   const agentFolderId = workspace && !remote ? workspaceIdRef.current : undefined;
   const allowedAgentFolder = agentConsent.folders.find(({ id }) => id === agentFolderId);
   const agentActivation = useAgentActivationPrompt({
-    enabled: Boolean(workspace && agentFolderId && agentConsent.loaded && !allowedAgentFolder),
+    enabled: !paused && Boolean(workspace && agentFolderId && agentConsent.loaded && !allowedAgentFolder),
     workspace,
   });
   const agent = useAgentChannel({
-    enabled: Boolean(allowedAgentFolder),
+    enabled: !paused && Boolean(allowedAgentFolder),
     workspace,
     inbox,
     lockName: agentFolderId,
@@ -723,7 +738,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       ...agentTools.filter((tool) => agent.active || !tool.requiresAgentChannel),
       agentStateTool(() => ({ ...agentState, inbox: agent.inbox.length })),
     ],
-    Boolean(workspace) && !example,
+    Boolean(workspace) && !example && !paused,
     workspace,
   );
   const canAskAgent = agent.active && Boolean(snapshot) && !review && !historyPreview.active;
@@ -773,6 +788,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
 
   // Cmd/Ctrl+S and Cmd/Ctrl+F outside CodeMirror (which handles and prevents them itself), including the detached viewer.
   const handleShortcut = useEvent((event: KeyboardEvent) => {
+    if (paused) return;
     const historyAction = isHistoryShortcut(event);
     if (historyAction && historyCommand(historyAction)) {
       event.preventDefault();
@@ -820,7 +836,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const openGitPanel = useCallback(() => setInspector('git'), []);
   const afterAiCommit = useEvent(() => {
     repo.setCommitMessage('');
-    void repo.refresh().catch(reportError);
+    void refreshRepository().catch(reportError);
   });
   const {
     commitDialog,
@@ -892,7 +908,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   }, [commentsInteractive, resetCommentSelection]);
   const voiceShortcut = useMemo(() => voiceShortcutHint(), []);
   const handleVoiceKeyDown = useEvent((event: KeyboardEvent) => {
-    if (!settings.aiVoiceComments || !snapshotRef.current || review || historyPreview.active) return;
+    if (paused || !settings.aiVoiceComments || !snapshotRef.current || review || historyPreview.active) return;
     if (event.key === 'Escape' && voiceState.phase !== 'idle') {
       event.preventDefault();
       voiceHoldStart.current = undefined;
@@ -1098,7 +1114,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     historyPreview.close();
     setInspector((current) => (current === next ? undefined : next));
     if (next === 'citations') void loadCitations();
-    if (next === 'git') void repo.refresh().catch(reportError);
+    if (next === 'git') void refreshRepository().catch(reportError);
   };
 
   function closeInspector() {
@@ -1397,6 +1413,70 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     if (activeSession.current === session) await reviewState.compare(suggestionBranch);
   };
 
+  const startSharing = async () => {
+    const workspaceId = workspaceIdRef.current;
+    if (!workspaceId || !session) {
+      setNotice('Reopen the project with browser storage available to write together.');
+      return;
+    }
+    if (session.snapshot().dirty || commentState.legacy.current.length) {
+      if (!window.confirm('Save the current document before sharing its source?')) return;
+    }
+    if (commentWriteBusy.current || exports.isBusy() || !operations.pause()) {
+      setNotice('Wait for the current project action to finish before sharing.');
+      return;
+    }
+    let opened = false;
+    try {
+      // Join the ordinary save queue even for clean files, to verify the disk baseline.
+      const saved = await saveDocument();
+      if (!saved || session !== activeSession.current || workspaceId !== workspaceIdRef.current) return;
+      if (session.snapshot().dirty || session.snapshot().revision !== saved.revision || !fileVersionRef.current) {
+        setNotice('The document changed. Save it before starting a shared draft.');
+        return;
+      }
+      resetReview();
+      reattachViewer();
+      setFindOpen(false);
+      setInspector(undefined);
+      setNotice(undefined);
+      let revision = saved.revision;
+      let version = fileVersionRef.current;
+      setSharing({
+        path: saved.path,
+        workspaceId,
+        source: saved.source,
+        async save(source) {
+          if (workspaceId !== workspaceIdRef.current || session !== activeSession.current)
+            throw new Error('The original project is no longer open.');
+          const result = await saveDocument({ session, revision, version, source });
+          if (!result || !fileVersionRef.current)
+            throw new Error('The project changed. Download this draft before comparing the versions.');
+          revision = result.revision;
+          version = fileVersionRef.current;
+        },
+      });
+      opened = true;
+    } finally {
+      if (!opened) operations.resume();
+    }
+  };
+
+  if (paused && !sharing) return <p role="status">Preparing the document for sharing…</p>;
+  if (sharing)
+    return (
+      <Suspense fallback={<p role="status">Opening the shared editor…</p>}>
+        <Collaboration
+          host={sharing}
+          conflict={Boolean(conflict) || externalChanges.blocked}
+          onClose={() => {
+            setSharing(undefined);
+            operations.resume();
+          }}
+        />
+      </Suspense>
+    );
+
   const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => (
     <button
       onClick={() => toggleInspector(panel)}
@@ -1437,6 +1517,23 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             {snapshot?.dirty && <CircleDot size={13} aria-label="Unsaved" />}
           </div>
           <div className="top-actions">
+            {!example && snapshot && /\.(md|qmd)$/i.test(snapshot.path) && (
+              <button
+                title="Write together"
+                aria-label="Write together"
+                disabled={
+                  operations.busy ||
+                  Boolean(review || remoteDialog || commitDialog || conflict) ||
+                  historyPreview.active ||
+                  commentState.busy ||
+                  exports.busy ||
+                  voiceState.phase !== 'idle'
+                }
+                onClick={() => void startSharing().catch(reportError)}
+              >
+                <UsersRound size={17} />
+              </button>
+            )}
             {account && openRemote && !example && (
               <button onClick={openRemote} title={'Repositories · @' + account.username} aria-label="Your repositories">
                 <Cloud size={17} />
@@ -2006,15 +2103,15 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                     dirty={snapshot?.dirty ?? false}
                     message={repo.commitMessage}
                     setMessage={repo.setCommitMessage}
-                    onStage={repo.stage}
-                    onCommit={repo.createCommit}
-                    onRefresh={repo.refreshPanel}
-                    onCheckout={checkoutBranch}
-                    onCreateBranch={repo.createBranch}
-                    onRenameBranch={repo.renameBranch}
-                    onDeleteBranch={repo.deleteBranch}
-                    onMerge={mergeBranch}
-                    onCompare={reviewState.compare}
+                    onStage={track(repo.stage)}
+                    onCommit={track(repo.createCommit)}
+                    onRefresh={track(repo.refreshPanel)}
+                    onCheckout={track(checkoutBranch)}
+                    onCreateBranch={track(repo.createBranch)}
+                    onRenameBranch={track(repo.renameBranch)}
+                    onDeleteBranch={track(repo.deleteBranch)}
+                    onMerge={track(mergeBranch)}
+                    onCompare={track(reviewState.compare)}
                     onError={reportError}
                   />
                 )}
@@ -2234,10 +2331,10 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               if (!token && remote?.token === account?.credential) setAccount(undefined);
               updateBrowserCopy(link, token);
             }}
-            onRefresh={async (pulled) => {
+            onRefresh={track(async (pulled: boolean) => {
               await repo.refresh();
               if (pulled) await reloadAfterPull();
-            }}
+            })}
           />
         </Suspense>
       )}

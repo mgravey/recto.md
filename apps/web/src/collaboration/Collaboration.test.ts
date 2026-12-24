@@ -1,0 +1,322 @@
+// @vitest-environment jsdom
+import { webcrypto } from 'node:crypto';
+import { IDBFactory } from 'fake-indexeddb';
+import { act, createElement } from 'react';
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { button, changeValue, click, field, mountUi } from '../../test/ui-test-utils.js';
+import Collaboration from './Collaboration.js';
+import type { PairState } from './transport.js';
+import type { SharedDraft } from './draft.js';
+import { listDrafts } from './journal.js';
+
+const { peers, editors } = vi.hoisted(() => ({
+  peers: [] as {
+    name: string;
+    onState(pair: PairState): void;
+    onChannel(channel: RTCDataChannel): void;
+  }[],
+  editors: new Map<string, SharedDraft>(),
+}));
+
+vi.mock('./transport.js', () => ({
+  isManualInvite: (fragment: string) => fragment === '#manual',
+  PairTransport: class {
+    constructor(private options: (typeof peers)[number]) {
+      peers.push(options);
+    }
+    host(manual: boolean) {
+      this.options.onState({
+        phase: manual ? 'manual' : 'waiting',
+        invite: 'https://recto.md/join.html#hidden',
+        manual,
+      });
+    }
+    join(fragment: string) {
+      this.options.onState(
+        fragment === '#manual'
+          ? { phase: 'manual', manual: true, answer: 'response' }
+          : { phase: 'connecting', manual: false },
+      );
+    }
+    answer(text: string) {
+      this.options.onState({ phase: 'verify', manual: true, code: text });
+    }
+    approve() {
+      this.options.onState({ phase: 'verify', manual: false, code: '654 321' });
+    }
+    verify() {
+      this.options.onState({ phase: 'verify', manual: false, verified: true });
+    }
+    relay() {
+      this.options.onState({ phase: 'connecting', manual: false, relayPending: true });
+    }
+    close() {}
+  },
+}));
+
+vi.mock('./SharedEditor.js', () => ({
+  SharedEditor: ({ draft, locked }: { draft: SharedDraft; locked: boolean }) => {
+    editors.set(draft.awareness.getLocalState()?.user.name, draft);
+    return locked ? 'Read only' : 'Editing';
+  },
+  SharedPreview: () => 'Text preview',
+}));
+
+class Pipe extends EventTarget {
+  readyState = 'open';
+  bufferedAmount = 0;
+  peer!: Pipe;
+  onmessage?: (e: { data: unknown }) => void;
+  send(data: unknown) {
+    queueMicrotask(() => this.peer.onmessage?.({ data }));
+  }
+  close() {
+    this.readyState = 'closed';
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+});
+afterAll(() => {
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+});
+afterEach(() => {
+  editors.clear();
+  peers.length = 0;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const project = { path: 'secret/paper.qmd', workspaceId: 'local', source: 'First\r\n🌱' };
+async function settle(condition: () => boolean) {
+  for (let i = 0; i < 120 && !condition(); i++)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  expect(condition()).toBe(true);
+}
+async function pair() {
+  const save = vi.fn().mockResolvedValue(undefined);
+  const onClose = vi.fn();
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save }, onClose })).host;
+  const guest = mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
+  click(button(host, 'Create invitation'));
+  expect(field(host, 'Invitation').value).not.toContain('secret');
+  click(button(guest, 'Join'));
+  act(() => peers[0]!.onState({ phase: 'approve', peer: 'Guest', manual: false }));
+  click(button(host, 'Approve'));
+  expect(host.textContent).toContain('654 321');
+  click(button(host, 'Codes match'));
+  expect(host.textContent).toContain('Waiting for the other writer');
+  expect(guest.textContent).not.toContain('First');
+  expect(editors.size).toBe(0);
+  const a = new Pipe(),
+    b = new Pipe();
+  a.peer = b;
+  b.peer = a;
+  act(() => {
+    for (const [index, pipe] of [a, b].entries()) {
+      peers[index]!.onState({ phase: 'connected', manual: false, route: 'Direct' });
+      peers[index]!.onChannel(pipe as unknown as RTCDataChannel);
+    }
+  });
+  const synced = () => editors.size === 2 && [...editors.values()].every((d) => d.getSnapshot().synced);
+  await settle(synced);
+  const remote = editors.get('Guest')!;
+  const edit = async (text: string) => {
+    act(() => {
+      remote.text.insert(remote.text.length, text);
+    });
+    await settle(synced);
+  };
+  return { host, guest, edit, save, onClose, synced };
+}
+
+it('keeps the review immutable and saves the final acknowledged text after pausing both replicas', async () => {
+  const { host, guest, edit, save, onClose, synced } = await pair();
+  expect(guest.textContent).not.toContain(project.path);
+  expect(guest.textContent).not.toContain('Review & save');
+  click(button(guest, 'Preview'));
+  expect(guest.textContent).toContain('Text preview');
+  await edit(' reviewed');
+  click(button(host, 'Review & save'));
+  await edit(' later');
+  expect(host.textContent).toContain('More edits have arrived');
+  click(button(host, 'Save reviewed version'));
+  await settle(() => !host.querySelector('dialog'));
+  expect(save).toHaveBeenCalledWith(project.source + ' reviewed');
+  expect(guest.textContent).toContain('Unsaved changes');
+  click(button(host, 'Finish'));
+  await settle(synced);
+  expect(guest.textContent).toContain('Read only');
+  click(button(host, 'Cancel'));
+  await settle(synced);
+  expect(guest.textContent).toContain('Editing');
+  click(button(host, 'Finish'));
+  await settle(synced);
+  click(button(host, 'Save and finish'));
+  await settle(() => onClose.mock.calls.length === 1);
+  expect(save).toHaveBeenLastCalledWith(project.source + ' reviewed later');
+  expect(guest.textContent).toContain('Saved by host');
+  expect(guest.textContent).toContain('The session ended');
+  click(button(guest, 'Leave'));
+  click(button(guest, 'Leave session'));
+  await settle(() => guest.textContent.includes('Session closed'));
+  expect(await listDrafts()).toHaveLength(0);
+});
+
+it('retains the local recovery copy when a guarded write fails, and refuses to resume over changed text', async () => {
+  const { host, edit, save, onClose } = await pair();
+  await edit(' keep this');
+  save.mockRejectedValueOnce(new Error('Outside change'));
+  click(button(host, 'Review & save'));
+  click(button(host, 'Save reviewed version'));
+  await act(async () => {});
+  expect(host.textContent).toContain('Outside change');
+  click(button(host, 'Cancel'));
+  expect(button(host, 'Review & save').disabled).toBe(true);
+  click(button(host, 'Finish'));
+  click(button(host, 'End without saving'));
+  await settle(() => onClose.mock.calls.length === 1);
+  const recovery = (await listDrafts()).find((r) => r.host)!;
+  expect(recovery.source).toBe(project.source + ' keep this');
+  const next = mountUi(createElement(Collaboration, { host: { ...project, source: 'external edit', save } })).host;
+  await settle(() => next.textContent.includes(recovery.id.slice(0, 8)));
+  click(next.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!);
+  expect(button(next, 'Create invitation').disabled).toBe(true);
+  expect(next.textContent).toContain('Download and compare');
+});
+
+it('provides manual copy and paste plus explicit relay consent on a failed automatic attempt', () => {
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  const guest = mountUi(createElement(Collaboration, { invitation: '#manual' })).host;
+  click(button(host, 'Pair manually'));
+  click(button(guest, 'Join'));
+  changeValue(field(host, 'Paste their response'), field(guest, 'Response').value);
+  click(button(host, 'Connect'));
+  expect(host.textContent).toContain('response');
+  click(button(host, 'Cancel'));
+  changeValue(field(host, 'Display name'), 'Ana');
+  click(button(host, 'Create invitation'));
+  expect(peers[2]!.name).toBe('Ana');
+  act(() => peers[2]!.onState({ phase: 'failed', manual: false, relayAvailable: true, error: 'Direct failed' }));
+  expect(host.textContent).toContain('Retry direct');
+  click(button(host, 'Use encrypted relay'));
+  expect(host.textContent).toContain('Waiting for both writers');
+  expect(host.querySelector('iframe')).toBeNull();
+  const relayChallenge = crypto.randomUUID();
+  act(() => peers[2]!.onState({ phase: 'connecting', manual: false, relayChallenge }));
+  expect(host.querySelector('iframe')?.src).toBe(new URL('api/pair/verify#' + relayChallenge, location.href).href);
+  act(() => peers[2]!.onState({ phase: 'connecting', manual: false, relaySubmitted: true }));
+  expect(host.querySelector('iframe')).toBeNull();
+  expect(host.textContent).toContain('Waiting for both relay checks');
+});
+
+it('reserves one place per invitation, ignores stale connections and keeps other manual answers intact', () => {
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Create invitation'));
+  click(button(host, 'Pair manually'));
+  changeValue(field(host, 'Paste their response'), 'response in progress');
+  for (let i = 2; i < 7; i++) click(button(host, 'Invite writer'));
+  expect(peers).toHaveLength(7);
+  expect(host.textContent).toContain('All 8 places');
+  expect(host.textContent).not.toContain('Invite writer');
+
+  const third = host.querySelector('[aria-label="Connection 3"]')!;
+  click(button(third, 'Cancel invitation'));
+  click(button(host, 'Invite writer'));
+  const abandoned = new Pipe();
+  act(() => {
+    peers[2]!.onState({ phase: 'failed', manual: false, error: 'Old invitation failed' });
+    peers[2]!.onChannel(abandoned as unknown as RTCDataChannel);
+  });
+  expect(abandoned.readyState).toBe('closed');
+  expect(host.textContent).not.toContain('Old invitation failed');
+
+  const stalled = new Pipe();
+  stalled.peer = new Pipe();
+  act(() => {
+    peers[0]!.onState({ phase: 'connected', manual: false, peer: 'Jo', route: 'Direct' });
+    peers[0]!.onChannel(stalled as unknown as RTCDataChannel);
+  });
+  expect(field(host, 'Paste their response').value).toBe('response in progress');
+  expect(host.textContent).toContain('Waiting for the guest to sync');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  click(button(host, 'Remove guest'));
+  expect(stalled.readyState).toBe('closed');
+  expect(host.textContent).toContain('Invite writer');
+  expect(host.textContent).toContain('Editing');
+});
+
+it('shows live membership and per-guest routes and removes only the chosen writer', async () => {
+  const { host, guest, edit } = await pair();
+  click(button(host, 'Invite writer'));
+  const visitor = mountUi(createElement(Collaboration, { invitation: '#second' })).host;
+  changeValue(field(visitor, 'Display name'), 'Kim');
+  click(button(visitor, 'Join'));
+  const a = new Pipe(),
+    b = new Pipe();
+  a.peer = b;
+  b.peer = a;
+  act(() => {
+    for (const [index, pipe] of [a, b].entries()) {
+      peers[2 + index]!.onState({ phase: 'connected', manual: false, route: 'Relayed', peer: index ? 'Host' : 'Kim' });
+      peers[2 + index]!.onChannel(pipe as unknown as RTCDataChannel);
+    }
+  });
+  await settle(() => editors.size === 3 && [...editors.values()].every((d) => d.getSnapshot().synced));
+  for (const tab of [host, guest, visitor]) {
+    expect(tab.querySelectorAll('.together-writers li')).toHaveLength(3);
+    expect(tab.querySelector('.together-writers')?.textContent).toContain('Kim');
+    expect(button(tab, 'Pointers').getAttribute('aria-pressed')).toBe('true');
+  }
+  click(button(guest, 'Pointers'));
+  expect(button(guest, 'Pointers').getAttribute('aria-pressed')).toBe('false');
+  expect(host.textContent).toContain('Direct');
+  expect(host.textContent).toContain('Relayed');
+  expect(visitor.textContent).not.toContain('Invite writer');
+  expect(guest.querySelector('[aria-label="Remove Kim"]')).toBeNull();
+  vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  click(button(host, 'Remove Kim'));
+  expect(a.readyState).toBe('open');
+  click(button(host, 'Remove Kim'));
+  await settle(
+    () =>
+      visitor.textContent.includes('The session ended') && guest.querySelectorAll('.together-writers li').length === 2,
+  );
+  expect(host.textContent).not.toContain('Relayed');
+  editors.delete('Kim');
+  await edit(' still working');
+  expect(editors.get('Host')!.source()).toBe(project.source + ' still working');
+});
+
+it('keeps the host journal when a guest disconnects while the final save is in flight', async () => {
+  const { host, edit, save, synced, onClose } = await pair();
+  await edit(' final');
+  let done!: () => void;
+  save.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  );
+  click(button(host, 'Finish'));
+  await settle(synced);
+  click(button(host, 'Save and finish'));
+  act(() => peers[0]!.onState({ phase: 'reconnecting', manual: false }));
+  expect(host.textContent).toContain('A guest is offline');
+  await act(async () => done());
+  await settle(() => onClose.mock.calls.length === 1);
+  const local = (await listDrafts()).find((r) => r.host);
+  expect(local?.savedSource).toBe(project.source + ' final');
+});

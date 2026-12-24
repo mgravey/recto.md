@@ -1,0 +1,666 @@
+import * as Y from 'yjs';
+import { Awareness } from 'y-protocols/awareness';
+import { DraftChannel, UPDATE, VECTOR } from './draft-channel.js';
+import { deleteDraft, saveDraft, type DraftRecord } from './journal.js';
+import {
+  cursor,
+  distinctWriter,
+  readRoster,
+  remoteId,
+  updatePresence,
+  updateRoster,
+  user,
+  validSlot,
+  writer,
+  type Writer,
+} from './draft-presence.js';
+
+export { writerName, MAX_WRITERS, type Writer } from './draft-presence.js';
+
+interface Options {
+  onDeparture?: (slot: number, error?: string, name?: string) => void;
+  alias: string;
+  host?: { source: string; workspaceId: string; path: string } | undefined;
+  recovered?: DraftRecord | undefined;
+}
+
+export interface DraftSnapshot {
+  id: string | undefined;
+  key: string | undefined;
+  extension: 'md' | 'qmd';
+  source: string;
+  ready: boolean;
+  connected: boolean;
+  synced: boolean;
+  paused: boolean;
+  finished: boolean;
+  saved: boolean;
+  stored: boolean;
+  storageError: string | undefined;
+  error: string | undefined;
+  peer: string | undefined;
+  writers: Writer[];
+  self: number;
+}
+
+export const MAX_SOURCE = 2 * 1024 * 1024;
+const INVALID = 'Incompatible shared draft. Reconnect using the same version of Recto.';
+const WRONG_DRAFT = 'These drafts do not match. Recover the same draft on both devices or download your copy.';
+
+export function validateSource(source: string) {
+  if (source.length > MAX_SOURCE) throw new Error('Write together supports documents up to 2 million characters.');
+  if (/\r(?!\n)/.test(source) || (source.includes('\r') && /(?<!\r)\n/.test(source))) {
+    throw new Error('Write together requires consistent LF or CRLF line endings.');
+  }
+}
+
+async function digest(source: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+
+function validDigest(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(value);
+}
+
+function count(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function applySource(doc: Y.Doc, data: Uint8Array, origin?: DraftChannel) {
+  // CodeMirror only inserts plain text. Reject attributes, embeds, nested objects and other shared types.
+  for (const struct of Y.decodeUpdate(data).structs) {
+    if (
+      struct instanceof Y.Item &&
+      ((struct.parent !== null && String(struct.parent) !== 'source') ||
+        struct.parentSub !== null ||
+        !(
+          struct.content instanceof Y.ContentDeleted ||
+          (struct.content instanceof Y.ContentString && !struct.content.str.includes('\r'))
+        ))
+    )
+      throw new Error(INVALID);
+  }
+  Y.applyUpdate(doc, data, origin);
+}
+
+interface Ack {
+  sent: number;
+  received: number;
+  hash: string;
+  pause: number;
+}
+
+interface Link {
+  slot: number;
+  channel: DraftChannel;
+  writer?: Writer;
+  sent: number;
+  received: number;
+  pauseSequence: number;
+  remoteAck?: Ack;
+}
+
+/** One host document, one verified link per guest. Every link starts with
+ * its own state-vector exchange, including on reconnect. */
+export class SharedDraft {
+  readonly doc = new Y.Doc();
+  readonly text = this.doc.getText('source');
+  readonly awareness: Awareness;
+  private readonly subscribers = new Set<() => void>();
+  private readonly host: DraftRecord['host'];
+  private snapshot: DraftSnapshot;
+  private readonly links = new Map<number, Link>();
+  private readonly onDeparture: Options['onDeparture'];
+  private self: Writer;
+  private crlf: boolean;
+  private seed = '';
+  private savedDigest = '';
+  private savedSource = '';
+  private readonly prepared: Promise<void>;
+  private disposed = false;
+
+  private currentDigest = '';
+  private validation = 0;
+  private localVersion = 0;
+  private storedVersion = 0;
+  private journalVersion = 0;
+  private writing: Promise<void> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor({ host, alias, recovered, onDeparture }: Options) {
+    this.host = host && { workspaceId: host.workspaceId, path: host.path };
+    this.self = writer(host ? 0 : 1, alias);
+    this.onDeparture = onDeparture;
+    const id = recovered?.id ?? (host ? crypto.randomUUID() : undefined);
+    // Each new guest tab owns a journal, even when several share one browser profile.
+    // Keep supporting legacy guest:<draft> keys when recovering existing records.
+    const key = host ? 'host:' + id : recovered?.key;
+    const guestKey = 'guest:' + id;
+    const validGuestKey =
+      key === guestKey || (key?.startsWith(guestKey + ':') && /^[0-9a-f-]{36}$/.test(key.slice(guestKey.length + 1)));
+    const source = recovered?.source ?? host?.source ?? '';
+    validateSource(source);
+    this.crlf = recovered?.crlf ?? source.includes('\r\n');
+    this.savedSource = recovered?.savedSource ?? host?.source ?? '';
+    if (recovered) {
+      if (
+        !id ||
+        (host ? key !== recovered.key : !validGuestKey) ||
+        !validDigest(recovered.seed) ||
+        !validDigest(recovered.savedDigest) ||
+        Boolean(host) !== Boolean(recovered.host) ||
+        (host &&
+          (host.path !== recovered.host?.path ||
+            host.workspaceId !== recovered.host.workspaceId ||
+            host.source !== recovered.savedSource))
+      ) {
+        this.doc.destroy();
+        throw new Error(WRONG_DRAFT);
+      }
+      applySource(this.doc, recovered.state);
+      if (this.source() !== recovered.source) {
+        this.doc.destroy();
+        throw new Error('This recovery copy is damaged. Download the text to keep a copy.');
+      }
+      this.journalVersion = recovered.version;
+      this.seed = recovered.seed;
+      this.savedDigest = recovered.savedDigest;
+    } else if (host) {
+      this.text.insert(0, source.replaceAll('\r\n', '\n'));
+    }
+    this.snapshot = {
+      id,
+      key,
+      source,
+      extension: recovered?.extension ?? (host?.path.toLowerCase().endsWith('.qmd') ? 'qmd' : 'md'),
+      ready: Boolean(id),
+      connected: false,
+      synced: false,
+      paused: false,
+      finished: false,
+      saved: Boolean(host && host.source === source),
+      stored: Boolean(recovered),
+      storageError: undefined,
+      error: undefined,
+      peer: undefined,
+      self: this.self.id,
+      writers: [this.self],
+    };
+    this.prepared =
+      host && !recovered
+        ? digest(source).then((hash) => {
+            this.seed = this.savedDigest = hash;
+          })
+        : Promise.resolve();
+    this.awareness = new Awareness(this.doc);
+    this.awareness.setLocalStateField('user', user(this.self));
+    this.awareness.on('update', this.presence);
+    this.doc.on('update', this.changed);
+    globalThis.addEventListener?.('pagehide', this.onHide);
+  }
+
+  getSnapshot = (): DraftSnapshot => this.snapshot;
+  subscribe = (callback: () => void) => {
+    this.subscribers.add(callback);
+    return () => {
+      this.subscribers.delete(callback);
+    };
+  };
+
+  private patch(change: Partial<DraftSnapshot>) {
+    if (this.disposed) return;
+    this.snapshot = { ...this.snapshot, ...change };
+    for (const subscriber of this.subscribers) subscriber();
+  }
+
+  source() {
+    const source = this.text.toString();
+    return this.crlf ? source.replaceAll('\n', '\r\n') : source;
+  }
+
+  get usesCRLF() {
+    return this.crlf;
+  }
+
+  connect(rtc: RTCDataChannel, slot = this.host ? 1 : 0) {
+    if (
+      this.disposed ||
+      this.snapshot.finished ||
+      rtc.readyState !== 'open' ||
+      !validSlot(slot) ||
+      (this.host ? slot === 0 : slot !== 0)
+    ) {
+      rtc.close();
+      return;
+    }
+    this.disconnect(slot);
+    // A guest can send its hello while the host's initial digest is still
+    // being computed. Never send a vector ahead of our own hello.
+    let introduced = false;
+    let earlyHello: Record<string, unknown> | undefined;
+    const link: Link = {
+      slot,
+      sent: 0,
+      received: 0,
+      pauseSequence: 0,
+      channel: new DraftChannel(
+        rtc,
+        (m) => {
+          if (introduced) this.control(link, m);
+          else if (!earlyHello && m.type === 'hello') earlyHello = m;
+          else throw new Error(INVALID);
+        },
+        (kind, data) => this.binary(link, kind, data),
+        () => this.disconnect(slot),
+        (e) => this.reject(link, e),
+      ),
+    };
+    this.links.set(slot, link);
+    this.patch({ connected: true, synced: false, error: undefined });
+    void this.prepared
+      .then(() => {
+        if (this.links.get(slot) !== link) return;
+        link.channel.send({
+          type: 'hello',
+          version: 2,
+          host: Boolean(this.host),
+          slot: this.host ? slot : undefined,
+          name: this.self.name,
+          id: this.snapshot.id,
+          seed: this.seed,
+          crlf: this.crlf,
+          extension: this.snapshot.extension,
+          savedDigest: this.savedDigest,
+        });
+        introduced = true;
+        if (earlyHello && this.links.get(slot) === link) this.hello(link, earlyHello);
+      })
+      .catch((e) => this.reject(link, e));
+  }
+
+  private hello(link: Link, m: Record<string, unknown>) {
+    if (link.writer || m.host !== !this.host || m.version !== 2 || typeof m.name !== 'string') throw new Error(INVALID);
+    if (m.id !== undefined) {
+      if (
+        typeof m.id !== 'string' ||
+        !/^[0-9a-f-]{36}$/.test(m.id) ||
+        !validDigest(m.seed) ||
+        !validDigest(m.savedDigest) ||
+        typeof m.crlf !== 'boolean' ||
+        (m.extension !== 'md' && m.extension !== 'qmd')
+      )
+        throw new Error(INVALID);
+      if (this.snapshot.id) {
+        if (
+          m.id !== this.snapshot.id ||
+          m.seed !== this.seed ||
+          m.crlf !== this.crlf ||
+          m.extension !== this.snapshot.extension
+        )
+          throw new Error(WRONG_DRAFT);
+      } else {
+        if (this.host) throw new Error(WRONG_DRAFT);
+        this.seed = m.seed;
+        this.crlf = m.crlf;
+        this.patch({ id: m.id, key: 'guest:' + m.id + ':' + crypto.randomUUID(), extension: m.extension });
+      }
+      if (!this.host) this.savedDigest = m.savedDigest;
+    } else if (!this.host) throw new Error(WRONG_DRAFT);
+    if (this.host) {
+      const taken = [this.self];
+      for (const other of this.links.values()) if (other.writer) taken.push(other.writer);
+      link.writer = distinctWriter(link.slot, m.name, taken);
+    } else {
+      if (!validSlot(m.slot) || m.slot === 0) throw new Error(INVALID);
+      this.self = writer(m.slot, this.self.name);
+      this.awareness.setLocalStateField('user', user(this.self));
+      link.writer = writer(0, m.name);
+      this.setWriters([link.writer, this.self]);
+    }
+    link.channel.sendBinary(VECTOR, Y.encodeStateVector(this.doc));
+  }
+
+  private binary(link: Link, kind: number, data: Uint8Array) {
+    if (!link.writer) throw new Error(INVALID);
+    if (kind === VECTOR) {
+      if (link.sent) throw new Error(INVALID);
+      link.sent++;
+      link.channel.sendBinary(UPDATE, Y.encodeStateAsUpdate(this.doc, data));
+      if (this.host) {
+        // Keep the roster ordered after each link's initial update. Never drop
+        // it, even when a large draft has filled the transient cursor queue.
+        this.publishRoster();
+        link.channel.send({ type: 'saved', hash: this.savedDigest });
+        if (this.snapshot.paused) this.sendPause(link, true);
+        for (const member of this.snapshot.writers) {
+          if (member.id === link.slot) continue;
+          const state =
+            member.id === 0 ? this.awareness.getLocalState() : this.awareness.states.get(remoteId(member.id));
+          link.channel.send(cursor(member.id, state));
+        }
+      } else {
+        link.channel.send(cursor(this.self.id, this.awareness.getLocalState()));
+      }
+      return;
+    }
+    if (!link.sent) throw new Error(INVALID);
+    // Two individually valid offline edits can exceed the cap when merged.
+    // Only stage updates large enough to overflow, counting CRLF expansion.
+    if (this.snapshot.source.length + data.length * (this.crlf ? 2 : 1) > MAX_SOURCE) {
+      const staged = new Y.Doc();
+      try {
+        const text = staged.getText('source');
+        Y.applyUpdate(staged, Y.encodeStateAsUpdate(this.doc));
+        applySource(staged, data);
+        const source = text.toString();
+        validateSource(this.crlf ? source.replaceAll('\n', '\r\n') : source);
+      } finally {
+        staged.destroy();
+      }
+    }
+    applySource(this.doc, data, link.channel);
+    link.received++;
+    if (link.received === 1) {
+      this.patch({ ready: true, source: this.source() });
+      this.markDirty();
+    }
+    // Even a duplicate update with no Yjs change event counts as received.
+    this.checkpoint();
+  }
+
+  private control(link: Link, m: Record<string, unknown>) {
+    if (m.type === 'hello') {
+      this.hello(link, m);
+      return;
+    }
+    if (m.type === 'finish') {
+      if (!this.host) this.patch({ finished: true });
+      this.disconnect(link.slot);
+      if (this.host) this.onDeparture?.(link.slot, undefined, link.writer?.name);
+      return;
+    }
+    if (!link.received || !link.writer) throw new Error(INVALID);
+    if (m.type === 'ack' && count(m.sent) && count(m.received) && count(m.pause) && validDigest(m.hash)) {
+      link.remoteAck = { sent: m.sent, received: m.received, pause: m.pause, hash: m.hash };
+      this.checkSync();
+    } else if (m.type === 'cursor') {
+      const member = this.host ? link.writer : this.snapshot.writers.find((w) => w.id === m.id);
+      if (!member || member.id === this.self.id) throw new Error(INVALID);
+      const state = updatePresence(this.awareness, member, m);
+      if (this.host) {
+        const message = cursor(member.id, state);
+        for (const other of this.links.values()) {
+          if (other !== link && other.sent) other.channel.send(message, true);
+        }
+      }
+    } else if (!this.host && m.type === 'roster') {
+      this.setWriters(readRoster(m.writers, this.self, link.writer));
+    } else if (
+      !this.host &&
+      m.type === 'pause' &&
+      m.sequence === link.pauseSequence + 1 &&
+      typeof m.value === 'boolean'
+    ) {
+      link.pauseSequence++;
+      this.patch({ paused: m.value, synced: false });
+      this.checkpoint();
+    } else if (!this.host && m.type === 'saved' && validDigest(m.hash)) {
+      this.savedDigest = m.hash;
+      // A finish frame can immediately follow the receipt. Use the already
+      // acknowledged digest synchronously or compare independently of the link.
+      if (this.currentDigest) this.recordReceipt(this.currentDigest);
+      else {
+        const { source } = this.snapshot;
+        this.patch({ saved: false });
+        this.markDirty();
+        void digest(source)
+          .then((hash) => {
+            if (!this.disposed && this.snapshot.source === source && this.savedDigest === m.hash)
+              this.recordReceipt(hash);
+          })
+          .catch((e) => this.fail(e));
+      }
+    } else {
+      throw new Error(INVALID);
+    }
+  }
+
+  private recordReceipt(hash: string) {
+    const saved = hash === this.savedDigest;
+    if (saved) this.savedSource = this.snapshot.source;
+    this.patch({ saved });
+    this.markDirty();
+  }
+
+  private changed = (update: Uint8Array, origin: unknown) => {
+    const source = this.source();
+    this.patch({ source, saved: Boolean(this.host && source === this.savedSource), synced: false });
+    this.markDirty();
+    if (source.length > MAX_SOURCE) {
+      this.fail(new Error('Draft too large to synchronize. Download the source before leaving.'));
+      return;
+    }
+    // Forward only the changes applied by Yjs, never echo back to their sender.
+    // Peers still in the handshake will get these changes via their vector.
+    for (const link of this.links.values()) {
+      if (!link.sent || link.channel === origin) continue;
+      link.sent++;
+      link.channel.sendBinary(UPDATE, update);
+    }
+    if (!(origin instanceof DraftChannel)) this.checkpoint();
+  };
+
+  private checkpoint() {
+    const version = ++this.validation;
+    this.currentDigest = '';
+    const { source } = this.snapshot;
+    this.patch({ synced: false });
+    if (!this.links.size) return;
+    void digest(source)
+      .then((hash) => {
+        if (version !== this.validation || !this.links.size) return;
+        this.currentDigest = hash;
+        if (!this.host && hash === this.savedDigest && source !== this.savedSource) {
+          this.savedSource = source;
+          this.markDirty();
+        }
+        this.patch({ saved: hash === this.savedDigest });
+        for (const link of this.links.values()) {
+          if (link.received)
+            link.channel.send({
+              type: 'ack',
+              sent: link.sent,
+              received: link.received,
+              pause: link.pauseSequence,
+              hash,
+            });
+        }
+        this.checkSync();
+      })
+      .catch((e) => this.fail(e));
+  }
+
+  // State vectors alone cannot confirm deletions. Require the exact text,
+  // both message counts and the current pause sequence on every live link.
+  private checkSync() {
+    const synced =
+      this.links.size > 0 &&
+      [...this.links.values()].every((link) => {
+        const ack = link.remoteAck;
+        return (
+          link.received > 0 &&
+          ack?.received === link.sent &&
+          ack.sent === link.received &&
+          ack.pause === link.pauseSequence &&
+          ack.hash === this.currentDigest
+        );
+      });
+    if (synced !== this.snapshot.synced) this.patch({ synced });
+  }
+
+  async saved(source: string) {
+    if (!this.host || this.disposed) return;
+    await this.prepared;
+    const hash = await digest(source);
+    this.savedDigest = hash;
+    this.savedSource = source;
+    this.patch({ saved: source === this.snapshot.source });
+    this.markDirty();
+    for (const link of this.links.values()) if (link.sent) link.channel.send({ type: 'saved', hash });
+    await this.flush();
+  }
+
+  private sendPause(link: Link, value: boolean) {
+    link.channel.send({ type: 'pause', value, sequence: ++link.pauseSequence });
+  }
+
+  pause(value: boolean) {
+    if (!this.host || this.snapshot.paused === value) return;
+    this.patch({ paused: value, synced: false });
+    for (const link of this.links.values()) if (link.sent) this.sendPause(link, value);
+    this.checkpoint();
+  }
+
+  private presence = (_event: unknown, origin: unknown) => {
+    if (origin !== 'local') return;
+    const message = cursor(this.self.id, this.awareness.getLocalState());
+    for (const link of this.links.values()) if (link.sent) link.channel.send(message, true);
+  };
+
+  private setWriters(writers: Writer[]) {
+    const local = writers.find((w) => w.id === this.self.id)!;
+    if (this.self.name !== local.name) {
+      this.self = local;
+      this.awareness.setLocalStateField('user', user(local));
+    }
+    writers.sort((a, b) => a.id - b.id);
+    updateRoster(this.awareness, local.id, writers);
+    this.patch({ self: local.id, writers, peer: writers.find((w) => w.id !== local.id)?.name });
+  }
+
+  private publishRoster() {
+    const writers = [this.self];
+    for (const link of this.links.values()) if (link.writer && link.sent) writers.push(link.writer);
+    this.setWriters(writers);
+    for (const link of this.links.values()) {
+      if (link.sent) link.channel.send({ type: 'roster', writers: this.snapshot.writers });
+    }
+  }
+
+  private reject(link: Link, error: unknown) {
+    if (this.links.get(link.slot) !== link) return;
+    if (!this.host) return this.fail(error);
+    this.disconnect(link.slot);
+    this.onDeparture?.(link.slot, error instanceof Error ? error.message : INVALID, link.writer?.name);
+  }
+
+  private fail(error: unknown) {
+    this.disconnect();
+    this.patch({ error: error instanceof Error ? error.message : INVALID });
+  }
+
+  disconnect(slot?: number) {
+    if (!this.links.size || (slot !== undefined && !this.links.has(slot))) return;
+    for (const [id, link] of this.links) {
+      if (slot !== undefined && id !== slot) continue;
+      this.links.delete(id);
+      link.channel.close();
+    }
+    if (!this.links.size) {
+      this.validation++;
+      this.currentDigest = '';
+    }
+    if (this.host) this.publishRoster();
+    else this.setWriters([this.self]);
+    this.patch({ connected: this.links.size > 0, paused: Boolean(this.host && this.snapshot.paused) });
+    this.checkSync();
+  }
+
+  remove(slot: number) {
+    if (!this.host) return;
+    this.links.get(slot)?.channel.send({ type: 'finish' });
+    this.disconnect(slot);
+  }
+
+  end() {
+    for (const link of this.links.values()) link.channel.send({ type: 'finish' });
+    this.patch({ finished: true });
+    this.disconnect();
+  }
+
+  private onHide = () => {
+    void this.flush();
+  };
+
+  private markDirty() {
+    if (!this.snapshot.ready || this.disposed) return;
+    this.localVersion++;
+    this.patch({ stored: false });
+    this.timer ??= setTimeout(this.onHide, 150);
+  }
+
+  async flush(): Promise<void> {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.disposed || !this.snapshot.ready || this.localVersion === this.storedVersion) return;
+    if (this.writing) {
+      await this.writing;
+      if (this.snapshot.storageError) return;
+      return this.flush();
+    }
+    this.writing = this.persist()
+      .catch(() =>
+        this.patch({
+          stored: false,
+          storageError: 'Recovery could not be saved in this browser. Download your draft before leaving.',
+        }),
+      )
+      .finally(() => {
+        this.writing = undefined;
+      });
+    await this.writing;
+  }
+
+  /** Automatic exit cleanup cannot remove unsent changes or another tab's newer draft. */
+  async clearSavedCopy(): Promise<void> {
+    const { finished, key, saved, stored } = this.snapshot;
+    if (!finished || !key || !saved || !stored || this.disposed) return;
+    await deleteDraft(key, this.journalVersion);
+    this.patch({ stored: false });
+  }
+
+  private async persist() {
+    await this.prepared;
+    const { id, key, extension, source } = this.snapshot;
+    if (!id || !key || this.disposed) return;
+    const version = this.localVersion;
+    await saveDraft({
+      id,
+      key,
+      alias: this.self.name,
+      source,
+      extension,
+      crlf: this.crlf,
+      seed: this.seed,
+      savedDigest: this.savedDigest,
+      savedSource: this.savedSource,
+      ...(this.host ? { host: this.host } : {}),
+      version: this.journalVersion + 1,
+      state: Y.encodeStateAsUpdate(this.doc),
+      updatedAt: Date.now(),
+    });
+    this.journalVersion++;
+    this.storedVersion = version;
+    this.patch({ stored: version === this.localVersion, storageError: undefined });
+  }
+
+  dispose() {
+    this.disconnect();
+    this.disposed = true;
+    clearTimeout(this.timer);
+    globalThis.removeEventListener?.('pagehide', this.onHide);
+    this.doc.destroy();
+    this.subscribers.clear();
+  }
+}

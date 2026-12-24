@@ -25,6 +25,24 @@ afterEach(() => {
 });
 
 describe('useWebMcpTools', () => {
+  it('rejects a stale tool while suspended and after a new registration', async () => {
+    const registered = stubContext();
+    const run = vi.fn();
+    const hook = mountHook<boolean, void>((enabled) => useWebMcpTools([tool('save', run)], enabled), true);
+    try {
+      const stale = registered[0]![0];
+      hook.render(false);
+      await expect(stale.execute({})).rejects.toThrow('no longer available');
+      hook.render(true);
+      await expect(stale.execute({})).rejects.toThrow('no longer available');
+      expect(run).not.toHaveBeenCalled();
+      await registered[1]![0].execute({});
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it('registers each tool and calls the latest definition', async () => {
     const registered = stubContext();
     const first = vi.fn(() => 'first');

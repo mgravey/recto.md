@@ -126,11 +126,20 @@ Adobe After Effects Auto-Save/
 .recto-picker-profile/
 .recto-reopen-profile/
 
-# Local OAuth secrets, Worker output and previous sign-in downloads
+# Disposable host and guest browser profiles for group editing tests
+/.recto-collaboration-profiles/
+/.recto-collaboration-traces/
+# Browser diagnostics may include network addresses and WebRTC session descriptions.
+webrtc_internals_dump*.txt
+webrtc_internals_dump*.gz
+
+# Local OAuth and TURN secrets, Worker output and previous sign-in downloads
 .dev.vars
 .dev.vars.*
 .wrangler/
 /workers/github-oauth/secrets*.json
+/workers/pairing/secrets*.json
+/workers/pairing/.env*
 /gitlab-oauth-credentials*.json
 /recto-github-sign-in*.zip
 /recto-github-sign-in/

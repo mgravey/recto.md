@@ -67,6 +67,35 @@ afterEach(() => {
 });
 
 describe('useExternalChanges', () => {
+  it('detects changed bytes, touches and lost access without adopting a new baseline during sharing', async () => {
+    const t = setup('old', { detectOnly: true });
+    cleanup = t.hook.unmount;
+    const candidate = vi.fn();
+    t.workspace.readFileCandidate = candidate;
+    await tick();
+    expect(t.hook.current.blocked).toBe(false);
+    t.write('new', 'v1');
+    await tick();
+    expect(t.hook.current.blocked).toBe(true);
+    t.write('old', 'v1');
+    await tick();
+    expect(t.hook.current.blocked).toBe(false);
+    t.workspace.stat.mockRejectedValueOnce(new Error('Permission lost'));
+    await tick();
+    expect(t.hook.current.blocked).toBe(true);
+    await tick();
+    expect(t.hook.current.blocked).toBe(false);
+    t.write('old', 'v2');
+    await tick();
+    expect(t.hook.current.blocked).toBe(true);
+    expect(candidate).not.toHaveBeenCalled();
+    expect(t.fileVersionRef.current).toBe('v1');
+    expect(t.options.setFileVersion).not.toHaveBeenCalled();
+    expect(t.edits).toEqual([]);
+    t.hook.render({ ...t.options, detectOnly: false, paused: true });
+    expect(t.hook.current.blocked).toBe(false);
+  });
+
   it('applies a disk change in place when there are no unsaved edits', async () => {
     const t = setup('# Title\n\nFirst draft.\n');
     cleanup = t.hook.unmount;

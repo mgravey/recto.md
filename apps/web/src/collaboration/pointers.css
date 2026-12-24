@@ -1,0 +1,46 @@
+.cm-writerPointers {
+  pointer-events: none;
+}
+.cm-writerPointers > div {
+  left: 0;
+  top: 0;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 20%));
+}
+.cm-writerPointers > div::before {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 17px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 65%, 54% 66%, 26% 100%);
+}
+.cm-writerPointers bdi {
+  position: absolute;
+  top: var(--label-offset);
+  left: 10px;
+  box-sizing: border-box;
+  border-radius: 2px 6px 6px;
+  padding: 2px 6px;
+  max-width: 116px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    600 11px/1.35 'Manrope',
+    sans-serif;
+  color: white;
+}
+.cm-writerPointers .flip::before {
+  right: 0;
+  transform: scaleX(-1);
+}
+.cm-writerPointers .flip bdi {
+  left: auto;
+  right: 10px;
+  border-radius: 6px 2px 6px 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cm-writerPointers > div {
+    transition: transform 55ms linear;
+  }
+}

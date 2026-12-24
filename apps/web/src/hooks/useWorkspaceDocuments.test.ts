@@ -118,6 +118,50 @@ beforeEach(() => {
 });
 
 describe('workspace restore and links', () => {
+  it('keeps sharing and concurrent project actions mutually exclusive through failures and stale callbacks', async () => {
+    vi.mocked(loadSettings).mockResolvedValue(defaultSettings());
+    const { hook, connected } = setup();
+    try {
+      await act(async () => {
+        await connected.promise;
+      });
+      const { operations, openFile } = hook.current;
+      const read = deferred<string>();
+      const git = deferred();
+      const readFile = vi.spyOn(hook.current.workspace!, 'readFile').mockReturnValueOnce(read.promise);
+      const checkout = operations.track(() => git.promise);
+      let action!: Promise<void>;
+      await act(async () => {
+        const opening = openFile(workspacePath('docs/a.md'));
+        action = checkout();
+        expect(operations.pause()).toBe(false);
+        read.resolve('first');
+        await opening;
+      });
+      expect(hook.current.operations.busy).toBe(true);
+      expect(operations.pause()).toBe(false);
+      await act(async () => {
+        git.reject(new Error('Checkout failed'));
+        await expect(action).rejects.toThrow('Checkout failed');
+      });
+      expect(hook.current.operations.busy).toBe(false);
+      act(() => {
+        expect(operations.pause()).toBe(true);
+        expect(operations.pause()).toBe(false);
+      });
+      await expect(openFile(workspacePath('docs/c.md'))).rejects.toThrow('paused');
+      expect(readFile).toHaveBeenCalledOnce();
+      expect(hook.current.snapshot?.path).toBe('docs/a.md');
+      await act(async () => {
+        operations.resume();
+        await openFile(workspacePath('docs/c.md'));
+      });
+      expect(hook.current.snapshot?.path).toBe('docs/c.md');
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it('carries encoded fragments through a delayed document load', async () => {
     vi.mocked(loadSettings).mockResolvedValue(defaultSettings());
     const { hook, options, connected } = setup();
@@ -139,6 +183,7 @@ describe('workspace restore and links', () => {
         hook.current.openWorkspaceLink(target.path, target.fragment);
         await started.promise;
       });
+      expect(hook.current.operations.pause()).toBe(false);
       expect(options.onDocumentOpened).not.toHaveBeenCalled();
       await act(async () => {
         gate.resolve('second');

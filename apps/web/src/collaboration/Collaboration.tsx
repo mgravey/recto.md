@@ -1,0 +1,536 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Check, Copy, Download, LockKeyhole, UserPlus, UsersRound, X } from 'lucide-react';
+import { BrandMark } from '../components/BrandMark.js';
+import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
+import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
+import { isManualInvite, type PairState, type PairTransport } from './transport.js';
+import { DraftSession, downloadSource } from './DraftSession.js';
+import { RelayCheck } from './RelayCheck.js';
+import { WritingRoom, type WriterLink } from './writing-room.js';
+import './collaboration.css';
+
+export interface HostDocument {
+  readonly path: string;
+  readonly workspaceId: string;
+  readonly source: string;
+  save(source: string): Promise<void>;
+}
+
+interface Props {
+  host?: HostDocument;
+  invitation?: string;
+  onPaired?(): void;
+  conflict?: boolean;
+  onClose?(): void;
+}
+
+function Card({ children }: { children: ReactNode }) {
+  return (
+    <main className="together together-landing">
+      <section className="together-card">
+        <header>
+          <BrandMark className="brand-mark" title="Recto" motion="still" /> <span> / </span> Write together
+        </header>
+        {children}
+      </section>
+    </main>
+  );
+}
+
+function CopyBox({ label, text }: { label: string; text: string }) {
+  const [message, setMessage] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage('Copied');
+    } catch {
+      field.current?.select();
+      setMessage('Copy the selected text');
+    }
+  };
+  return (
+    <div className="together-field">
+      <label>
+        {label}
+        <textarea
+          aria-label={label}
+          readOnly
+          rows={2}
+          ref={field}
+          spellCheck={false}
+          value={text}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      </label>
+      <div className="together-actions">
+        <button className="primary" onClick={() => void copy()}>
+          <Copy />
+          Copy {label.toLowerCase()}
+        </button>
+        <span role="status">{message}</span>
+      </div>
+    </div>
+  );
+}
+
+function Pairing({ pair, transport, active }: { pair: PairState; transport: PairTransport; active: boolean }) {
+  const [answer, setAnswer] = useState('');
+  return (
+    <>
+      {pair.invite && (
+        <>
+          <h2>Invite a writer</h2>
+          <p>
+            Send this link privately to one person. It expires after ten minutes. Create a separate link for each guest.
+          </p>
+          <CopyBox key={pair.invite} label="Invitation" text={pair.invite} />
+          {pair.manual ? (
+            <>
+              <label>
+                Paste their response
+                <textarea
+                  value={answer}
+                  onChange={(event) => setAnswer(event.target.value)}
+                  rows={2}
+                  spellCheck={false}
+                />
+              </label>
+              <button className="primary" disabled={!answer.trim()} onClick={() => transport.answer(answer)}>
+                Connect
+              </button>
+            </>
+          ) : (
+            <p role="status">Waiting for your guest…</p>
+          )}
+        </>
+      )}
+      {pair.answer && (
+        <>
+          <h2>Reply to the host</h2>
+          <p>Send this response back privately, then keep the tab open to compare codes.</p>
+          <CopyBox label="Response" text={pair.answer} />
+        </>
+      )}
+      {pair.phase === 'approve' && (
+        <>
+          <h2>
+            Let <bdi>{pair.peer}</bdi> join?
+          </h2>
+          <p>
+            This is a display name. Check who is asking before you connect. You will both verify a code before any text
+            is shared.
+          </p>
+          <button className="primary" onClick={() => transport.approve()}>
+            <UsersRound />
+            Approve
+          </button>
+        </>
+      )}
+      {pair.phase === 'verify' && (
+        <>
+          <h2>
+            Compare codes with <bdi>{pair.peer}</bdi>
+          </h2>
+          <p>Call the other writer or use a separate trusted channel. Cancel if the codes differ.</p>
+          <strong className="together-code">{pair.code}</strong>
+          {pair.verified ? (
+            <p role="status">Waiting for the other writer to confirm…</p>
+          ) : (
+            <button className="primary" onClick={() => transport.verify()}>
+              <Check />
+              Codes match
+            </button>
+          )}
+        </>
+      )}
+      {pair.error && <p role="alert">{pair.error}</p>}
+      {pair.relayAvailable && (
+        <>
+          <p>
+            Both writers must agree to a Cloudflare browser check. Its script can access this page and Recto’s browser
+            storage during verification. The relay sees network addresses, timing and traffic volume. Your edits stay
+            encrypted between browsers.
+          </p>
+          <button className="primary" onClick={() => transport.relay()}>
+            <LockKeyhole />
+            {pair.phase === 'connected' ? 'Renew encrypted relay' : 'Use encrypted relay'}
+          </button>
+        </>
+      )}
+      {pair.phase === 'failed' && (pair.relayAvailable || (active && !pair.manual)) && (
+        <button onClick={() => transport.retry()}>Retry direct</button>
+      )}
+      {pair.phase === 'failed' && active && pair.manual && (
+        <p>Keep both recovery copies, then use a new invitation and select the same draft ID on both devices.</p>
+      )}
+      {pair.relayChallenge && (
+        <RelayCheck key={pair.relayChallenge} challenge={pair.relayChallenge} transport={transport} />
+      )}
+      {pair.phase === 'connecting' && !pair.relayChallenge && (
+        <p role="status">
+          {pair.relayPending
+            ? 'Waiting for both writers to allow relay access…'
+            : pair.relaySubmitted
+              ? 'Waiting for both relay checks to finish…'
+              : 'Connecting to the other writer…'}
+        </p>
+      )}
+      {pair.phase === 'reconnecting' && (
+        <p role="status">Reconnecting… Edits will sync when this connection returns.</p>
+      )}
+    </>
+  );
+}
+
+function Setup({
+  host,
+  invitation = '',
+  conflict,
+  onClose,
+  start,
+}: Props & { start(alias: string, manual: boolean, record?: DraftRecord): void }) {
+  const [alias, setAlias] = useState(host ? 'Host' : 'Guest');
+  const [records, setRecords] = useState<DraftRecord[]>([]);
+  const [key, setKey] = useState('');
+  const [warning, setWarning] = useState('');
+  const recovered = records.find((r) => r.key === key);
+  const mismatch = host && recovered && host.source !== recovered.savedSource;
+  useEffect(() => {
+    let current = true;
+    void listDrafts()
+      .then((all) => {
+        if (current)
+          setRecords(
+            all.filter((r) => (host ? r.host?.workspaceId === host.workspaceId && r.host.path === host.path : !r.host)),
+          );
+      })
+      .catch(() => {
+        if (current) setWarning('Cannot read recovery copies. Download your text before leaving.');
+      });
+    return () => {
+      current = false;
+    };
+  }, [host]);
+  const remove = async (record: DraftRecord) => {
+    if (!window.confirm('Delete this recovery copy from this browser?')) return;
+    try {
+      await deleteDraft(record.key, record.version);
+      setRecords((old) => old.filter((r) => r.key !== record.key));
+      if (key === record.key) setKey('');
+    } catch {
+      setWarning('Could not delete the copy. It may have changed in another tab.');
+    }
+  };
+  return (
+    <>
+      <h1>{host ? 'Share one document' : invitation ? 'Join a shared draft' : 'Shared drafts'}</h1>
+      {host ? (
+        <>
+          <p>
+            Share the full source of <strong>{host.path}</strong>, including YAML, comments in the text and code cells.
+            Invite up to seven guests. Each can keep a copy. Only you can save to this project.
+          </p>
+          <details>
+            <summary>Inspect the source</summary>
+            <pre>{recovered?.source ?? host.source}</pre>
+          </details>
+        </>
+      ) : (
+        <p>
+          {invitation
+            ? 'Edit with the host and up to six other guests. No folder or account is required. You can download the source.'
+            : 'Ask the host for a new invitation to connect. You can still download local copies here.'}
+        </p>
+      )}
+      {(host || invitation) && (
+        <>
+          <label>
+            Display name
+            <input value={alias} maxLength={40} autoComplete="off" onChange={(e) => setAlias(e.target.value)} />
+          </label>
+          <p className="together-note">
+            Everyone sees names, edits, selections and pointers. The host forwards changes and must stay connected.
+            Direct connections use Cloudflare STUN and can reveal IP addresses between the host and each guest. Recovery
+            copies stay in each browser until a saved session is closed or the copies are deleted.
+          </p>
+          {host && (
+            <p className="together-note">
+              Manual pairing skips the pairing service. Anyone with the longer link can read your connection details,
+              including exposed IP addresses. No relay or automatic reconnect.
+            </p>
+          )}
+          {!host && isManualInvite(invitation) && (
+            <p>This is a manual invitation. Send your response back to the host to connect directly.</p>
+          )}
+        </>
+      )}
+      {records.length > 0 && (
+        <fieldset>
+          <legend>Recovery copies on this device</legend>
+          {(host || invitation) && (
+            <label>
+              <input type="radio" name="draft" checked={!key} onChange={() => setKey('')} />
+              Start fresh
+            </label>
+          )}
+          {records.map((r) => (
+            <div key={r.key} className="together-actions">
+              <label>
+                {(host || invitation) && (
+                  <input type="radio" name="draft" checked={key === r.key} onChange={() => setKey(r.key)} />
+                )}{' '}
+                {new Date(r.updatedAt).toLocaleString()} · {r.id.slice(0, 8)}
+                {typeof r.alias === 'string' && (
+                  <>
+                    {' '}
+                    · <bdi>{writerName(r.alias)}</bdi>
+                  </>
+                )}
+              </label>
+              <button onClick={() => downloadSource(r.source, r.extension)}>
+                <Download />
+                Download
+              </button>
+              <button onClick={() => void remove(r)}>Delete</button>
+            </div>
+          ))}
+          {recovered && <p>To merge local edits, choose a copy with the same draft ID ({recovered.id.slice(0, 8)}).</p>}
+        </fieldset>
+      )}
+      {warning && <p role="alert">{warning}</p>}
+      {(mismatch || conflict) && (
+        <p role="alert">The project file has changed. Download and compare the copies before sharing.</p>
+      )}
+      <div className="together-actions">
+        {host ? (
+          <>
+            <button
+              className="primary"
+              disabled={Boolean(mismatch || conflict)}
+              onClick={() => start(alias, false, recovered)}
+            >
+              <UsersRound />
+              Create invitation
+            </button>
+            <button disabled={Boolean(mismatch || conflict)} onClick={() => start(alias, true, recovered)}>
+              Pair manually
+            </button>
+          </>
+        ) : (
+          invitation && (
+            <button className="primary" onClick={() => start(alias, false, recovered)}>
+              Join
+            </button>
+          )
+        )}
+        {host && onClose && <button onClick={onClose}>Cancel</button>}
+      </div>
+    </>
+  );
+}
+
+function InviteControls({ room, count }: { room: WritingRoom; count: number }) {
+  return (
+    <div className="together-actions together-invites">
+      {count < MAX_WRITERS - 1 ? (
+        <>
+          <button onClick={() => room.invite(false)}>
+            <UserPlus />
+            Invite writer
+          </button>
+          <button onClick={() => room.invite(true)}>Pair manually</button>
+        </>
+      ) : (
+        <span role="status">All {MAX_WRITERS} places are taken or reserved.</span>
+      )}
+    </div>
+  );
+}
+
+function removeGuest(room: WritingRoom, link: WriterLink, name: string) {
+  if (!link.joined || window.confirm('Remove ' + name + ' from this draft? They can keep their copy.'))
+    room.remove(link);
+}
+
+function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapshot; links: readonly WriterLink[] }) {
+  const hosting = state.self === 0;
+  return (
+    <div className="together-info together-writers">
+      <span className="together-count">
+        <UsersRound />
+        {state.writers.length} / {MAX_WRITERS}
+      </span>
+      <ul aria-label="Writers">
+        {state.writers.map((writer) => {
+          const link = links.find((l) => l.slot === writer.id);
+          const self = writer.id === state.self;
+          const label = 'Remove ' + writer.name;
+          return (
+            <li key={writer.id}>
+              <i style={{ backgroundColor: writer.color }} />
+              <bdi title={writer.name}>{writer.name}</bdi>
+              {self && <span>(you)</span>}
+              {writer.id === 0 && <span>Host</span>}
+              {link && (
+                <span>
+                  <LockKeyhole />
+                  {link.pair.route ?? 'Checking connection'}
+                </span>
+              )}
+              {hosting && link && !state.finished && (
+                <button
+                  aria-label={label}
+                  title={label}
+                  disabled={state.paused}
+                  onClick={() => removeGuest(room, link, writer.name)}
+                >
+                  <X />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {hosting && !state.finished && !state.paused && !state.error && (
+        <InviteControls room={room} count={links.length} />
+      )}
+    </div>
+  );
+}
+
+function RoomView({
+  room,
+  cancel,
+  leave,
+  ...props
+}: Props & {
+  room: WritingRoom;
+  cancel(): void;
+  leave(): void;
+}) {
+  const { draft } = room;
+  const { links, active, notice } = useSyncExternalStore(room.subscribe, room.getSnapshot);
+  const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
+  useEffect(() => {
+    if (state.error || state.finished) room.closeLinks();
+  }, [state.error, state.finished, room]);
+
+  // An authenticated channel may still be waiting for its first draft messages.
+  // Keep the seat removable even if the other browser stalls at that point.
+  const pending = links.filter(
+    ({ pair, slot }) =>
+      pair.phase !== 'connected' || pair.relayAvailable || (props.host && !state.writers.some((w) => w.id === slot)),
+  );
+  const pairing =
+    !state.error && !state.finished && (notice || pending.length > 0) ? (
+      <>
+        {notice && (
+          <div className="together-actions">
+            <p role="status">{notice}</p>
+            <button onClick={() => room.dismiss()}>Dismiss</button>
+          </div>
+        )}
+        {pending.map((link) => (
+          <section key={link.serial} className="together-pair" aria-label={'Connection ' + link.slot}>
+            {props.host && (active || links.length > 1) && (
+              <div className="together-pair-title">
+                <strong>
+                  Guest {link.slot}
+                  {(link.pair.peer || link.joined) && (
+                    <>
+                      {' '}
+                      · <bdi>{link.name}</bdi>
+                    </>
+                  )}
+                </strong>
+                {!state.writers.some((w) => w.id === link.slot) && (
+                  <button onClick={() => removeGuest(room, link, link.name)}>
+                    {link.joined ? 'Remove guest' : 'Cancel invitation'}
+                  </button>
+                )}
+              </div>
+            )}
+            {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
+              <p role="status">Waiting for the guest to sync…</p>
+            )}
+            <Pairing pair={link.pair} transport={link.transport} active={link.joined} />
+          </section>
+        ))}
+      </>
+    ) : null;
+  const landing =
+    !active || !state.ready ? (
+      <>
+        {active && !pending.length && !state.error && !state.finished && <p role="status">Receiving the draft…</p>}
+        {props.host && !state.error && <InviteControls room={room} count={links.length} />}
+        <div className="together-actions">
+          <button onClick={cancel}>Cancel</button>
+        </div>
+      </>
+    ) : null;
+  return (
+    <DraftSession
+      {...props}
+      draft={draft}
+      state={state}
+      leave={leave}
+      landing={landing}
+      hasOfflineGuest={room.hasOfflineGuest}
+      writers={<Writers room={room} state={state} links={links} />}
+    >
+      {pairing}
+    </DraftSession>
+  );
+}
+
+export default function Collaboration(props: Props) {
+  const [room, setRoom] = useState<WritingRoom>();
+  const [error, setError] = useState('');
+  const [closed, setClosed] = useState(false);
+  useEffect(() => () => room?.dispose(), [room]);
+  const start = (input: string, manual: boolean, recovered?: DraftRecord) => {
+    let next: WritingRoom | undefined;
+    try {
+      const { host, invitation } = props;
+      if (host) validateSource(host.source);
+      next = new WritingRoom({ alias: writerName(input), host, recovered }, props.onPaired);
+      if (host) next.invite(manual);
+      else next.join(invitation ?? '');
+      setRoom(next);
+      setError('');
+    } catch (e) {
+      next?.dispose();
+      setError(e instanceof Error ? e.message : 'Could not start a shared draft.');
+    }
+  };
+  if (closed)
+    return (
+      <Card>
+        <h1>Session closed</h1>
+        <p>You can close this tab. Open a new invitation to write together again.</p>
+      </Card>
+    );
+  if (!room)
+    return (
+      <Card>
+        <Setup {...props} start={start} />
+        {error && <p role="alert">{error}</p>}
+      </Card>
+    );
+  return (
+    <RoomView
+      {...props}
+      room={room}
+      cancel={() => {
+        setRoom(undefined);
+        if (!props.host) props.onClose?.();
+      }}
+      leave={() => {
+        setRoom(undefined);
+        setClosed(true);
+        props.onClose?.();
+      }}
+    />
+  );
+}

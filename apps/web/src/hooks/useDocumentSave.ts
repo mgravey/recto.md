@@ -23,6 +23,14 @@ interface Options {
   refreshStatus(): void;
 }
 
+/** A reviewed collaboration checkpoint belongs to a specific, still-clean host revision. */
+export interface ReviewedSave {
+  readonly session: DocumentSession;
+  readonly revision: number;
+  readonly version: string;
+  readonly source: string;
+}
+
 /** Serializes saves, retaining the captured document and rejecting stale completion effects. */
 export function useDocumentSave({
   workspace,
@@ -41,12 +49,37 @@ export function useDocumentSave({
 }: Options) {
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   // Saves run one at a time so overlapping autosave, Cmd+S and comment saves never race on the file version.
-  function saveDocument(): Promise<DocumentSnapshot | undefined> {
+  function saveDocument(reviewed?: ReviewedSave): Promise<DocumentSnapshot | undefined> {
     const context = documentRequest.current;
-    const write = () => (context === documentRequest.current ? writeDocument(context) : undefined);
+    const write = () => {
+      if (context !== documentRequest.current) return undefined;
+      return reviewed ? writeReviewed(context, reviewed) : writeDocument(context);
+    };
     const queued = saveQueue.current.then(write, write);
     saveQueue.current = queued;
     return queued;
+  }
+
+  async function writeReviewed(context: number, reviewed: ReviewedSave) {
+    const current = () =>
+      context === documentRequest.current &&
+      session === activeSession.current &&
+      session === reviewed.session &&
+      session.snapshot().revision === reviewed.revision &&
+      !session.snapshot().dirty &&
+      !commentState.legacy.current.length &&
+      fileVersionRef.current === reviewed.version;
+    if (!workspace || !session || !current()) return undefined;
+    // Keep the host editor clean until the guarded write succeeds. A later peer edit belongs to the next review.
+    if (session.snapshot().source === reviewed.source) return writeDocument(context);
+    const stat = await workspace.writeFileGuarded(session.path, reviewed.source, reviewed.version);
+    if (!current()) return undefined;
+    fileVersionRef.current = stat.version;
+    setFileVersion(stat.version);
+    const written = session.replace(reviewed.source, 'system');
+    const result = session.markSaved(written.revision);
+    refreshStatus();
+    return result;
   }
 
   async function writeDocument(context: number): Promise<DocumentSnapshot | undefined> {

@@ -1,0 +1,35 @@
+name = "recto-pairing"
+main = "index.ts"
+compatibility_date = "2026-12-17"
+workers_dev = false
+preview_urls = false
+# Cloudflare matches the full URL including the query. The Worker checks the exact path.
+routes = [{ pattern = "recto.md/api/pair*", zone_name = "recto.md" }]
+
+[vars]
+RECTO_URL = "https://recto.md/"
+# Number of individual credentials, two per pairing. Zero disables the relay.
+TURN_DAILY_LIMIT = "20"
+# Public sitekey for the Recto relay widget. The secret stays in Worker secrets.
+TURNSTILE_SITE_KEY = "0x4AAAAAAHAOwHW6LMcZK2Ga"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "PairingRoom"
+
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "RelayQuota"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PairingRoom", "RelayQuota"]
+
+[[ratelimits]]
+name = "ADMISSION"
+namespace_id = "29501"
+simple = { limit = 20, period = 60 }
+
+# Do not log request URLs, room IDs or credential exchanges.
+[observability]
+enabled = false

@@ -6,6 +6,7 @@ Recto can be distributed with the following independently maintained components:
 - isomorphic-git, MIT.
 - fflate, MIT.
 - CodeMirror, MIT.
+- Yjs, y-protocols, y-codemirror.next and lib0, MIT.
 - KaTeX, MIT.
 - ProseMirror, MIT.
 - React, MIT.

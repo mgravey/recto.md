@@ -80,6 +80,62 @@ async function setupFile() {
 }
 
 describe('document saves', () => {
+  it('writes one reviewed checkpoint and rejects a second review queued against the old revision', async () => {
+    const { disk, session, options, hook } = await setupFile();
+    const checkpoint = {
+      session,
+      revision: session.snapshot().revision,
+      version: options.fileVersionRef.current!,
+      source: 'Reviewed\r\n🌱',
+    };
+    try {
+      const first = hook.current(checkpoint);
+      const stale = hook.current({ ...checkpoint, source: 'Unreviewed replacement' });
+      expect(await first).toMatchObject({ source: checkpoint.source, dirty: false, revision: checkpoint.revision + 1 });
+      expect(await stale).toBeUndefined();
+      expect(disk.text).toBe(checkpoint.source);
+      expect(session.snapshot().source).toBe(checkpoint.source);
+      expect(options.refreshStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('keeps the clean editor and outside changes intact on a same-size, same-time conflict', async () => {
+    const { disk, session, options, hook } = await setupFile();
+    const before = session.snapshot();
+    disk.text = 'disk edits';
+    try {
+      await expect(
+        hook.current({
+          session,
+          revision: before.revision,
+          version: options.fileVersionRef.current!,
+          source: 'Reviewed',
+        }),
+      ).rejects.toThrow(/changed/);
+      expect(disk.text).toBe('disk edits');
+      expect(session.snapshot()).toEqual(before);
+      expect(options.refreshStatus).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('leaves the host file untouched when sharing without any edits', async () => {
+    const { workspace, session, options, hook } = await setupFile();
+    const write = vi.spyOn(workspace, 'writeFileGuarded');
+    const { source, revision } = session.snapshot();
+    try {
+      expect(await hook.current({ session, revision, version: options.fileVersionRef.current!, source })).toMatchObject(
+        { source, revision },
+      );
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it.each(['clean save', 'comment', 'agent comment'])(
     'preserves the guarded-write baseline after a failed %s with unchanged disk metadata',
     async (action) => {
