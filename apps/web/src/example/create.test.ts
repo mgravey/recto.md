@@ -17,7 +17,7 @@ import {
 import { estimateFiniteSvgDurationMs, isAnimatedSvg, prepareSvgForStaticExport } from '../svg-figure.js';
 import { examplePaper, projectSuggestions, suggestionBranch } from './project.js';
 import { createExample } from './create.js';
-import { exampleArchive } from './archive.js';
+import { projectArchive } from '../project-archive.js';
 
 it('renders and exports the bundled chart, citations and numbered references', async () => {
   const { workspace } = await createExample();
@@ -80,7 +80,7 @@ it('downloads a portable copy including unsaved edits, saved files and sidecars,
   const session = new DocumentSession(examplePaper, paper);
   session.replace('A change to the paper');
   await workspace.writeFile(workspacePath('tips.md'), 'Edited tips');
-  const zip = await exampleArchive(workspace, session.snapshot());
+  const zip = await projectArchive(workspace, session.snapshot());
   const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
   expect(strFromU8(files['paper.qmd']!)).toBe('A change to the paper');
   expect(strFromU8(files['tips.md']!)).toBe('Edited tips');

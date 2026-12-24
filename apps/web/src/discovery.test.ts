@@ -18,10 +18,16 @@ it('describes the editor and links to the guides before JavaScript runs', async 
   expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(metadata.url);
 });
 
-it('lists the public site and guide in the sitemap', async () => {
+it('lists the public site and guide while keeping the sign-in callback out of search', async () => {
   expect(await read('public/robots.txt')).toContain('Sitemap: https://recto.md/sitemap.xml');
   const map = new DOMParser().parseFromString(await read('public/sitemap.xml'), 'application/xml');
   const urls = Array.from(map.querySelectorAll('loc'), (loc) => loc.textContent);
   expect(urls).toContain('https://recto.md/');
   expect(urls).toContain('https://recto.md/agent-guide.md');
+  for (const filename of ['oauth-callback.html', 'github-callback.html']) {
+    expect(urls).not.toContain('https://recto.md/' + filename);
+    const callback = new DOMParser().parseFromString(await read('public/' + filename), 'text/html');
+    expect(callback.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
+    expect(callback.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer');
+  }
 });

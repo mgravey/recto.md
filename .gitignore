@@ -32,6 +32,8 @@ vite.config.*.timestamp-*
 .eslintcache*
 *.tsbuildinfo
 .DS_Store
+# Finder stores the custom folder icon in a file ending in a carriage return.
+/Icon?
 # Local export outputs
 *.recto-export.tmp
 # Downloaded copies of the bundled example and its standalone animated chart
@@ -115,6 +117,19 @@ Adobe After Effects Auto-Save/
 # Local workspace layout and outline test profiles
 .recto-outline-profile/
 .recto-layout-profile/
+
+# Browser repository backups and local sync test profiles
+/recto-project*.zip
+.recto-remote-profile/
+
+# Local OAuth secrets, Worker output and previous sign-in downloads
+.dev.vars
+.dev.vars.*
+.wrangler/
+/workers/github-oauth/secrets*.json
+/recto-github-sign-in*.zip
+/recto-github-sign-in/
+.recto-auth-profile/
 
 # Keep prior local profiles, diagnostics and private downloads out of Git.
 .markroot-*/

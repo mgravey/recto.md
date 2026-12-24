@@ -4,9 +4,31 @@
 
 **Write in Recto. Publish with Quarto.**
 
-[Recto](https://recto.md/) is a browser-based editor for Markdown and Quarto (`.qmd`). Open a local folder and keep your files on your own device. Recto runs entirely in your browser, without a backend, proxy or Recto account.
+[Recto](https://recto.md/) is a browser-based editor for Markdown and Quarto (`.qmd`). Open a local folder or work offline on a browser copy of a GitHub or GitLab repository. Editing, storage and Git operations run in your browser. GitHub sign-in alone uses an optional serverless function. No Recto account is required.
 
 Preview your paper as you write, review changes with Git and export PDF, HTML or DOCX using Pandoc and Typst. For a full [Quarto](https://quarto.org/) render, save the project and run Quarto separately. Recto is an independent editor and never runs code cells.
+
+## Open a remote repository
+
+1. Choose **Open remote repository** on the welcome screen or in the project menu. Choose **Connect GitHub** or **Connect GitLab**, select the default server or **Custom**, and connect to browse your repositories. You can also paste an HTTPS repository URL such as `https://github.com/octocat/Spoon-Knife`. Public projects usually work without a token.
+2. Choose a repository from your account or select **Load branches** after pasting a URL. Pick a branch and select **Open browser copy**. Recto downloads its current files and starts a separate local Git history on `main`. Reopen it offline from recent projects or the saved copies in that dialog.
+3. Edit and save. In **Settings**, set your display name and Git email before your first commit. Use **Git** to stage files and commit locally. Saving and committing never publish changes.
+4. Select **Sync repository** in the status bar or **Git → Fetch, pull or push…**. **Fetch** checks for updates without changing working files. **Pull** merges into a clean local `main`. **Push** publishes the listed committed file changes as **one new commit** on the selected remote branch. Check the destination, file list and message first. Local and remote commit IDs differ. Use a native clone for complete history or to sync an existing local folder.
+
+### Connect an account
+
+Choose **Connect GitHub** or **Connect GitLab**. Keep the default server or choose **Custom** and enter a trusted HTTPS base address such as `https://git.example.org:8443` or `https://example.org/gitlab`. Custom servers must allow browser API requests from the Recto site.
+
+- **Provider sign-in** opens the provider’s consent screen when a shared app is configured. Review access, approve and choose a repository. No browser extension is needed. GitLab handles the exchange directly. For GitHub, a small Worker on the Recto domain exchanges the authorization code. Repository requests go straight to your provider.
+- **Access token** works on a fully static deployment. Follow the link in the dialog to create a short-lived token on your server, then paste it in Recto and select **Browse repositories**. Limit access to the repositories you need. For GitHub, choose Contents read access or read and write for publishing. For GitLab, choose `read_api` for reading or `api` for publishing.
+
+The [public registry](./apps/web/src/remote/oauth-apps.json) includes the GitHub.com client ID for `https://recto.md/`. Sign-in also requires the deployed callback page and a Worker configured with the matching secret. Other deployments can [register their own applications](./DOCUMENTATION.md#account-setup). Public repository URLs and access tokens work without registration.
+
+Recto holds the token in memory for the open project. Use **Forget token** to clear it. Reloading or switching projects also clears it. Revoke a grant or token in the provider’s settings. Credentials stay out of Git metadata and downloads.
+
+**Back up unpublished work.** Browser copies remain in this browser profile, including private files. Removing a recent shortcut leaves the copy available. Clearing site data or browser storage eviction can erase it. **Download working files (.zip)** in the sync dialog saves working files, including the open editor text and saved comments. Git history stays in the browser.
+
+This preview targets small writing projects. Provider rate limits apply, particularly on anonymous GitHub downloads. See [browser repository limits](./DOCUMENTATION.md#browser-repositories).
 
 ## Try an example
 
@@ -15,6 +37,8 @@ Select **Try an example** on the welcome screen or open [The sipping window](htt
 **Save** keeps edits in this tab. Choose **Download project** to keep a ZIP with the current source, bibliography, figure, tips and comments. Unzip it and open the folder to continue working. Resetting, leaving or reloading the example starts it over. For a finished paper, choose **Export** and select PDF, HTML or DOCX.
 
 The [Recto logo](./brand/README.md) opens like a book on the welcome screen. Only the orange page moves while you write. Turn on reduced motion in your system settings to keep the logo still.
+
+For a local checkout, use the [SVG mark](apps/web/public/brand/recto-mark.svg) as the T3 project icon and the [512 px PNG](apps/web/public/brand/recto-512.png) as the Finder folder icon.
 
 ## Current implementation (0.1 technical preview)
 
@@ -55,7 +79,7 @@ The [Recto logo](./brand/README.md) opens like a book on the welcome screen. Onl
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
 - A guide for AI agents, served with the app at [`agent-guide.md`](https://recto.md/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Recto
 
-Recto deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
+Recto never executes QMD code cells. Local folders stay local. For browser copies, only an explicit push sends committed changes to the chosen provider. Optional DOI/arXiv citation lookups send just the identifier. External preview resources require permission.
 
 This is not yet a production release. Native-Git interoperability, the full Pandoc/QMD fixture matrix, conflict review, and PDF fidelity still require the release-gate testing listed in [DOCUMENTATION.md](./DOCUMENTATION.md).
 
@@ -73,7 +97,7 @@ Vitest includes deterministic jsdom tests for serialized saves, document replace
 
 `pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm format` to fix formatting, `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@recto/*` declarations.
 
-Open the app over HTTPS or on localhost in a desktop Chromium browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required [directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker#browser_compatibility). Chrome on Android exposes it starting with version 132, but Recto's full workflow there is unverified. See [AGENTS.md](./AGENTS.md) for the browser support check.
+Open the app over HTTPS or on localhost. Browser repositories require writable Origin Private File System storage and work independently of the directory picker. Public project imports and offline restore have been tested in desktop Chrome. For local folders, use a desktop Chromium browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required [directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker#browser_compatibility). Chrome on Android exposes it starting with version 132, but Recto's full workflow there is unverified. See [AGENTS.md](./AGENTS.md) for the browser support check.
 
 AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Recto does not use a cloud fallback.
 
@@ -91,7 +115,7 @@ Commit `.recto/comments/` alongside your documents to share comments across bran
 
 ## Working with AI agents
 
-Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen and example register no tools.
+Start with [llms.txt](https://recto.md/llms.txt) for links to the editor, example, guide and Node helper. The public website alone gives an agent no access to your project. In browsers with WebMCP, opening a folder or browser copy registers tools for the current tab independently of the folder channel. The inbox tools require the channel. The welcome screen and example register no tools.
 
 To share the [guide for AI agents](https://recto.md/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
 

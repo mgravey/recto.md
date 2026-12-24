@@ -6,6 +6,12 @@
 - The new open-book R unfolds on the welcome screen. Its orange page lifts gently in the editor and detached viewer. Reduced motion keeps the logo still.
 - New projects use `.recto/comments/` and `.recto/agent/`. Browser storage starts fresh under Recto, and workspace packages now use the `@recto` scope.
 
+## Browser repositories
+
+- Connect GitHub or GitLab accounts and browse repositories on the default or a custom HTTPS server. Shared sign-in uses GitLab PKCE or the optional GitHub OAuth Worker. Fully static sites support access tokens and public URLs. No extension is needed.
+- Open GitHub and GitLab branches as offline browser copies, reopen them from the project menu and download working files as a ZIP.
+- Fetch and pull upstream snapshots and explicitly publish committed changes as one new remote commit from the Git panel. Local folders keep their existing local-only workflow.
+
 ## Agent guide
 
 - Copy the guide link directly from the bottom status bar while a file is open. The welcome screen and Settings also show a labeled **Copy link** button.

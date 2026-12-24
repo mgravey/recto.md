@@ -13,20 +13,71 @@ Recto is a pnpm workspace. Every package exposes contracts from its public `src/
 | `@recto/metadata` | YAML front matter: title block, Quarto author/affiliation resolution, Pandoc normalization |
 | `@recto/rendering` | Stable mapped preview and pluggable Pandoc engine contract |
 | `@recto/citations` | BibTeX indexing, doi.org/arXiv lookup and the browser citation cache |
-| `@recto/git` | Local isomorphic-git operations over the selected folder |
+| `@recto/git` | Local isomorphic-git operations and snapshot objects for browser copies |
 | `@recto/review` | Word/character changes and accept/reject review drafts |
 | `@recto/comments` | Git-tracked YAML sidecars, revision-aware anchors, replies, and legacy migration |
 | `@recto/export` | Pandoc HTML/DOCX and Pandoc-to-Typst PDF export |
 | `@recto/settings` | IndexedDB preferences, identities, and recent folder handles |
 | `@recto/web` | React composition root and user interface |
 
-The selected folder is the only repository source of truth. Folder handles, preferences, author profiles, and transient recovery drafts are stored in IndexedDB. A dirty document is checkpointed after edits and offered for recovery when that same workspace path is reopened; the checkpoint is deleted after a successful save or explicit discard. No repository mirror is maintained. Guarded document writes and browser Git mutations use one Web Lock per selected folder; native Git is still outside that lock, so every browser Git mutation performs a last-moment repository fingerprint check.
+For a local project, the selected folder is the only repository source of truth. Folder handles, preferences, author profiles, and transient recovery drafts are stored in IndexedDB. A dirty document is checkpointed after edits and offered for recovery when that same workspace path is reopened; the checkpoint is deleted after a successful save or explicit discard. Recto does not mirror local folders. Guarded document writes and browser Git mutations use one Web Lock per selected folder; native Git is still outside that lock, so every browser Git mutation performs a last-moment repository fingerprint check.
 
 ## Reopening projects
 
 Each of the twelve recent project bookmarks in IndexedDB can store a `lastFile` path relative to its folder. Selecting a file in the tree or following a document link updates the bookmark after the file opens successfully. The stable folder ID keeps identically named projects separate. Removing a bookmark or clearing it from the recent list also forgets the path.
 
 Opening a folder through the picker, the project menu or startup restore checks the path against the current file tree. If it still names an editable file, Recto opens it with the usual recovery prompt, comments and undo history and expands its parent folders. A newer selection takes priority while the project loads. If the path is missing, the folder stays open for a new selection.
+
+## Browser repositories
+
+**Open remote repository** accepts GitHub.com, GitLab.com and explicitly selected HTTPS GitHub Enterprise Server or self-hosted GitLab instances. GitHub Enterprise Server uses `/api/v3`. GitLab uses `/api/v4` relative to the configured base, including any deployment prefix. Account access checks `/user` and pages through `/user/repos` or membership projects. Project names are validated and resolved against the selected server. Changing servers discards the previous credentials and list.
+
+### Account setup
+
+The static site works with repository URLs and personal access tokens on all supported servers. To enable the provider buttons for everyone, register one application per provider and server. A site owner can configure either provider independently. No extension is required.
+
+The public registry is [oauth-apps.json](./apps/web/src/remote/oauth-apps.json). The `site` entry is the exact deployment directory, including its trailing slash. The browser and Worker use the registered IDs only for that site. GitHub.com is registered for `https://recto.md/`. When deploying elsewhere, replace the site and IDs together and match `RECTO_URL` in the Worker. Provider keys use canonical HTTPS base URLs without trailing slashes. Empty IDs disable the corresponding shared registration. The Pages workflow builds the public site. Deploy the Worker separately. Keep every secret and token outside Git, the static build, and all `VITE_*` variables.
+
+| Provider | Registration for recto.md | Public configuration | Exchange |
+| --- | --- | --- | --- |
+| [GitLab.com](https://gitlab.com/-/user_settings/applications) | Callback `https://recto.md/oauth-callback.html`, disable **Confidential**, allow `read_api` and optionally `api` for publishing | Application ID under `gitlab` → `https://gitlab.com` | Browser to GitLab |
+| [GitHub.com](https://github.com/settings/applications/new) | Homepage `https://recto.md/`, callback `https://recto.md/github-callback.html`, leave device flow off | Client ID under `github` → `https://github.com` | Same-origin Worker to GitHub |
+
+**GitHub Worker.** The [Worker configuration](./workers/github-oauth/wrangler.toml) routes only `https://recto.md/api/github-oauth`. Use a [proxied Cloudflare DNS record and Worker route](https://developers.cloudflare.com/workers/configuration/routing/routes/) for the site, with HTTPS to the origin. Keep the static app and callback pages on the original host. On another domain or subpath, change `RECTO_URL` (including its trailing slash), the exact route, the zone and the registered callbacks together. Serve both callback files at their exact URLs without redirecting them to the editor.
+
+1. Check that the public GitHub Client ID matches the registry and the exact callback URI is registered with wildcard matching off. Run `pnpm check` at the repository root.
+2. From `workers/github-oauth`, use `npx wrangler@4 deploy --dry-run` to validate the bundle. When ready to publish, use `npx wrangler@4 deploy` and `npx wrangler@4 secret put GITHUB_CLIENT_SECRET` with the secret prompt. Until the binding is set the Worker refuses exchanges. See [Cloudflare secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
+3. Publish the matching static build. Test with a low-privilege account. Check the displayed account, repository and branch before publishing any commits. Rebuild both parts after changing a GitHub registration.
+
+**Self-hosted servers.** Choose **Custom** in the provider dialog. Use the exact callback shown there, including its encoded `server` query parameter. A custom GitLab base can include a URL prefix. Users can supply a GitLab Application ID themselves, or the site owner can add it to the registry. For GitHub Enterprise Server, register the exact HTTPS origin in the registry and store a JSON map of those origins to their own secrets in the Worker binding `GITHUB_ENTERPRISE_SECRETS` using the secret prompt. The Worker must be able to reach each configured server. Unknown hosts never receive the cloud application's credentials. Use the access-token option for private networks unreachable from the Worker. Providers must allow browser API requests from Recto's origin, including authorization headers. GitLab sign-in also requires CORS on `/oauth/token`.
+
+**Local sign-in tests.** For the cloud providers, `VITE_GITHUB_CLIENT_ID` and `VITE_GITLAB_CLIENT_ID` in `apps/web/.env.local` override public IDs at build time. Register separate loopback callbacks on port 4217. For GitHub, put the matching `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` only in the ignored `workers/github-oauth/.dev.vars` file for Wrangler. Keep the secret out of the web app. Run the Worker and preview in separate terminals from the project root.
+
+```sh
+npx wrangler@4 dev --local --config workers/github-oauth/wrangler.toml --ip 127.0.0.1 --port 8787 --host 127.0.0.1:4217 --upstream-protocol http --var RECTO_URL:http://127.0.0.1:4217/
+```
+
+```sh
+pnpm build
+RECTO_LOCAL_GITHUB_OAUTH=1 pnpm --filter @recto/web exec vite preview --host 127.0.0.1 --port 4217 --strictPort
+```
+
+The preview forwards only the GitHub exchange path to loopback when this flag is set. GitLab, tokens and public URLs work without Wrangler.
+
+**Data flow.** [GitHub web authorization](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) and [GitLab PKCE](https://docs.gitlab.com/api/oauth2/) use a random state, in-memory verifier and SHA-256 challenge. The callback removes its query and sends the code to a per-request, same-origin BroadcastChannel. The initiating tab checks the state and callback address. A GitHub OAuth app requests no extra scope by default, `public_repo` for publishing to public repositories, or `repo` for private access. Review the provider's actual consent screen, including prior permissions. Prefer a fine-grained token for narrower access.
+
+The Worker accepts only same-origin JSON POSTs for a configured server and client. It constructs the provider endpoint and callback, rejects redirects and returns only the access token with `Cache-Control: no-store`. The Worker sees the code, verifier and resulting token in memory. It has no database, token logging or repository operations. Keep request bodies, authorization headers and callback queries out of deployment logs. Recto ignores refresh tokens. After a successful custom GitLab grant the public application ID may be remembered for that server. API calls omit cookies and referrers, disallow redirects and bypass HTTP caching. The offline service worker ignores provider requests and the exchange POST. No repository request runs on restore.
+
+### Imports and synchronization
+
+The provider module lists branches, resolves the selected tip and downloads the tree by immutable commit ID. It verifies Git blob hashes and reuses matching local blobs on later fetches. The loader rejects symlinks, submodules, unsafe paths (including any `.git` component), truncated GitHub trees and unsupported file modes. It supports regular files and executable bits. Limits are 10,000 files, 100 MiB per file, 512 MiB total, 200 listing pages and six concurrent downloads. Memory, OPFS quota and API rate limits can be lower. Git LFS pointers remain pointers. Use a native clone for large projects, full upstream history, SHA-256 repositories, servers that block browser requests or SSH.
+
+The loader creates an isolated directory under `recto-repositories/<uuid>/` in the Origin Private File System (OPFS). It initializes a local Git repository with a snapshot commit on `main`. Incomplete imports are cleaned up on error. The directory uses the regular workspace adapter, recent handles, draft recovery and document/editor logic. Opening a copy checks that its directory belongs to OPFS before interpreting `.git/recto.json`. This file records only the canonical URL, custom server and provider when applicable, upstream branch, last known provider commit and corresponding local commit. A local folder cannot opt into sync through its contents. Browser copies do not run the folder agent channel.
+
+- **Fetch** stores an incoming snapshot as an immutable local commit parented to the last synchronized snapshot. It leaves local branches, the index and working files alone.
+- **Pull** fetches, checks the local branch and working state and merges into local `main`. A conflicting merge leaves local edits in place and exposes the incoming version as an `incoming-…` branch for comparison. For a manual resolution, back up your files, open a fresh copy of the remote branch and reapply your intended edits there. Push requires the fetched snapshot to be an ancestor of local `main`.
+- **Push** publishes the reviewed file delta from the synchronized snapshot to committed local `main` as one provider commit. Existing remote history remains intact. GitHub receives blobs, a verified tree and a child commit followed by a non-forced ref update. GitLab receives one batch of file actions with per-file revision checks for updates and deletes. Both recheck the branch before publication. GitLab lacks an atomic expected-head parameter on this endpoint, so a concurrent change may land first. An unexpected parent produces a warning and leaves the local checkpoint unchanged. After an interrupted push, fetch and verify the provider branch before retrying.
+- The sync dialog’s ZIP contains working files and saved sidecars, including active editor text. It omits Git objects and credentials. Clearing site data can remove **all** browser copies, including unpublished commits. Private copies are accessible to anyone using that browser profile.
 
 ## Example project
 
@@ -230,10 +281,10 @@ Agent comment writes share the Comments panel's sidecar write, refresh and Git s
 - Preview HTML is sanitized and inserted into an isolated Shadow DOM.
 - External images are not loaded unless the user enables them for the session.
 - The service worker only caches Recto's own build files. Documents, folders and Git data are never stored in it.
-- A restrictive CSP blocks object/frame/form content and arbitrary script connections. The only outside hosts it allows are doi.org and its Crossref/DataCite redirects, used for DOI/arXiv citation lookup (identifier only, can be turned off in Settings).
+- A restrictive CSP blocks object/frame/form content and arbitrary script connections. The main page allows GitHub’s API, the GitLab.com API and token paths, and doi.org and its Crossref/DataCite redirects for optional citation lookup. A dedicated worker validates each self-hosted request against the configured server’s API prefix or GitLab token endpoint before sending it.
 - QMD code is never executed.
 - Optional AI commit suggestions send only the candidate Git diff to Chrome's on-device language model. Repository contents are not sent to a Recto service or cloud-model fallback.
-- There is no analytics, authentication, upload, remote Git, or backend API.
+- Recto has no analytics. The optional GitHub sign-in Worker handles only the OAuth code exchange. Only an explicit push sends committed edits to the chosen Git provider.
 
 ## Git limitations
 
@@ -296,8 +347,9 @@ Recto targets `https://recto.md/`. The project repository can keep its existing 
 1. [Verify ownership of recto.md](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages) in the GitHub account that owns the project.
 2. In the project repository's **Settings → Pages**, choose **GitHub Actions** and save `recto.md` as the custom domain. Leave the account's main Pages site unchanged. This workflow needs no `CNAME` file in the build.
 3. Set the apex DNS records using [GitHub's current Pages instructions](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site#configuring-an-apex-domain). Once the domain check and certificate issuance finish, turn on **Enforce HTTPS**.
-4. A push to `master` or a manual dispatch runs `.github/workflows/deploy-pages.yml`. It runs `pnpm check` and deploys only `apps/web/dist` through the `github-pages` environment.
-5. Verify the [example](https://recto.md/?example), [agent guide](https://recto.md/agent-guide.md), install icons, folder access and PDF, HTML and DOCX exports. After the service worker and export engines are ready, reload offline and repeat an export.
+4. For optional [provider sign-in](#account-setup), register the provider-specific callback addresses and configure the public IDs. Deploy the GitHub Worker separately if enabled.
+5. A push to `master` or a manual dispatch runs `.github/workflows/deploy-pages.yml`. It runs `pnpm check` and deploys only `apps/web/dist` through the `github-pages` environment.
+6. Verify the [example](https://recto.md/?example), [agent guide](https://recto.md/agent-guide.md), install icons, folder access, sign-in and PDF, HTML and DOCX exports. After the service worker and export engines are ready, reload offline and repeat an export.
 
 ## Release gates still open
 

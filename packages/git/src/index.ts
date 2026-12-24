@@ -297,8 +297,8 @@ export class IsomorphicGitRepository implements GitRepository {
   async currentBranch(): Promise<string | undefined> {
     return (await currentBranch({ fs: this.fs, dir: DIR, fullname: false })) ?? undefined;
   }
-  async createBranch(ref: string): Promise<void> {
-    await this.withMutation(() => branch({ fs: this.fs, dir: DIR, ref }));
+  async createBranch(ref: string, object?: string): Promise<void> {
+    await this.withMutation(() => branch({ fs: this.fs, dir: DIR, ref, object }));
   }
   async renameBranch(from: string, to: string): Promise<void> {
     const source = from.trim();
@@ -327,20 +327,35 @@ export class IsomorphicGitRepository implements GitRepository {
     const ours = await this.currentBranch();
     if (!ours) throw new RectoError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
     try {
-      const result = await merge({ fs: this.fs, dir: DIR, ours, theirs, dryRun: true, abortOnConflict: true });
+      const result = await merge({
+        fs: this.fs,
+        dir: DIR,
+        ours,
+        theirs,
+        dryRun: true,
+        abortOnConflict: true,
+        author: { name: 'Merge preview', email: 'preview@recto.invalid' },
+      });
       return { ours, theirs, clean: true, result };
     } catch (error) {
       return { ours, theirs, clean: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
 
-  async merge(theirs: string, author: AuthorIdentity, message?: string): Promise<string | undefined> {
+  async merge(
+    theirs: string,
+    author: AuthorIdentity,
+    message?: string,
+    expected?: { branch: string; oid: string },
+  ): Promise<string | undefined> {
     if (!author.email) throw new Error('A Git author email is required.');
     const ours = await this.currentBranch();
     if (!ours) throw new RectoError('GIT_ERROR', 'Detached HEAD cannot receive a branch merge.');
     return this.withMutation(async () => {
       if (await this.dirty()) throw new RectoError('CONFLICT', 'Commit or discard local changes before merging.');
       const before = await resolveRef({ fs: this.fs, dir: DIR, ref: ours });
+      if (expected && (ours !== expected.branch || before !== expected.oid || (await this.currentBranch()) !== ours))
+        throw new RectoError('CONFLICT', 'The local branch changed. Pull again.');
       // isomorphic-git only moves the branch (and writes the merge commit); index and files stay behind.
       const result = await merge({
         fs: this.fs,
@@ -709,3 +724,5 @@ function statusName(head: number, workdir: number, stage: number): GitFileStatus
   if (head !== stage) return 'staged';
   return 'unmodified';
 }
+
+export { SnapshotStore, type SnapshotFile } from './snapshots.js';

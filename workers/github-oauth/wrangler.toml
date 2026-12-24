@@ -1,0 +1,12 @@
+name = "recto-github-oauth"
+main = "index.ts"
+compatibility_date = "2025-11-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "recto.md/api/github-oauth", zone_name = "recto.md" }]
+
+[vars]
+RECTO_URL = "https://recto.md/"
+
+[observability]
+enabled = false

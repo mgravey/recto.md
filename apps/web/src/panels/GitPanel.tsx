@@ -1,9 +1,10 @@
-import { memo, useState } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Check, GitBranch, GitCommitHorizontal, GitCompare, RefreshCw, Undo2, X } from 'lucide-react';
 import type { WorkspacePath } from '@recto/core';
 import type { GitCommitSummary, GitFileStatus, IsomorphicGitRepository } from '@recto/git';
 
 interface Props {
+  remote?: ReactNode;
   git: IsomorphicGitRepository | undefined;
   error: string | undefined;
   status: readonly GitFileStatus[];
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export const GitPanel = memo(function GitPanel({
+  remote,
   git,
   error,
   status,
@@ -63,6 +65,7 @@ export const GitPanel = memo(function GitPanel({
   const selected = selectedBranch || candidates[0] || '';
   return (
     <div className="inspector-body">
+      {remote}
       <div className="section-label">
         <span>{currentBranch ? `Branch · ${currentBranch}` : 'Detached HEAD'}</span>
         <button onClick={() => void onRefresh()} title="Refresh Git status" aria-label="Refresh Git status">
@@ -85,7 +88,10 @@ export const GitPanel = memo(function GitPanel({
         <button disabled={!selected || dirty} onClick={() => void onMerge(selected)}>
           Merge
         </button>
-        <button disabled={!selected || dirty} onClick={() => void onDeleteBranch(selected)}>
+        <button
+          disabled={!selected || dirty || (!!remote && selected === 'main')}
+          onClick={() => void onDeleteBranch(selected)}
+        >
           Delete
         </button>
       </div>
@@ -106,7 +112,7 @@ export const GitPanel = memo(function GitPanel({
           Create
         </button>
       </div>
-      {currentBranch && (
+      {currentBranch && !(remote && currentBranch === 'main') && (
         <div className="branch-create">
           <input
             aria-label={`Rename ${currentBranch}`}
@@ -190,7 +196,7 @@ export const GitPanel = memo(function GitPanel({
           </div>
         ))}
       </div>
-      <p className="microcopy">Local repository only. Recto never contacts a remote.</p>
+      {!remote && <p className="microcopy">Local repository only. Recto never contacts a remote.</p>}
     </div>
   );
 });

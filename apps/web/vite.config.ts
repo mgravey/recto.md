@@ -30,7 +30,16 @@ export default defineConfig(({ command }) => {
     timestamp,
     ...(commit ? { commit } : {}),
   };
+  // Local testing only. Match the production same-origin path and keep Worker secrets out of Vite.
+  const proxy =
+    process.env.RECTO_LOCAL_GITHUB_OAUTH === '1' ? { '^/api/github-oauth$': 'http://127.0.0.1:8787' } : undefined;
   return {
+    ...(proxy && { preview: { proxy } }),
+    server: {
+      ...(proxy && { proxy }),
+      // Extend Vite's default exclusions to cover Wrangler's local secrets and generated files.
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.dev.vars', '.dev.vars.*', '**/.wrangler/**'] },
+    },
     define: { __RECTO_BUILD__: JSON.stringify(build) },
     plugins: [
       pandocWasmAsAsset,

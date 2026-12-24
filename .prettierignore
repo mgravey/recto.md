@@ -2,6 +2,7 @@ pnpm-lock.yaml
 **/dist/
 coverage/
 .pnpm-store/
+**/.wrangler/
 brand/after-effects/
 fixtures/
 CHANGES.md

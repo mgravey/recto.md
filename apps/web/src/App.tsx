@@ -56,6 +56,7 @@ import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
 import { UnsupportedBrowser, unsupportedReason } from './components/UnsupportedBrowser.js';
+import { browserStorageAvailable } from './remote/storage.js';
 import { ExampleBar } from './example/ExampleBar.js';
 import { projectSuggestions, suggestionBranch } from './example/project.js';
 import { applyUpdate, useOfflineState } from './offline.js';
@@ -104,6 +105,9 @@ const VisualEditor = lazy(() =>
 const CommitProposalDialog = lazy(() =>
   import('./components/CommitProposalDialog.js').then((module) => ({ default: module.CommitProposalDialog })),
 );
+const RemoteDialog = lazy(() =>
+  import('./remote/RemoteDialog.js').then((module) => ({ default: module.RemoteDialog })),
+);
 const GitPanel = lazy(() => import('./panels/GitPanel.js').then((module) => ({ default: module.GitPanel })));
 const HistoryPanel = lazy(() =>
   import('./panels/HistoryPanel.js').then((module) => ({ default: module.HistoryPanel })),
@@ -144,7 +148,7 @@ export function App() {
     setExampleSession(open ? exampleSession + 1 : 0);
   };
   const unsupported = unsupportedReason(window);
-  if (unsupported && (!example || unsupported === 'insecure-context'))
+  if (unsupported === 'insecure-context' || (unsupported && !example && !browserStorageAvailable()))
     return <UnsupportedBrowser reason={unsupported} onExample={() => changeMode(true)} />;
   return <WorkspaceApp key={exampleSession} example={example} changeMode={changeMode} />;
 }
@@ -152,6 +156,9 @@ export function App() {
 function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
   const [settings, setSettings] = useState<RectoSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
+  const [remoteDialog, setRemoteDialog] = useState<'open' | 'sync'>();
+  const openRemote = browserStorageAvailable() ? () => setRemoteDialog('open') : undefined;
+  const localPicker = 'showDirectoryPicker' in window;
   const [inspector, setInspector] = useState<Inspector>();
   const offline = useOfflineState();
   const [includeCaptions, setIncludeCaptions] = useState(true);
@@ -216,6 +223,10 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     removeProject,
     renameProject,
     chooseFolder,
+    remote,
+    setRemote,
+    openBrowserCopy,
+    reloadAfterPull,
     openFile,
     openWorkspaceLink,
     pendingWorkspace,
@@ -560,7 +571,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     fileVersionRef,
     setFileVersion,
     autoReload: settings.reloadExternalChanges,
-    paused: example || Boolean(review) || historyPreview.active || commentState.busy,
+    paused: example || remoteDialog === 'sync' || Boolean(review) || historyPreview.active || commentState.busy,
     setNotice,
     onReload: (reloaded, version) => setNotice({ reloaded, version }),
   });
@@ -678,7 +689,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     inbox: () => inbox,
   });
   const agentConsent = useAgentConsent(reportError);
-  const agentFolderId = workspace ? workspaceIdRef.current : undefined;
+  const agentFolderId = workspace && !remote ? workspaceIdRef.current : undefined;
   const allowedAgentFolder = agentConsent.folders.find(({ id }) => id === agentFolderId);
   const agentActivation = useAgentActivationPrompt({
     enabled: Boolean(workspace && agentFolderId && agentConsent.loaded && !allowedAgentFolder),
@@ -1408,6 +1419,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               onRemove={(id) => void removeProject(id).catch(reportError)}
               onRename={(id, name) => void renameProject(id, name).catch(reportError)}
               onOpen={() => void chooseFolder().catch(reportError)}
+              onRemote={openRemote}
             />
           )}
           <div className="document-title">
@@ -1696,11 +1708,20 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 <div className="folder-illustration">
                   <Files size={28} />
                 </div>
-                <h2>Open a working folder</h2>
-                <p>Recto reads and writes the folder directly. Nothing is uploaded.</p>
-                <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
-                  Choose folder
-                </button>
+                {localPicker ? (
+                  <>
+                    <h2>Open a working folder</h2>
+                    <p>Recto reads and writes the folder directly. Nothing is uploaded.</p>
+                    <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
+                      Choose folder
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2>Browser storage</h2>
+                    <p>Open a remote repository here. Local folders require a browser with a directory picker.</p>
+                  </>
+                )}
               </div>
             )
           ) : (
@@ -1718,7 +1739,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               <BookOpen size={15} />
               Citations
             </button>
-            <span>Local only</span>
+            <span>{remote ? 'Browser copy' : 'Local only'}</span>
           </div>
           <PaneResizer
             className="files-resizer"
@@ -1758,9 +1779,14 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   : 'Edit Markdown and Quarto files in your browser. Preview citations, figures and equations as you write.'}
               </p>
               <div className="welcome-actions">
-                {!workspace && (
+                {!workspace && localPicker && (
                   <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
                     Open folder
+                  </button>
+                )}
+                {!workspace && openRemote && (
+                  <button className="try-example" onClick={openRemote}>
+                    <GitBranch size={16} /> Open remote repository
                   </button>
                 )}
                 <button className="try-example" onClick={() => changeMode(true)}>
@@ -1920,6 +1946,19 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 {inspector === 'git' && (
                   <GitPanel
                     git={git}
+                    remote={
+                      remote && (
+                        <div className="remote-panel">
+                          <strong>{remote.link.url.slice(8, -4)}</strong>
+                          <span>
+                            {remote.link.branch} · {remote.link.remote.slice(0, 8)}
+                          </span>
+                          <button className="primary wide" onClick={() => setRemoteDialog('sync')}>
+                            Fetch, pull or push…
+                          </button>
+                        </div>
+                      )
+                    }
                     error={repo.gitError}
                     status={gitStatus}
                     branches={repo.branches}
@@ -2027,7 +2066,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                     settings={settings}
                     aiModelSetup={aiModelSetup}
                     voiceModelSetup={voiceModelSetup}
-                    agentFolder={workspace && !example ? { name: rootName, id: agentFolderId } : undefined}
+                    agentFolder={workspace && !remote && !example ? { name: rootName, id: agentFolderId } : undefined}
                     allowedAgentFolders={agentConsent.folders}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
@@ -2060,6 +2099,17 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   : 'Saved locally'
               : 'Local writing workspace'}
           </span>
+          {remote && git && (
+            <button onClick={() => setRemoteDialog('sync')} title="Sync browser copy">
+              {repo.currentBranch !== 'main'
+                ? 'Local branch'
+                : repo.history[0]?.oid !== remote.link.local
+                  ? 'Review sync'
+                  : gitStatus.some((entry) => entry.state !== 'unmodified') || snapshot?.dirty
+                    ? 'Uncommitted changes'
+                    : 'Sync repository'}
+            </button>
+          )}
           {presentedSnapshot && <AgentGuideLink />}
           <span className="spacer" />
           {agent.active && <span role="status">{agent.pickedUp ? 'AI agent picked up your request' : ''}</span>}
@@ -2111,6 +2161,36 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
           <BuildInfo />
         </footer>
       </div>
+      {remoteDialog && (
+        <Suspense fallback={null}>
+          <RemoteDialog
+            copy={
+              remoteDialog === 'sync' && remote && git && workspace
+                ? {
+                    ...remote,
+                    git,
+                    workspace,
+                    snapshot,
+                    canPull:
+                      !snapshot?.dirty &&
+                      !review &&
+                      !historyPreview.active &&
+                      !commentState.busy &&
+                      !gitStatus.some((item) => item.state !== 'unmodified') &&
+                      repo.currentBranch === 'main',
+                  }
+                : undefined
+            }
+            onClose={() => setRemoteDialog(undefined)}
+            onOpen={openBrowserCopy}
+            onUpdate={(link, token) => setRemote({ link, token })}
+            onRefresh={async (pulled) => {
+              await repo.refresh();
+              if (pulled) await reloadAfterPull();
+            }}
+          />
+        </Suspense>
+      )}
       {agentDraft?.portal && agentRequestDialog
         ? createPortal(agentRequestDialog, agentDraft.portal)
         : agentRequestDialog}

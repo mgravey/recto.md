@@ -2,10 +2,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/web/src/**/*.test.ts'],
+    include: ['packages/*/src/**/*.test.ts', 'apps/web/src/**/*.test.ts', 'workers/**/*.test.ts'],
     coverage: {
       reporter: ['text', 'html'],
-      include: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
+      include: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}', 'workers/**/*.ts'],
       // Regression floors, kept a little below current values. Raise them as coverage grows.
       thresholds: { 'packages/*/src/**': { lines: 90, branches: 80 }, 'apps/web/src/**': { lines: 74, branches: 58 } },
       exclude: [

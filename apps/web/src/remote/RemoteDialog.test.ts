@@ -1,0 +1,223 @@
+// @vitest-environment jsdom
+import { act, createElement, type ComponentProps } from 'react';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryWorkspace } from '@recto/workspace';
+import { IsomorphicGitRepository } from '@recto/git';
+import { button, changeValue, field, mountUi } from '../../test/ui-test-utils.js';
+import { Provider } from './provider.js';
+import * as storage from './storage.js';
+import * as sync from './sync.js';
+import { RemoteDialog } from './RemoteDialog.js';
+
+vi.mock('./oauth-apps.json', () => ({ default: { site: 'https://recto.md/', github: {}, gitlab: {} } }));
+beforeEach(() => {
+  vi.stubEnv('VITE_GITHUB_CLIENT_ID', '');
+  vi.stubEnv('VITE_GITLAB_CLIENT_ID', '');
+});
+beforeAll(() => {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+const link = {
+  url: 'https://github.com/example/paper.git',
+  branch: 'draft',
+  local: 'a'.repeat(40),
+  remote: 'b'.repeat(40),
+};
+const handle = { name: 'paper' } as FileSystemDirectoryHandle;
+async function setup(copy?: ComponentProps<typeof RemoteDialog>['copy']) {
+  const props = {
+    copy,
+    onClose: vi.fn(),
+    onOpen: vi.fn().mockResolvedValue(undefined),
+    onUpdate: vi.fn(),
+    onRefresh: vi.fn().mockResolvedValue(undefined),
+  };
+  vi.spyOn(storage, 'listCopies').mockResolvedValue([{ link, handle }]);
+  const { host } = mountUi(createElement(RemoteDialog, props));
+  await act(async () => {});
+  return { host, props, click: async (name: string) => act(async () => button(host, name).click()) };
+}
+
+it('opens an offline copy without contacting a remote or forwarding a typed token', async () => {
+  const send = vi.spyOn(globalThis, 'fetch');
+  const { host, props, click } = await setup();
+  changeValue(field(host, 'Access token'), 'private');
+  await click('github.com/example/paper · draft · bbbbbbb');
+  expect(props.onOpen).toHaveBeenCalledWith(handle, '');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('clears credentials on URL change and opens only the selected branch', async () => {
+  const choices = vi
+    .spyOn(Provider.prototype, 'branches')
+    .mockResolvedValue({ branches: ['main', 'draft'], defaultBranch: 'draft' });
+  const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
+  const { host, props, click } = await setup();
+  changeValue(field(host, 'Repository URL'), 'https://example.net/repo');
+  await click('Load branches');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('HTTPS');
+  changeValue(field(host, 'Access token'), 'secret');
+  changeValue(field(host, 'Repository URL'), 'https://gitlab.com/group/repo');
+  expect(field(host, 'Access token').value).toBe('');
+  changeValue(field(host, 'Access token'), 'gitlab');
+  await click('Load branches');
+  expect(choices).toHaveBeenCalledOnce();
+  expect(field(host, 'Branch').value).toBe('draft');
+  changeValue(field(host, 'Branch'), 'main');
+  await click('Open browser copy');
+  expect(load.mock.calls[0]?.[1]).toBe('main');
+  expect(props.onOpen).toHaveBeenCalledWith(handle, 'gitlab');
+});
+
+it('requires a token and a reviewed push plan, and blocks dirty pulls', async () => {
+  const workspace = new MemoryWorkspace();
+  const git = new IsomorphicGitRepository(workspace);
+  const plan = {
+    head: 'abc',
+    tree: 'new',
+    baseTree: 'old',
+    changes: [{ path: 'paper.md', before: undefined, after: { oid: '123', executable: false } }],
+  };
+  vi.spyOn(sync, 'inspectCopy').mockResolvedValue({
+    incoming: false,
+    head: {
+      oid: 'abc',
+      message: 'Edit paper',
+      author: { displayName: 'Test', actorId: 'test' },
+      timestamp: 0,
+      parents: [],
+    },
+    plan,
+  });
+  const run = vi.spyOn(sync, 'syncCopy').mockResolvedValue({ message: 'Published', pulled: false });
+  const { host, props, click } = await setup({ workspace, git, link, token: '', canPull: false, snapshot: undefined });
+  expect(host.textContent).toContain('paper.md');
+  expect(button(host, 'Pull').disabled).toBe(true);
+  expect(button(host, 'Push').disabled).toBe(true);
+  changeValue(field(host, 'Access token'), 'secret');
+  await click('Push');
+  expect(run.mock.calls[0]?.[2]).toEqual({ plan, message: 'Edit paper' });
+  expect(props.onUpdate).toHaveBeenCalledWith(link, 'secret');
+  await click('Forget token');
+  expect(props.onUpdate).toHaveBeenLastCalledWith(link, '');
+  expect(button(host, 'Push').disabled).toBe(true);
+});
+
+it('lets the user switch between default and custom servers and resets credentials', async () => {
+  const { host, click } = await setup();
+  await click('Connect GitHub');
+  expect(field(host, 'Server').value).toBe('default');
+  expect(host.querySelector('a')?.href).toContain('https://github.com/settings/personal-access-tokens/');
+  changeValue(field(host, 'Access token'), 'private');
+  changeValue(field(host, 'Server'), 'custom');
+  expect(host.querySelector('input[type=password]')).toBeNull();
+  changeValue(field(host, 'GitHub server URL'), 'https://enterprise.example.org');
+  expect(field(host, 'Access token').value).toBe('');
+  await click('GitHub sign-in');
+  expect(host.querySelector('a')?.href).toBe('https://enterprise.example.org/settings/applications/new');
+  expect(host.textContent).toContain('isn’t configured');
+  expect(host.textContent).toContain('github-callback.html?server=');
+  expect(host.textContent).not.toContain('extension');
+  changeValue(field(host, 'Server'), 'default');
+  expect(field(host, 'Access token').value).toBe('');
+});
+
+it.each(['GitHub', 'GitLab'])(
+  'offers shared %s login directly without asking users for an application ID',
+  async (provider) => {
+    vi.stubEnv('VITE_' + provider.toUpperCase() + '_CLIENT_ID', 'public-id');
+    const { host, click } = await setup();
+    await click('Connect ' + provider);
+    expect(button(host, 'Sign in with ' + provider).disabled).toBe(false);
+    expect(host.querySelector('input[type=password]')).toBeNull();
+    expect(host.textContent).not.toMatch(/Application ID|Client ID|extension/);
+    if (provider === 'GitHub') {
+      expect(field(host, 'Requested access').value).toBe('');
+      changeValue(field(host, 'Requested access'), 'repo');
+    }
+    changeValue(field(host, 'Server'), 'custom');
+    changeValue(field(host, provider + ' server URL'), 'https://enterprise.example.test');
+    expect(field(host, 'Access token').value).toBe('');
+    changeValue(field(host, 'Server'), 'default');
+    if (provider === 'GitHub') expect(field(host, 'Requested access').value).toBe('');
+    await click('Access token');
+    expect(field(host, 'Access token').value).toBe('');
+  },
+);
+
+it('lists a GitLab account, filters the results and switches branches without signing in twice', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ username: 'user' }))
+    .mockResolvedValueOnce(
+      Response.json([{ path_with_namespace: 'group/paper' }, { path_with_namespace: 'group/notes' }]),
+    );
+  const branches = vi
+    .spyOn(Provider.prototype, 'branches')
+    .mockResolvedValue({ branches: ['draft', 'main'], defaultBranch: 'main' });
+  const load = vi.spyOn(storage, 'importBranch').mockResolvedValue(handle);
+  const { host, props, click } = await setup();
+  await click('Connect GitLab');
+  changeValue(field(host, 'Server'), 'custom');
+  changeValue(field(host, 'GitLab server URL'), 'https://example.org/gitlab');
+  expect(host.querySelector('a')?.href).toContain('https://example.org/gitlab/-/user_settings/personal_access_tokens');
+  changeValue(field(host, 'Access token'), 'token');
+  await click('Browse repositories');
+  expect(host.textContent).toContain('@user');
+  changeValue(field(host, 'Your repositories'), 'paper');
+  expect(host.textContent).not.toContain('group/notes');
+  await click('group/paper');
+  expect(field(host, 'Branch').value).toBe('main');
+  changeValue(field(host, 'Branch'), 'draft');
+  await click('Change repository');
+  changeValue(field(host, 'Your repositories'), 'notes');
+  await click('group/notes');
+  expect(branches).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(field(host, 'Branch').value).toBe('main');
+  await click('Open browser copy');
+  expect(load.mock.calls[0]?.[0].remote).toEqual({
+    provider: 'gitlab',
+    project: 'group/notes',
+    base: 'https://example.org/gitlab',
+  });
+  expect(props.onOpen).toHaveBeenCalledWith(handle, 'token');
+});
+
+it('locks reauthentication to the original server and clears the grant on request', async () => {
+  const workspace = new MemoryWorkspace();
+  const git = new IsomorphicGitRepository(workspace);
+  vi.spyOn(sync, 'inspectCopy').mockRejectedValue(new Error('No commits'));
+  const server = { provider: 'gitlab' as const, base: 'https://git.example.org/gitlab' };
+  const custom = { ...link, url: server.base + '/team/paper.git', server };
+  const { host, props, click } = await setup({
+    workspace,
+    git,
+    link: custom,
+    token: '',
+    canPull: true,
+    snapshot: undefined,
+  });
+  await click('Connect GitLab');
+  expect(host.querySelector('select')).toBeNull();
+  await click('GitLab sign-in');
+  expect(host.querySelector('a')?.href).toBe(server.base + '/-/user_settings/applications');
+  expect(host.textContent).toContain('/oauth-callback.html');
+  await click('Access token');
+  changeValue(field(host, 'Access token'), 'temporary');
+  await click('Use token');
+  expect(props.onUpdate).toHaveBeenCalledWith(custom, 'temporary');
+  await click('Forget token');
+  expect(props.onUpdate).toHaveBeenLastCalledWith(custom, '');
+});

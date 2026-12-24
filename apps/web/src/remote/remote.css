@@ -1,0 +1,148 @@
+.remote-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.remote-login:not([hidden]) {
+  display: contents;
+}
+.remote-content {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  font-size: 13px;
+  overflow: auto;
+}
+.remote-content .field,
+.remote-content p,
+.remote-content ul {
+  margin: 0;
+}
+.remote-content p,
+.remote-content ul {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.remote-content ul {
+  padding: 8px;
+  max-height: 150px;
+  overflow: auto;
+  background: var(--surface-strong);
+}
+.remote-content .remote-error {
+  color: var(--danger);
+}
+.remote-text,
+.remote-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  padding: 0;
+  color: var(--accent-strong);
+}
+.remote-saved {
+  display: flex;
+  text-align: left;
+  margin-top: 10px;
+}
+.remote-saved span {
+  overflow-wrap: anywhere;
+}
+.remote-text:hover,
+.remote-saved:hover {
+  text-decoration: underline;
+}
+
+.remote-content summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent-strong);
+}
+.remote-content details p {
+  margin-top: 6px;
+}
+
+.remote-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+.remote-content a {
+  color: var(--accent-strong);
+}
+.remote-services,
+.remote-account-line,
+.remote-permission,
+.remote-separator,
+.remote-action,
+.remote-repos button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-services {
+  flex-wrap: wrap;
+}
+.remote-account-line {
+  justify-content: space-between;
+}
+.remote-action {
+  flex: 1 1 155px;
+  justify-content: center;
+  min-height: 38px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  font-weight: 600;
+}
+.remote-action[aria-pressed='true'],
+.remote-action:hover:not(:disabled),
+.remote-repos button:hover:not(:disabled) {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.remote-separator {
+  font-size: 11px;
+  color: var(--muted);
+}
+.remote-separator::before,
+.remote-separator::after {
+  content: '';
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.remote-permission {
+  font-size: 12px;
+}
+.remote-setup {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+}
+.remote-setup p {
+  margin: 0;
+}
+.remote-callback {
+  user-select: all;
+  font-size: 12px;
+}
+.remote-repos {
+  max-height: 36vh;
+  overflow: auto;
+}
+.remote-repos button {
+  width: 100%;
+  text-align: left;
+  min-height: 34px;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+}
+.remote-repos button svg {
+  flex: none;
+}

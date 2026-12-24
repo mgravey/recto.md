@@ -21,8 +21,8 @@ export function ExampleBar({ workspace, snapshot, busy, onReview, onReset, onExi
     if (!workspace || !snapshot) return;
     setDownloading(true);
     try {
-      const { exampleArchive } = await import('./archive.js');
-      download(await exampleArchive(workspace, snapshot), 'recto-example.zip');
+      const { projectArchive } = await import('../project-archive.js');
+      download(await projectArchive(workspace, snapshot), 'recto-example.zip');
     } catch (error) {
       reportError(error);
     } finally {

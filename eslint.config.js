@@ -2,9 +2,9 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '.github/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '**/.wrangler/**', '.github/**'] },
   {
-    files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/**/*.{ts,tsx}', 'vitest.config.ts'],
+    files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/**/*.{ts,tsx}', 'workers/**/*.ts', 'vitest.config.ts'],
     extends: [tseslint.configs.recommended],
     languageOptions: {
       parserOptions: {

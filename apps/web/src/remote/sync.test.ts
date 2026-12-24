@@ -1,0 +1,195 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { workspacePath } from '@recto/core';
+import { MemoryWorkspace } from '@recto/workspace';
+import { SnapshotStore, IsomorphicGitRepository } from '@recto/git';
+import { Provider, remoteUrl, Snapshot } from './provider.js';
+import { readLink, saveLink, type RemoteLink } from './storage.js';
+import { inspectCopy, syncCopy } from './sync.js';
+
+const first = '1'.repeat(40);
+const second = '2'.repeat(40);
+const paper = workspacePath('docs/paper.md');
+const author = { displayName: 'Author', email: 'author@example.com', actorId: 'author' };
+const bytes = (value: string) => new TextEncoder().encode(value);
+async function setup(provider: 'github' | 'gitlab' = 'github') {
+  const workspace = new MemoryWorkspace();
+  const git = new IsomorphicGitRepository(workspace);
+  const api = new Provider({ provider, project: 'owner/project' }, 'secret', new AbortController().signal);
+  const files = new Snapshot([
+    [paper, bytes('old')],
+    ['image.png', new Uint8Array([0, 255])],
+  ]);
+  const local = await new SnapshotStore(workspace).initialize('main', files, files.executable, 'Import');
+  const link = { url: remoteUrl(api.remote), branch: 'topic/1', remote: first, local };
+  await saveLink(workspace, link);
+  const copy = { workspace, git, link };
+  const head = vi.spyOn(api, 'head').mockResolvedValue(first);
+  const snapshot = vi.spyOn(api, 'snapshot').mockResolvedValue(files);
+  const sync = (action: Parameters<typeof syncCopy>[2]) =>
+    syncCopy(copy, api, action, vi.fn(), (next: RemoteLink) => {
+      copy.link = next;
+    });
+  async function commit() {
+    await workspace.writeFile(paper, 'edited');
+    await git.stage(paper);
+    await git.commit('Edit', author);
+    const { plan } = await inspectCopy(copy);
+    return { plan: plan!, message: 'Edit' };
+  }
+  return { workspace, git, api, files, copy, head, snapshot, sync, commit };
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it('fetches without checkout and only pulls a clean copy', async () => {
+  const { workspace, files, copy, head, snapshot, sync } = await setup();
+  head.mockResolvedValue(second);
+  files.set(paper, bytes('new'));
+  await sync('fetch');
+  expect((await inspectCopy(copy)).incoming).toBe(true);
+  expect(await workspace.readFile(paper)).toBe('old');
+  await workspace.writeFile(paper, 'unsaved');
+  await expect(sync('pull')).rejects.toThrow('Commit or remove');
+  expect(await workspace.readFile(paper)).toBe('unsaved');
+  await workspace.writeFile(paper, 'old');
+  await sync('pull');
+  expect(snapshot).toHaveBeenCalledTimes(1);
+  expect(await workspace.readFile(paper)).toBe('new');
+  expect((await inspectCopy(copy)).plan?.changes).toEqual([]);
+  expect((await sync('pull')).message).toMatch(/No incoming/);
+});
+
+it('merges non-overlapping changes and publishes only the local delta', async () => {
+  const { files, workspace, head, copy, commit, sync } = await setup();
+  await commit();
+  files.set('notes.md', bytes('notes'));
+  head.mockResolvedValue(second);
+  await sync('pull');
+  expect(await workspace.readFile(paper)).toBe('edited');
+  expect(await workspace.readFile(workspacePath('notes.md'))).toBe('notes');
+  expect((await inspectCopy(copy)).plan?.changes.map((change) => change.path)).toEqual([paper]);
+});
+
+it('preserves both versions on a merge conflict', async () => {
+  const { files, git, workspace, head, commit, sync } = await setup();
+  await commit();
+  files.set(paper, bytes('incoming'));
+  head.mockResolvedValue(second);
+  await expect(sync('pull')).rejects.toThrow('incoming-');
+  expect(await workspace.readFile(paper)).toBe('edited');
+  const incoming = (await git.branches()).find((name) => name.startsWith('incoming-'))!;
+  expect(await git.readFileAtRef(paper, incoming)).toBe('incoming');
+});
+
+it('prevents stale tabs, new local commits and moved remote branches from publishing', async () => {
+  const { head, workspace, copy, commit, sync, git } = await setup();
+  const change = await commit();
+  head.mockResolvedValue(second);
+  await expect(sync(change)).rejects.toThrow('remote branch changed');
+  await workspace.writeFile(paper, 'later');
+  await git.stage(paper);
+  await git.commit('Later', author);
+  await expect(sync(change)).rejects.toThrow('Local commits changed');
+  await saveLink(workspace, { ...copy.link, remote: second });
+  await expect(sync('fetch')).rejects.toThrow('another tab');
+});
+
+it('publishes reviewed GitHub blobs and tree with a non-forced branch update, excluding uncommitted content', async () => {
+  const { workspace, copy, commit, sync } = await setup();
+  const change = await commit();
+  await workspace.writeFile(paper, 'do not publish');
+  const responses = [
+    { sha: change.plan.changes[0]!.after!.oid },
+    { sha: change.plan.tree },
+    { sha: second },
+    { ok: true },
+  ];
+  const send = vi.fn(async (_url: URL, _init: RequestInit) => Response.json(responses.shift()));
+  vi.stubGlobal('fetch', send);
+  await sync(change);
+  expect(send.mock.calls.map(([url]) => url.pathname.split('/git/')[1])).toEqual([
+    'blobs',
+    'trees',
+    'commits',
+    'refs/heads/topic/1',
+  ]);
+  expect(send.mock.calls.map(([, init]) => JSON.parse(String(init.body)) as unknown)).toMatchObject([
+    { content: btoa('edited') },
+    { base_tree: change.plan.baseTree },
+    { parents: [first], message: 'Edit' },
+    { sha: second, force: false },
+  ]);
+  expect(send.mock.calls[3]![1].method).toBe('PATCH');
+  expect((await readLink(workspace)).remote).toBe(second);
+  expect((await inspectCopy(copy)).plan?.changes).toEqual([]);
+  expect(await workspace.readFile(paper)).toBe('do not publish');
+  expect(await workspace.readFile(workspacePath('.git/recto.json'))).not.toContain('secret');
+});
+
+it('guards GitLab updates and deletions by file revision in one batch', async () => {
+  const { workspace, git, copy, sync } = await setup('gitlab');
+  await workspace.writeFile(paper, 'edited');
+  await workspace.remove(workspacePath('image.png'));
+  await workspace.writeFile(workspacePath('new.md'), 'new');
+  for (const path of [paper, 'image.png', 'new.md']) await git.stage(workspacePath(path));
+  await git.commit('Changes', author);
+  const { plan } = await inspectCopy(copy);
+  const send = vi.fn(async (url: URL, _init: RequestInit) => {
+    if (url.pathname.endsWith('/commits')) return Response.json({ id: second, parent_ids: [first] });
+    const path = decodeURIComponent(url.pathname.split('/files/')[1]!);
+    return Response.json({
+      blob_id: plan!.changes.find((change) => change.path === path)?.before?.oid,
+      last_commit_id: first,
+    });
+  });
+  vi.stubGlobal('fetch', send);
+  await sync({ plan: plan!, message: 'Publish' });
+  const body = JSON.parse(String(send.mock.calls.at(-1)![1].body)) as { actions: unknown[] };
+  expect(body).toMatchObject({ branch: 'topic/1', commit_message: 'Publish' });
+  expect(body.actions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ action: 'update', file_path: paper, last_commit_id: first, content: btoa('edited') }),
+      expect.objectContaining({ action: 'delete', file_path: 'image.png', last_commit_id: first }),
+      expect.objectContaining({ action: 'create', file_path: 'new.md', content: btoa('new') }),
+    ]),
+  );
+  expect((await readLink(workspace)).remote).toBe(second);
+});
+
+it('rejects changed destinations and never sends credentials to a replacement provider', async () => {
+  const { workspace, copy, head, sync } = await setup();
+  await saveLink(workspace, { ...copy.link, url: 'https://gitlab.com/group/other.git' });
+  await expect(sync('fetch')).rejects.toThrow('destination has changed');
+  expect(head).not.toHaveBeenCalled();
+});
+
+it('does not advance either checkpoint when GitHub rejects the branch update', async () => {
+  const { workspace, copy, commit, sync } = await setup();
+  const change = await commit();
+  const responses = [{ sha: change.plan.changes[0]!.after!.oid }, { sha: change.plan.tree }, { sha: second }];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      responses.length
+        ? Response.json(responses.shift())
+        : Response.json({ message: 'Protected branch' }, { status: 403 }),
+    ),
+  );
+  await expect(sync(change)).rejects.toThrow('Protected branch');
+  expect((await readLink(workspace)).remote).toBe(first);
+  expect((await inspectCopy(copy)).plan).toEqual(change.plan);
+});
+
+it('keeps the previous checkpoint if GitLab reports a concurrent publication', async () => {
+  const { workspace, commit, sync } = await setup('gitlab');
+  const change = await commit();
+  const responses = [
+    { blob_id: change.plan.changes[0]!.before!.oid, last_commit_id: first },
+    { id: second, parent_ids: ['3'.repeat(40)] },
+  ];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(responses.shift())),
+  );
+  await expect(sync(change)).rejects.toThrow('newer branch');
+  expect((await readLink(workspace)).remote).toBe(first);
+});

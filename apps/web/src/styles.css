@@ -3136,3 +3136,18 @@ mark {
   background: var(--accent);
   border-color: var(--accent);
 }
+
+.remote-panel {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-strong);
+  overflow-wrap: anywhere;
+}
+.remote-panel span {
+  color: var(--muted);
+  font-size: 12px;
+}

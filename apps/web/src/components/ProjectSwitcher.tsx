@@ -136,7 +136,13 @@ export function ProjectSwitcher({
   onRemove,
   onRename,
   onOpen,
-}: ProjectsProps & { currentId: string | undefined; rootName: string; onOpen(): void }) {
+  onRemote,
+}: ProjectsProps & {
+  currentId: string | undefined;
+  rootName: string;
+  onOpen(): void;
+  onRemote?: (() => void) | undefined;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -306,18 +312,33 @@ export function ProjectSwitcher({
               No recent projects
             </p>
           )}
-          <button
-            role="menuitem"
-            tabIndex={-1}
-            className="project-open"
-            onClick={() => {
-              onOpen();
-              close();
-            }}
-          >
-            <FolderOpen size={16} />
-            Open folder…
-          </button>
+          {onRemote && (
+            <button
+              role="menuitem"
+              tabIndex={-1}
+              className="project-open"
+              onClick={() => {
+                close();
+                onRemote();
+              }}
+            >
+              <Files size={16} /> Open remote repository…
+            </button>
+          )}
+          {(!onRemote || 'showDirectoryPicker' in window) && (
+            <button
+              role="menuitem"
+              tabIndex={-1}
+              className="project-open"
+              onClick={() => {
+                onOpen();
+                close();
+              }}
+            >
+              <FolderOpen size={16} />
+              Open folder…
+            </button>
+          )}
         </div>
       )}
     </div>

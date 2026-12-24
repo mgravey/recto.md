@@ -6,13 +6,13 @@ The public URL cannot give you access to a person's files or open tab. With only
 
 ## Using Recto
 
-- [Open Recto](https://recto.md/): Use Open folder in a supported Chromium browser to edit local files.
+- [Open Recto](https://recto.md/): Use Open folder in a supported Chromium browser or Open remote repository for a browser copy of a GitHub or GitLab branch. Saving does not publish changes.
 - [Try the example](https://recto.md/?example): Explore the editor without folder access. Download project before leaving to keep edits.
 - [Agent guide](https://recto.md/agent-guide.md): Project layout, front matter, citations, figures, review comments, export and a complete example.
 
 ## Interacting with an open tab
 
-- [Connection and tools](https://recto.md/agent-guide.md#12-talking-to-the-open-recto-tab): For a local folder, the person can enable the agent channel in Settings. WebMCP is available in supporting browsers with a folder open.
+- [Connection and tools](https://recto.md/agent-guide.md#12-talking-to-the-open-recto-tab): For a local folder, the person can enable the agent channel in Settings. WebMCP is available in supporting browsers with a folder or browser copy open.
 - [Node.js helper](https://recto.md/recto-agent.mjs): CLI and MCP stdio server for Node.js 18+. After activation, run `node .recto/agent/recto-agent.mjs state` from the project root, then use `tools` to list actions.
 
 ## Optional

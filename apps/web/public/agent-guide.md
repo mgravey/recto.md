@@ -7,8 +7,8 @@ not connect you to someone else's tab or files. Choose the instructions that mat
   See the [complete example](#11-complete-example). Use standard Pandoc Markdown for syntax this guide does not cover.
 - **Browser control.** Open [the example](https://recto.md/?example) to explore without permissions.
   Select a document, edit in **Source**, check **Rendered**, then use **Export** for PDF, HTML or DOCX.
-  For a real project, let the person choose the folder and approve access.
-- **Browser tools.** In browsers with WebMCP, Recto registers tools when a folder is open.
+  For a real project, let the person choose the folder and approve access or sign in to a repository themselves.
+- **Browser tools.** In browsers with WebMCP, Recto registers tools when a folder or browser copy is open.
   The welcome screen and example expose none. See [the tool list](#tools).
 - **Local files.** With the person's permission, edit the project directly. For interaction with the tab, have
   them enable the folder channel in Settings, then run `node .recto/agent/recto-agent.mjs state` from the project
@@ -23,8 +23,10 @@ Finish with the [checklist](#10-checklist-before-you-finish).
 - **Try an example** opens a temporary project in the browser. To work with its files on disk, use **Download project**,
   extract the ZIP and open that folder. The ZIP includes the current editor text and saved comment sidecars. Git
   history and pending review decisions stay in the example session.
-- Recto opens a real folder on the person's computer. The files in that folder are the only source of truth: there
-  is no server, database or hidden copy. Edit the files directly.
+- **Open folder** works directly with files on the person's computer. Edit the files in that folder directly.
+- **Open remote repository** keeps an independent browser copy of a GitHub or GitLab branch with local Git
+  history. Only an explicit push publishes the committed changes as one provider commit. The folder agent channel
+  is unavailable for browser copies. To work on disk, download the working files as a ZIP or use a native clone.
 - While a document is open, Recto checks it about once a second. If you change it and the person has no unsaved
   edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a
   banner and choose which version to keep. Write each file in one complete save, not in partial pieces.
