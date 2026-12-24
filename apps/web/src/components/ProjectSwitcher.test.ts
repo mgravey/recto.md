@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecentProject } from '@recto/settings';
+import * as storage from '../remote/storage.js';
 import { ProjectSwitcher, RecentProjects } from './ProjectSwitcher.js';
 
 const projects: readonly RecentProject[] = ['paper', 'notes'].map((name) => ({
@@ -159,4 +160,18 @@ describe('project selector keyboard and focus', () => {
     });
     expect(onRename).toHaveBeenCalledWith('notes', '   ');
   });
+});
+
+it('distinguishes deleting a browser copy from removing a local shortcut', async () => {
+  const identify = vi.spyOn(storage, 'isBrowserCopy').mockImplementation(async (handle) => handle.name === 'notes');
+  try {
+    const { host, trigger } = await mount();
+    act(() => trigger.click());
+    expect(host.querySelector('[aria-label="Delete browser copy of notes"]')?.getAttribute('title')).toBe(
+      'Delete browser copy and local history',
+    );
+    expect(host.querySelector('[aria-label="Remove paper from list"]')).toBeTruthy();
+  } finally {
+    identify.mockRestore();
+  }
 });

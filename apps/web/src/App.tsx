@@ -1629,12 +1629,20 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 : notice}
             </span>
             {unavailableProject && (
-              <button
-                className="project-notice-remove"
-                onClick={() => void removeProject(unavailableProject.id).catch(reportError)}
-              >
-                Remove from list
-              </button>
+              <>
+                <button
+                  className="project-notice-remove"
+                  onClick={() => void selectProject(unavailableProject).catch(reportError)}
+                >
+                  Reopen
+                </button>
+                <button
+                  className="project-notice-remove"
+                  onClick={() => void removeProject(unavailableProject.id).catch(reportError)}
+                >
+                  Remove from list
+                </button>
+              </>
             )}
             <button onClick={() => setNotice(undefined)} aria-label="Dismiss notice">
               <X size={14} />

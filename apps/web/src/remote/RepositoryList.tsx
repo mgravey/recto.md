@@ -262,11 +262,12 @@ export function RepositoryList({
                 <button
                   key={project.project}
                   aria-label={project.project}
+                  title={path ? project.project + ' · ' + path : project.project}
                   aria-pressed={selected?.project === project.project}
                   disabled={busy && !findingBranches}
                   onClick={() => onConnect(credential, project)}
                 >
-                  <GitFork size={15} />
+                  <GitFork size={13} />
                   <span>
                     {project.project}
                     {path && <small>{path}</small>}

@@ -302,6 +302,7 @@ export function RemoteDialog({
         <div className="remote-navigation">
           <RepositoryProviders
             selected={entry}
+            hasCopies={copies.length > 0}
             disabled={locked}
             onChoose={(next) => {
               if (next !== entry) switchView(next === 'custom' && savedHost ? 'server' : next);

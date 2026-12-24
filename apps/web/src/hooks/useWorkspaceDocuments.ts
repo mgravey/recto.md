@@ -34,6 +34,7 @@ import { addFiles, skippedDirectories } from '../add-files.js';
 import { isDocumentLink, isTextFile } from '../workspace-files.js';
 import { deleteProjectHistory } from './useDocumentHistory.js';
 import { projectDocument } from '../project-document.js';
+import { rememberTabProject, tabProject } from '../tab-project.js';
 import {
   AGENTS_PATH,
   SKILL_PATH,
@@ -152,21 +153,26 @@ export function useWorkspaceDocuments({
       .then(async () => {
         if (disposed || folderGeneration.current !== generation) return;
         if (example) return connectExample(() => disposed || folderGeneration.current !== generation);
-        const handle = await loadRecentWorkspace();
+        const previous = await loadRecentWorkspace();
         const projects = await listRecentProjects();
         if (disposed || folderGeneration.current !== generation) return;
         setRecentProjects(projects);
+        const tab = tabProject();
+        const bookmark = tab && projects.find((project) => project.id === tab.id);
+        const handle = bookmark?.handle ?? previous;
         if (!handle) return;
+        const project = bookmark ?? projects[0];
         try {
-          if (
-            ((await isBrowserCopy(handle).catch(() => false)) ||
-              (await ensureDirectoryPermission(handle)) === 'granted') &&
-            !disposed &&
-            folderGeneration.current === generation
-          )
-            await connectFolderEvent(handle, generation);
+          const canOpen =
+            (await isBrowserCopy(handle).catch(() => false)) || (await ensureDirectoryPermission(handle)) === 'granted';
+          if (disposed || folderGeneration.current !== generation) return;
+          if (canOpen) await connectFolderEvent(handle, generation);
+          else if (project) {
+            setUnavailableProject(project);
+            setNotice(`Allow folder access to reopen ${project.name}.`);
+          }
         } catch (error) {
-          if (!disposed && folderGeneration.current === generation) reportProjectError(error, projects[0]);
+          if (!disposed && folderGeneration.current === generation) reportProjectError(error, project);
         }
       })
       .catch(reportProjectError);
@@ -176,7 +182,7 @@ export function useWorkspaceDocuments({
       documentRequest.current += 1;
       sessionSubscription.current?.();
     };
-  }, [settingsRef, setSettings, connectFolderEvent, reportProjectError, example, connectExample]);
+  }, [settingsRef, setSettings, setNotice, connectFolderEvent, reportProjectError, example, connectExample]);
   function canSwitchFolder(): boolean {
     if (removing.current) return false;
     if (comments().writeBusy.current) {
@@ -279,10 +285,11 @@ export function useWorkspaceDocuments({
         if (current && (comments().writeBusy.current || writingAgentInstructions.current))
           throw new Error('Wait for the project to finish saving.');
         return {
-          dirty: current && Boolean(activeSession.current?.snapshot().dirty),
+          dirty: (current && Boolean(activeSession.current?.snapshot().dirty)) || (browser && comments().hasDrafts(id)),
           close: () => {
             if (!current) return;
             folderGeneration.current++;
+            rememberTabProject();
             // Dispose the editor and its final history flush before clearing this ID's storage.
             flushSync(() => resetFolder(true));
           },
@@ -301,7 +308,10 @@ export function useWorkspaceDocuments({
       else await forgetProject(id);
       setRecentProjects((projects) => projects.filter((project) => project.id !== id));
       setUnavailableProject((item) => (item?.id === id ? undefined : item));
-      if (browser) await Promise.all([deleteProjectDrafts(id), deleteProjectHistory(id)]);
+      if (browser) {
+        comments().forgetDrafts(id);
+        await Promise.all([deleteProjectDrafts(id), deleteProjectHistory(id)]);
+      }
       setNotice(
         browser
           ? 'Browser copy deleted. The remote repository is unchanged.'
@@ -409,6 +419,9 @@ export function useWorkspaceDocuments({
     openWorkspace.current = next;
     const initialRequest = documentRequest.current;
     workspaceIdRef.current = workspaceId;
+    const tab = tabProject();
+    const tabFile = tab && tab.id === workspaceId ? tab.path : undefined;
+    rememberTabProject(workspaceId, tabFile);
     setWorkspace(next);
     setRemote(link ? { link, token } : undefined);
     setRootName(handle.name);
@@ -443,7 +456,7 @@ export function useWorkspaceDocuments({
         ? 'Opened a browser copy. Save and commit locally, then use Git to sync.'
         : `Opened ${project?.name ?? handle.name}. Files stay on this device.${skippedEntriesNotice(next.skippedEntries)}`,
     );
-    const initialPath = await projectDocument(next, nextEntries, project?.lastFile, Boolean(link));
+    const initialPath = await projectDocument(next, nextEntries, tabFile ?? project?.lastFile, Boolean(link));
     if (initialPath && !superseded() && initialRequest === documentRequest.current)
       setInitialFile({ path: initialPath, generation, request: initialRequest });
   }
@@ -530,8 +543,10 @@ export function useWorkspaceDocuments({
       fileVersionRef.current = stat.version;
       setFileVersion(stat.version);
       onDocumentOpened(path, base, firstBlock?.id, fragment);
-      if (mode === 'select' && workspaceIdRef.current)
-        void rememberProjectFile(workspaceIdRef.current, path).catch(() => undefined);
+      if (!example && mode !== 'agent' && workspaceIdRef.current) {
+        rememberTabProject(workspaceIdRef.current, path);
+        if (mode === 'select') void rememberProjectFile(workspaceIdRef.current, path).catch(() => undefined);
+      }
       setNotice(
         [
           migrationThreads.length

@@ -83,6 +83,15 @@ export function useComments({
       return new Map(previous).set(workspaceId, folder);
     });
   }
+  const hasDrafts = useEvent((id: string) => Boolean(drafts.get(id)?.size));
+  const forgetDrafts = useEvent((id: string) =>
+    setDrafts((previous) => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    }),
+  );
   const setBody = useEvent((body: string) => updateDraft((draft) => ({ ...draft, body })));
   const setReplies = useEvent((replies: Record<string, string>) => updateDraft((draft) => ({ ...draft, replies })));
   function updateEdit(key: string, edit: CommentEdit | undefined) {
@@ -378,6 +387,8 @@ export function useComments({
     setActiveId,
     body,
     setBody,
+    hasDrafts,
+    forgetDrafts,
     replies,
     setReplies,
     edits,

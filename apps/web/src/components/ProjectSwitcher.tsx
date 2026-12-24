@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { Check, ChevronDown, Files, FolderOpen, Pencil, X } from 'lucide-react';
+import { Check, ChevronDown, Files, FolderOpen, Pencil, Trash2, X } from 'lucide-react';
 import type { RecentProject } from '@recto/settings';
 import { useEvent } from '../hooks/useEvent.js';
+import { isBrowserCopy } from '../remote/storage.js';
 import { projectLabels, projectParentHints } from './project-labels.js';
 
 interface ProjectsProps {
@@ -12,9 +13,19 @@ interface ProjectsProps {
 }
 
 function useProjectLabels(projects: readonly RecentProject[]) {
+  const [copies, setCopies] = useState<ReadonlySet<string>>(new Set());
   const [parents, setParents] = useState<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     let disposed = false;
+    if (!projects.length) return;
+    void Promise.all(
+      projects.map(async ({ id, handle }) => {
+        const copy = await isBrowserCopy(handle).catch(() => false);
+        return copy ? id : undefined;
+      }),
+    ).then((ids) => {
+      if (!disposed) setCopies(new Set(ids.filter((id) => id !== undefined)));
+    });
     void projectParentHints(projects)
       .then((hints) => {
         if (!disposed) setParents(hints);
@@ -24,7 +35,17 @@ function useProjectLabels(projects: readonly RecentProject[]) {
       disposed = true;
     };
   }, [projects]);
-  return projectLabels(projects, parents);
+  return projectLabels(projects, parents).map(({ project, hint }) => {
+    const browserCopy = copies.has(project.id);
+    const name = project.name + (hint ? ` (${hint})` : '');
+    return {
+      project,
+      hint,
+      browserCopy,
+      removeLabel: browserCopy ? `Delete browser copy of ${name}` : `Remove ${name} from list`,
+      removeTitle: browserCopy ? 'Delete browser copy and local history' : 'Remove from list',
+    };
+  });
 }
 
 function useProjectRename(onRename: ProjectsProps['onRename'], active = true) {
@@ -247,7 +268,7 @@ export function ProjectSwitcher({
           <div className="project-menu-heading" role="presentation">
             Recent projects
           </div>
-          {labels.map(({ project, hint }) => (
+          {labels.map(({ project, hint, browserCopy, removeLabel, removeTitle }) => (
             <div className="project-row" role="presentation" key={project.id}>
               {rename.editingId === project.id ? (
                 <ProjectRenameForm
@@ -293,8 +314,8 @@ export function ProjectSwitcher({
                     role="menuitem"
                     tabIndex={-1}
                     className="project-remove"
-                    aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
-                    title="Remove from list"
+                    aria-label={removeLabel}
+                    title={removeTitle}
                     onClick={() => {
                       const next = menu.current?.querySelector<HTMLButtonElement>('.project-open');
                       onRemove(project.id);
@@ -302,7 +323,7 @@ export function ProjectSwitcher({
                       else next?.focus();
                     }}
                   >
-                    <X size={14} />
+                    {browserCopy ? <Trash2 size={14} /> : <X size={14} />}
                   </button>
                 </>
               )}
@@ -363,7 +384,7 @@ export function RecentProjects({ projects, onSelect, onRemove, onRename }: Proje
   return (
     <section className="recent-projects" aria-label="Recent projects" ref={sectionRef}>
       <h2>Recent projects</h2>
-      {labels.map(({ project, hint }) => (
+      {labels.map(({ project, hint, browserCopy, removeLabel, removeTitle }) => (
         <div className="project-row" key={project.id}>
           {rename.editingId === project.id ? (
             <ProjectRenameForm
@@ -395,11 +416,11 @@ export function RecentProjects({ projects, onSelect, onRemove, onRename }: Proje
               )}
               <button
                 className="project-remove"
-                aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
-                title="Remove from list"
+                aria-label={removeLabel}
+                title={removeTitle}
                 onClick={() => onRemove(project.id)}
               >
-                <X size={14} />
+                {browserCopy ? <Trash2 size={14} /> : <X size={14} />}
               </button>
             </>
           )}

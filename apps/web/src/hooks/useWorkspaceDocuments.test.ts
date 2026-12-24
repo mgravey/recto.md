@@ -17,6 +17,7 @@ import { workspacePath } from '@recto/core';
 import { resolveWorkspaceLink } from '../components/preview-utils.js';
 import { useComments } from './useComments.js';
 import { useWorkspaceDocuments } from './useWorkspaceDocuments.js';
+import { tabProject, rememberTabProject } from '../tab-project.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
 vi.mock('@recto/settings', async (original) => ({
@@ -109,6 +110,7 @@ function setup(realComments = false) {
 }
 
 beforeEach(() => {
+  rememberTabProject();
   vi.clearAllMocks();
   vi.mocked(listRecentProjects).mockResolvedValue([]);
   vi.mocked(ensureDirectoryPermission).mockResolvedValue('granted');
@@ -435,6 +437,8 @@ describe('project selection', () => {
       await act(async () => {});
       expect(hook.current.workspace).toBeUndefined();
       expect(hook.current.recentProjects).toEqual([recent]);
+      expect(hook.current.unavailableProject).toEqual(recent);
+      expect(options.setNotice).toHaveBeenCalledWith(expect.stringContaining('Allow folder access'));
       expect(ensureDirectoryPermission).toHaveBeenCalledWith(recent.handle);
       expect(request).not.toHaveBeenCalled();
       expect(options.onFolderReset).not.toHaveBeenCalled();
@@ -671,8 +675,48 @@ it('returns home when removing the open local shortcut and leaves its files inta
     expect(hook.current.snapshot).toBeUndefined();
     expect(hook.current.activeSession.current).toBeUndefined();
     expect(hook.current.rootName).toBe('No folder open');
+    expect(tabProject()).toBeUndefined();
     expect(options.onFolderReset).toHaveBeenLastCalledWith(true);
     expect(forgetProject).toHaveBeenCalledWith(recent.id, { home: true, deletedCopy: false });
+  } finally {
+    hook.unmount();
+  }
+});
+
+it('reopens this tab’s project and file even if another tab opened a different project and the bookmark write was lost', async () => {
+  const recent = { ...project('test'), id: 'folder-id', lastFile: 'docs/a.md' };
+  const other = project('other');
+  const first = await readyProject();
+  vi.mocked(rememberProjectFile).mockRejectedValueOnce(new Error('Interrupted'));
+  try {
+    await act(async () => {
+      await first.hook.current.openFile(workspacePath('docs/c.md'));
+    });
+    expect(tabProject()).toEqual({ id: 'folder-id', path: 'docs/c.md' });
+  } finally {
+    first.hook.unmount();
+  }
+  vi.mocked(listRecentProjects).mockResolvedValue([other, recent]);
+  vi.mocked(loadRecentWorkspace).mockResolvedValue(other.handle);
+  vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+  const second = await readyProject();
+  try {
+    expect(ensureDirectoryPermission).toHaveBeenLastCalledWith(recent.handle);
+    expect(second.hook.current.snapshot).toMatchObject({ path: 'docs/c.md', source: 'third' });
+  } finally {
+    second.hook.unmount();
+  }
+});
+
+it('never carries a forgotten project’s file into a different project', async () => {
+  rememberTabProject('forgotten', 'docs/a.md');
+  const recent = { ...project('other'), id: 'folder-id', lastFile: 'docs/c.md' };
+  vi.mocked(listRecentProjects).mockResolvedValue([recent]);
+  vi.mocked(loadRecentWorkspace).mockResolvedValue(recent.handle);
+  vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+  const { hook } = await readyProject();
+  try {
+    expect(hook.current.snapshot?.path).toBe('docs/c.md');
   } finally {
     hook.unmount();
   }

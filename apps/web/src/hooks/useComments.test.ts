@@ -48,6 +48,11 @@ it('isolates drafts and replies for the same path and thread ID in different fol
     expect(hook.current.body).toBe('');
     hook.render(open('one'));
     expect(hook.current.body).toBe('Draft');
+    expect(hook.current.hasDrafts('one')).toBe(true);
+    expect(hook.current.hasDrafts('two')).toBe(false);
+    act(() => hook.current.forgetDrafts('one'));
+    expect(hook.current.hasDrafts('one')).toBe(false);
+    expect(hook.current.body).toBe('');
   } finally {
     hook.unmount();
   }

@@ -37,7 +37,7 @@ const link = {
   remote: 'b'.repeat(40),
 };
 const handle = { name: 'paper' } as FileSystemDirectoryHandle;
-async function setup(copy?: ComponentProps<typeof RemoteDialog>['copy']) {
+async function setup(copy?: ComponentProps<typeof RemoteDialog>['copy'], saved = true) {
   const props = {
     copy,
     onClose: vi.fn(),
@@ -45,7 +45,7 @@ async function setup(copy?: ComponentProps<typeof RemoteDialog>['copy']) {
     onUpdate: vi.fn(),
     onRefresh: vi.fn().mockResolvedValue(undefined),
   };
-  vi.spyOn(storage, 'listCopies').mockResolvedValue([{ link, handle }]);
+  vi.spyOn(storage, 'listCopies').mockResolvedValue(saved ? [{ link, handle }] : []);
   const { host } = mountUi(createElement(RemoteDialog, props));
   await act(async () => {});
   return { host, props, click: async (name: string) => act(async () => button(host, name).click()) };
@@ -517,4 +517,12 @@ it('keeps the custom server form separate from an already selected repository', 
   expect(host.textContent).toContain('@example');
   await click('Repository URL');
   expect(field(host, 'Access token').value).toBe('');
+});
+
+it('only offers Saved copies when a browser repository exists', async () => {
+  const { host, click } = await setup(undefined, false);
+  await click('GitHub');
+  expect(host.querySelector('[aria-label="Saved copies"]')).toBeNull();
+  await click('Custom server');
+  expect(host.querySelector('[aria-label="Saved copies"]')).toBeNull();
 });

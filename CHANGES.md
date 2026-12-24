@@ -8,6 +8,8 @@
 
 ## Browser repositories
 
+- Reload each tab’s last project and file. Offer **Reopen** if a local folder needs access again.
+- Compact the desktop repository list and show **Saved copies** only in the repository dialog when copies exist.
 - Switch directly between the GitHub and GitLab logos, **Custom server** and **Saved copies**. Selecting a branch keeps the repository list visible for quick changes.
 - Use **Custom server → Repository URL** for a direct link or **Browse server** for institutional GitLab and GitHub Enterprise Server accounts.
 - Enable publishing by default for GitLab sign-in and token setup. Read-only access remains available. Existing connections keep their permissions.
@@ -16,7 +18,7 @@
 - Return to a connected account from the cloud button. Sort by recent activity, name or matching paper files on default branches.
 - Create personal GitHub and GitLab repositories with a README and `paper.qmd`. New repositories default to private. GitHub OAuth now requests public and private access by default, with narrower public options available.
 - Create documents and add existing files from the workspace header. Set a project starting document in `recto.json` or let Recto find a Quarto file.
-- Confirm deletion of browser copies with warnings for unsaved, uncommitted and unpushed work. Removing the active project returns to the welcome screen. Local folders stay on disk.
+- Delete verified clean browser copies without a prompt. Warn before deleting drafts, uncommitted changes, ignored files, unpushed commits or copies that cannot be checked. Removing the active project returns to the welcome screen. Local folders stay on disk.
 
 - Keep sign-in callbacks separate from the offline editor. Browser tabs and installed apps now offer an update if an older offline copy cannot return from sign-in.
 - Connect GitHub or GitLab accounts and browse repositories on the default or a custom HTTPS server. Shared sign-in uses GitLab PKCE or the optional GitHub OAuth Worker. Fully static sites support access tokens and public URLs. No extension is needed.

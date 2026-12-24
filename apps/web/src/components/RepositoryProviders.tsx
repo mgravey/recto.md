@@ -15,11 +15,13 @@ export function RepositoryProviders({
   selected,
   disabled,
   home = false,
+  hasCopies = false,
 }: {
   onChoose(entry: RepositoryEntry): void;
   selected?: RepositoryEntry | undefined;
   disabled?: boolean;
   home?: boolean;
+  hasCopies?: boolean;
 }) {
   return (
     <div
@@ -28,6 +30,7 @@ export function RepositoryProviders({
       aria-label="Connect to a repository"
     >
       {entries.map(({ id, icon: Icon, label }) => {
+        if (id === 'saved' && !hasCopies) return null;
         const logo = id === 'github' || id === 'gitlab';
         return (
           <button

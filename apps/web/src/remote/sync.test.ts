@@ -294,3 +294,15 @@ it.each(['github', 'gitlab'] as const)(
     expect((await inspectCopy(copy)).plan).toEqual(change.plan);
   },
 );
+
+it('counts local files excluded by .gitignore before erasing a copy', async () => {
+  const { workspace, git, copy } = await setup();
+  const ignore = workspacePath('.gitignore');
+  await workspace.writeFile(ignore, '*.local\n');
+  await git.stage(ignore);
+  const local = await git.commit('Ignore scratch files', author);
+  await saveLink(workspace, { ...copy.link, local });
+  await workspace.writeFile(workspacePath('notes.local'), 'draft');
+  expect((await git.status()).every((item) => item.state === 'unmodified')).toBe(true);
+  expect(await unpublishedWork(workspace)).toEqual({ dirty: true, unpushed: false });
+});
