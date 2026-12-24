@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { DraftChannel, UPDATE, VECTOR } from './draft-channel.js';
+import { DraftChanges, type ChangeAuthor } from './draft-changes.js';
 import { deleteDraft, saveDraft, type DraftRecord } from './journal.js';
 import {
   cursor,
@@ -95,6 +96,8 @@ interface Link {
   slot: number;
   channel: DraftChannel;
   writer?: Writer;
+  attribution?: boolean;
+  nextAuthor?: ChangeAuthor;
   sent: number;
   received: number;
   pauseSequence: number;
@@ -107,6 +110,7 @@ export class SharedDraft {
   readonly doc = new Y.Doc();
   readonly text = this.doc.getText('source');
   readonly awareness: Awareness;
+  readonly changes: DraftChanges;
   private readonly subscribers = new Set<() => void>();
   private readonly host: DraftRecord['host'];
   private snapshot: DraftSnapshot;
@@ -193,6 +197,7 @@ export class SharedDraft {
             this.seed = this.savedDigest = hash;
           })
         : Promise.resolve();
+    this.changes = new DraftChanges(this.text, (origin) => this.changeAuthor(origin));
     this.awareness = new Awareness(this.doc);
     this.awareness.setLocalStateField('user', user(this.self));
     this.awareness.on('update', this.presence);
@@ -221,6 +226,19 @@ export class SharedDraft {
 
   get usesCRLF() {
     return this.crlf;
+  }
+
+  private changeAuthor(origin: unknown): ChangeAuthor | undefined {
+    if (!(origin instanceof DraftChannel)) return;
+    for (const link of this.links.values()) {
+      if (link.channel !== origin) continue;
+      // The first update seeds a new guest. A later vector exchange can merge
+      // multiple offline authors and must not be attributed to the sender.
+      if (!this.snapshot.ready) return;
+      if (!link.received) return 'unknown';
+      return this.host ? link.writer : (link.nextAuthor ?? 'unknown');
+    }
+    return 'unknown';
   }
 
   connect(rtc: RTCDataChannel, slot = this.host ? 1 : 0) {
@@ -264,6 +282,7 @@ export class SharedDraft {
         link.channel.send({
           type: 'hello',
           version: 2,
+          attribution: 1,
           host: Boolean(this.host),
           slot: this.host ? slot : undefined,
           name: this.self.name,
@@ -281,6 +300,7 @@ export class SharedDraft {
 
   private hello(link: Link, m: Record<string, unknown>) {
     if (link.writer || m.host !== !this.host || m.version !== 2 || typeof m.name !== 'string') throw new Error(INVALID);
+    link.attribution = m.attribution === 1;
     if (m.id !== undefined) {
       if (
         typeof m.id !== 'string' ||
@@ -359,7 +379,9 @@ export class SharedDraft {
         staged.destroy();
       }
     }
+    if (!this.host && link.attribution && link.received && !link.nextAuthor) throw new Error(INVALID);
     applySource(this.doc, data, link.channel);
+    delete link.nextAuthor;
     link.received++;
     if (link.received === 1) {
       this.patch({ ready: true, source: this.source() });
@@ -370,6 +392,7 @@ export class SharedDraft {
   }
 
   private control(link: Link, m: Record<string, unknown>) {
+    if (link.nextAuthor) throw new Error(INVALID);
     if (m.type === 'hello') {
       this.hello(link, m);
       return;
@@ -381,7 +404,14 @@ export class SharedDraft {
       return;
     }
     if (!link.received || !link.writer) throw new Error(INVALID);
-    if (m.type === 'ack' && count(m.sent) && count(m.received) && count(m.pause) && validDigest(m.hash)) {
+    if (!this.host && link.attribution && m.type === 'author' && m.update === link.received + 1) {
+      // Guests cannot submit an author. Only the host maps a live slot to a
+      // name from the ordered roster, immediately before the matching update.
+      const author = this.snapshot.writers.find((w) => w.id === m.id);
+      if (m.id === null) link.nextAuthor = 'unknown';
+      else if (author && author.id !== this.self.id) link.nextAuthor = author;
+      else throw new Error(INVALID);
+    } else if (m.type === 'ack' && count(m.sent) && count(m.received) && count(m.pause) && validDigest(m.hash)) {
       link.remoteAck = { sent: m.sent, received: m.received, pause: m.pause, hash: m.hash };
       this.checkSync();
     } else if (m.type === 'cursor') {
@@ -443,9 +473,12 @@ export class SharedDraft {
     }
     // Forward only the changes applied by Yjs, never echo back to their sender.
     // Peers still in the handshake will get these changes via their vector.
+    const author = this.changeAuthor(origin);
     for (const link of this.links.values()) {
       if (!link.sent || link.channel === origin) continue;
       link.sent++;
+      if (this.host && link.attribution)
+        link.channel.send({ type: 'author', update: link.sent, id: author === 'unknown' ? null : (author?.id ?? 0) });
       link.channel.sendBinary(UPDATE, update);
     }
     if (!(origin instanceof DraftChannel)) this.checkpoint();
@@ -660,6 +693,7 @@ export class SharedDraft {
     this.disposed = true;
     clearTimeout(this.timer);
     globalThis.removeEventListener?.('pagehide', this.onHide);
+    this.changes.dispose();
     this.doc.destroy();
     this.subscribers.clear();
   }

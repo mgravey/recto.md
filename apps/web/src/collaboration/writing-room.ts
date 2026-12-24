@@ -89,6 +89,9 @@ export class WritingRoom {
       });
     const transport = new PairTransport({
       name: this.alias,
+      onNotice: (notice) => {
+        if (current()) this.patch({ notice });
+      },
       onState: (pair) => {
         const link = current();
         if (!link) return;

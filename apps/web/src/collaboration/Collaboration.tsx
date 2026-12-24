@@ -6,6 +6,7 @@ import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './d
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
 import { isManualInvite, type PairState, type PairTransport } from './transport.js';
 import { DraftSession, downloadSource } from './DraftSession.js';
+import { TrustedDevices } from './TrustedDevices.js';
 import { RelayCheck } from './RelayCheck.js';
 import { WritingRoom, type WriterLink } from './writing-room.js';
 import './collaboration.css';
@@ -109,7 +110,67 @@ function ShareBox({ label, text }: { label: 'Invitation' | 'Response'; text: str
   );
 }
 
-function Pairing({ pair, transport, active }: { pair: PairState; transport: PairTransport; active: boolean }) {
+interface PairingProps {
+  pair: PairState;
+  transport: PairTransport;
+  hosting: boolean;
+}
+
+function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
+  const [remember, setRemember] = useState(false);
+  return (
+    <>
+      {pair.trustedName ? (
+        <>
+          <h2>
+            Trusted device · <bdi>{pair.trustedName}</bdi>
+          </h2>
+          <p>
+            You verified this browser as <bdi>{pair.trustedName}</bdi>.
+            {pair.peer !== pair.trustedName && (
+              <>
+                {' '}
+                It is now using the name <bdi>{pair.peer}</bdi>.
+              </>
+            )}
+          </p>
+        </>
+      ) : (
+        <>
+          <h2>
+            Compare codes with <bdi>{pair.peer}</bdi>
+          </h2>
+          <p>
+            Anyone with the link can choose that name. Compare this code by phone or in a separate trusted chat before
+            sharing the draft. Cancel if the codes differ.
+          </p>
+          <strong className="together-code">{pair.code}</strong>
+          {pair.supportsTrust && !pair.verified && (
+            <div className="together-trust">
+              <label>
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                Trust this device
+              </label>
+              <p className="together-note">
+                If you both select this, these browsers can skip the code across projects. Avoid shared computers.
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      {pair.verified ? (
+        <p role="status">Waiting for the other writer to confirm…</p>
+      ) : (
+        <button className="primary" onClick={() => transport.verify(remember)}>
+          <Check />
+          {pair.trustedName ? (hosting ? 'Share draft' : 'Join draft') : 'Codes match'}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Pairing({ pair, transport, active, hosting }: PairingProps & { active: boolean }) {
   const [answer, setAnswer] = useState('');
   return (
     <>
@@ -143,7 +204,7 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
       {pair.answer && (
         <>
           <h2>Reply to the host</h2>
-          <p>Send this response back privately, then keep the tab open to compare codes.</p>
+          <p>Send this response back privately, then keep the tab open to verify the connection.</p>
           <ShareBox label="Response" text={pair.answer} />
         </>
       )}
@@ -152,36 +213,14 @@ function Pairing({ pair, transport, active }: { pair: PairState; transport: Pair
           <h2>
             Let <bdi>{pair.peer}</bdi> join?
           </h2>
-          <p>
-            This is a display name. Check who is asking before you connect. You will both verify a code before any text
-            is shared.
-          </p>
+          <p>This is a display name. Approve the connection to check the device before sharing any text.</p>
           <button className="primary" onClick={() => transport.approve()}>
             <UsersRound />
             Approve
           </button>
         </>
       )}
-      {pair.phase === 'verify' && (
-        <>
-          <h2>
-            Compare codes with <bdi>{pair.peer}</bdi>
-          </h2>
-          <p>
-            Anyone with the link can choose that name. Compare this code by phone or in a separate trusted chat before
-            sharing the draft. Cancel if the codes differ.
-          </p>
-          <strong className="together-code">{pair.code}</strong>
-          {pair.verified ? (
-            <p role="status">Waiting for the other writer to confirm…</p>
-          ) : (
-            <button className="primary" onClick={() => transport.verify()}>
-              <Check />
-              Codes match
-            </button>
-          )}
-        </>
-      )}
+      {pair.phase === 'verify' && <ConfirmDevice key={pair.code} pair={pair} transport={transport} hosting={hosting} />}
       {pair.error && <p role="alert">{pair.error}</p>}
       {pair.relayAvailable && (
         <>
@@ -371,6 +410,7 @@ function Setup({
         </fieldset>
       )}
       {warning && <p role="alert">{warning}</p>}
+      <TrustedDevices />
       {(mismatch || conflict) && (
         <p role="alert">The project file has changed. Download and compare the copies before sharing.</p>
       )}
@@ -522,7 +562,7 @@ function RoomView({
             {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
               <p role="status">Waiting for the guest to sync…</p>
             )}
-            <Pairing pair={link.pair} transport={link.transport} active={link.joined} />
+            <Pairing pair={link.pair} transport={link.transport} active={link.joined} hosting={Boolean(props.host)} />
           </section>
         ))}
       </>

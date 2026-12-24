@@ -7,6 +7,7 @@ import { UndoManager } from 'yjs';
 import { sourceSetup } from '../components/source-setup.js';
 import { MAX_SOURCE, type SharedDraft } from './draft.js';
 import { pointerLayer } from './pointers.js';
+import { changeMarks } from './change-marks.js';
 import { visualMarkdown } from './visual-markdown.js';
 import './visual-markdown.css';
 
@@ -128,7 +129,7 @@ function mountEditors(draft: SharedDraft, parent: HTMLDivElement) {
   };
   window.addEventListener('keydown', historyKey);
   return {
-    configure(root: HTMLDivElement | null, locked: boolean, pointers: boolean) {
+    configure(root: HTMLDivElement | null, locked: boolean, pointers: boolean, showChanges: boolean) {
       if (root && !visual) {
         visual = createPane(root, true);
         visual.dispatch({ effects: EditorView.scrollIntoView(source.state.selection.main.head) });
@@ -138,7 +139,11 @@ function mountEditors(draft: SharedDraft, parent: HTMLDivElement) {
       }
       for (const pane of [source, visual]) {
         pane?.dispatch({
-          effects: editing.reconfigure([access(locked), pointers && !locked ? pointerLayer(draft) : []]),
+          effects: editing.reconfigure([
+            access(locked),
+            pointers && !locked ? pointerLayer(draft) : [],
+            showChanges ? changeMarks(draft) : [],
+          ]),
         });
       }
     },
@@ -161,12 +166,14 @@ export function SharedEditor({
   draft,
   locked,
   pointers = true,
+  showChanges = false,
   visual = false,
   visualAnchor,
 }: {
   draft: SharedDraft;
   locked: boolean;
   pointers?: boolean;
+  showChanges?: boolean;
   visual?: boolean;
   visualAnchor?: number | undefined;
 }) {
@@ -182,8 +189,8 @@ export function SharedEditor({
     };
   }, [draft]);
   useLayoutEffect(() => {
-    editors.current?.configure(visualRoot.current, locked, pointers);
-  }, [draft, locked, pointers, visual]);
+    editors.current?.configure(visualRoot.current, locked, pointers, showChanges);
+  }, [draft, locked, pointers, visual, showChanges]);
   useLayoutEffect(() => {
     if (visual && visualAnchor !== undefined) editors.current?.editAt(visualAnchor);
   }, [draft, visual, visualAnchor]);

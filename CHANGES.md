@@ -2,6 +2,10 @@
 
 ## Write together
 
+- Optionally remember a verified browser pair across projects. Both writers opt in and can forget the pairing. Each document still needs approval.
+- Turn on **Others’ edits** in Source and Visual for colored additions, struck-through deletions and writer names. Clear the marks locally without changing the draft or another writer’s undo history.
+- Compare solo file reloads with the previous text from the reload notice or the History panel.
+
 - Write together in one Markdown or Quarto file with up to eight people. The host approves a separate WebRTC connection for each guest, can remove individual guests and reviews each save.
 - Show a color-coded roster, selections, cursors and optional live mouse pointers to everyone. Reconnect one guest while the others continue editing.
 - Remember the last display name used to host or join a draft in this browser.

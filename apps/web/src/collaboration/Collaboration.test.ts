@@ -8,6 +8,7 @@ import Collaboration from './Collaboration.js';
 import type { PairState } from './transport.js';
 import type { SharedDraft } from './draft.js';
 import { listDrafts } from './journal.js';
+import { listDevices, newDeviceSecret, rememberDevice } from './trusted-devices.js';
 
 const { peers, editors } = vi.hoisted(() => ({
   peers: [] as {
@@ -177,6 +178,33 @@ it('remembers the submitted display name across hosting, joining and manual pair
   expect(field(openHost(), 'Display name').value).toBe('');
 });
 
+it('manages device trust independently of the display name and defaults to no enrollment', async () => {
+  await rememberDevice(newDeviceSecret(), 'Ana');
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Trusted devices'));
+  await settle(() => Boolean(host.querySelector('[aria-label="Forget Ana"]')));
+  click(host.querySelector<HTMLButtonElement>('[aria-label="Forget Ana"]')!);
+  await settle(() => host.textContent.includes('No trusted devices'));
+  expect(await listDevices()).toEqual([]);
+  click(button(host, 'Done'));
+  click(button(host, 'Create invitation'));
+  const showCode = (code: string) =>
+    act(() => peers[0]!.onState({ phase: 'verify', manual: false, code, supportsTrust: true }));
+  showCode('123');
+  const box = () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+  expect(box().checked).toBe(false);
+  click(box());
+  expect(box().checked).toBe(true);
+  showCode('345');
+  expect(box().checked).toBe(false);
+  act(() => peers[0]!.onState({ phase: 'verify', manual: false, peer: 'Nick', trustedName: 'Ana' }));
+  expect(host.textContent).toContain('Trusted device · Ana');
+  expect(host.textContent).toContain('using the name Nick');
+  expect(host.querySelector('.together-code')).toBeNull();
+  click(button(host, 'Share draft'));
+  expect(host.textContent).toContain('Waiting for the other writer');
+});
+
 it('still uses the chosen name when browser storage is blocked', () => {
   const blocked = () => {
     throw new DOMException('Storage blocked', 'SecurityError');
@@ -194,6 +222,8 @@ it('keeps the review immutable and saves the final acknowledged text after pausi
   expect(guest.textContent).not.toContain(project.path);
   expect(guest.textContent).not.toContain('Review & save');
   expect(guest.textContent).toContain('Editing both panes');
+  click(button(host, 'Others’ edits'));
+  expect(button(guest, 'Others’ edits').getAttribute('aria-pressed')).toBe('false');
   click(button(guest, 'Visual'));
   expect(guest.textContent).not.toContain('Editing both panes');
   expect(guest.querySelector('.together-panes.split')).toBeNull();
@@ -202,6 +232,9 @@ it('keeps the review immutable and saves the final acknowledged text after pausi
   click(button(guest, 'Visual'));
   expect(guest.textContent).toContain('Editing both panes');
   await edit(' reviewed');
+  expect(editors.get('Host')!.changes.marks).toHaveLength(1);
+  click(button(host, 'Clear marks'));
+  expect(editors.get('Host')!.changes.marks).toEqual([]);
   click(button(host, 'Review & save'));
   await edit(' later');
   expect(host.textContent).toContain('More edits have arrived');

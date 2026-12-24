@@ -1,0 +1,18 @@
+.cm-writerInsertion {
+  color: inherit;
+  background: color-mix(in srgb, var(--writer-color) 20%, transparent);
+  text-decoration: underline var(--writer-color);
+  text-underline-offset: 0.16em;
+  border-radius: 2px;
+}
+.cm-writerDeletion {
+  color: var(--danger);
+  background: var(--danger-soft);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  user-select: none;
+  border-radius: 2px;
+}

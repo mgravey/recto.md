@@ -130,6 +130,7 @@ Adobe After Effects Auto-Save/
 /.recto-collaboration-profiles/
 /.recto-collaboration-traces/
 /.recto-collaboration-storage*.json
+/.recto-trusted-device-profiles/
 # Share sheet test captures may contain a private invitation or manual response.
 /.recto-collaboration-share*.json
 # Browser diagnostics may include network addresses and WebRTC session descriptions.

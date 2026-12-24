@@ -3,6 +3,8 @@ import { syntaxTree } from '@codemirror/language';
 import type { Extension, Range } from '@codemirror/state';
 import { Decoration, dropCursor, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 import { findFrontmatter } from '@recto/metadata';
+import { refreshChanges, trackedChanges } from './change-marks.js';
+import type { DraftMark } from './draft-changes.js';
 
 const bullet = new (class extends WidgetType {
   toDOM() {
@@ -22,18 +24,35 @@ const inline = {
   Link: Decoration.mark({ class: 'visual-link' }),
 };
 
+// The marks are sorted and disjoint. A hidden link destination, for example,
+// can be another writer's entire contribution. Reveal it during review.
+function intersectsChange(marks: readonly DraftMark[], from: number, to: number) {
+  let low = 0,
+    high = marks.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (marks[mid]!.to <= from) low = mid + 1;
+    else high = mid;
+  }
+  return low < marks.length && marks[low]!.from < to;
+}
+
 // Decoration offsets stay in the shared Markdown, including for peer selections.
 // Never interpret HTML or create resources from another writer's text.
 function format(view: EditorView) {
   const { state, hasFocus } = view;
   const { doc, selection } = state;
+  const changes = state.facet(trackedChanges)[0]?.marks;
   // CommonMark can mistake the end of YAML for a Setext heading underline.
   // Bound the lookahead even for an unterminated header in a large draft.
   const yamlEnd = doc.sliceString(0, 3) === '---' ? (findFrontmatter(doc.sliceString(0, 65536))?.to ?? 0) : 0;
   const decorations: Range<Decoration>[] = [];
   const collapsed: Range<Decoration>[] = [];
   function touches(from: number, to: number) {
-    return hasFocus && selection.main.from <= to && selection.main.to >= from;
+    return (
+      (hasFocus && selection.main.from <= to && selection.main.to >= from) ||
+      (changes && intersectsChange(changes, from, to))
+    );
   }
   function delimiter(from: number, to: number, replacement = hidden, reveal = touches(from, to)) {
     // Reveal the exact text before a caret or selection can modify it.
@@ -103,6 +122,8 @@ const renderedMarkdown = ViewPlugin.define(
         update.viewportChanged ||
         update.selectionSet ||
         update.focusChanged ||
+        update.state.facet(trackedChanges) !== update.startState.facet(trackedChanges) ||
+        update.transactions.some((tr) => tr.annotation(refreshChanges)) ||
         syntaxTree(update.state) !== syntaxTree(update.startState)
       )
         this.ranges = format(view);

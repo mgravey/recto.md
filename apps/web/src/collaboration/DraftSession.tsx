@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { diffLines } from 'diff';
-import { Download, Eye, MousePointer2, PenLine, Save } from 'lucide-react';
+import { Download, Eye, FileDiff, MousePointer2, PenLine, Save } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark.js';
 import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
 import { useEvent } from '../hooks/useEvent.js';
 import type { HostDocument } from './Collaboration.js';
 import { SharedEditor } from './SharedEditor.js';
+import { TrustedDevices } from './TrustedDevices.js';
 import { SharedPreview } from './SharedPreview.js';
 import { validateSource, type SharedDraft, type DraftSnapshot } from './draft.js';
 
@@ -27,6 +28,25 @@ interface Props {
   conflict?: boolean;
   leave(): void;
   children: ReactNode;
+}
+
+function ChangeStatus({ draft }: { draft: SharedDraft }) {
+  const { changes } = draft;
+  const status = useSyncExternalStore(changes.subscribe, () =>
+    changes.truncated ? 'Only recent edits shown' : changes.marks.length ? 'Others’ edits' : 'No edits from others',
+  );
+  return (
+    <span className="together-changes">
+      {status}
+      <button
+        disabled={!changes.truncated && !changes.marks.length}
+        title="Start tracking from this version on this device. The draft stays unchanged."
+        onClick={() => changes.reset()}
+      >
+        Clear marks
+      </button>
+    </span>
+  );
 }
 
 function Changes({ before, after }: { before: string; after: string }) {
@@ -92,6 +112,7 @@ export function DraftSession({
   const [pane, setPane] = useState<{ mode: 'source' | 'visual' | 'preview'; anchor?: number }>({ mode: 'visual' });
   const locked = state.paused || state.finished;
   const [pointers, setPointers] = useState(true);
+  const [showChanges, setShowChanges] = useState(false);
   const [baseline, setBaseline] = useState(host?.source ?? '');
   const [review, setReview] = useState<{ finish: boolean; source: string }>();
   const [busy, setBusy] = useState(false);
@@ -213,6 +234,14 @@ export function DraftSession({
               Pointers
             </button>
             <button
+              aria-pressed={showChanges}
+              onClick={() => setShowChanges(!showChanges)}
+              title="Show other writers’ additions and deletions in Source and Visual. Hover a change to see its author."
+            >
+              <FileDiff />
+              Others’ edits
+            </button>
+            <button
               aria-pressed={pane.mode === 'visual'}
               onClick={() => setPane({ mode: pane.mode === 'visual' ? 'source' : 'visual' })}
               title="Show or hide the visual editor beside the Markdown source"
@@ -265,6 +294,7 @@ export function DraftSession({
           <SharedEditor
             draft={draft}
             pointers={pointers}
+            showChanges={showChanges}
             locked={locked}
             visual={pane.mode === 'visual'}
             visualAnchor={pane.anchor}
@@ -282,6 +312,7 @@ export function DraftSession({
       )}
       {!starting && (
         <footer className="together-info">
+          {showChanges && <ChangeStatus draft={draft} />}
           <span>
             {state.stored ? 'Copy on this device' : state.storageError ? 'Recovery unavailable' : 'Storing local copy…'}
           </span>
@@ -300,6 +331,7 @@ export function DraftSession({
                     : 'Synced with host'}
           </span>
           <span>{state.saved ? 'Saved by host' : 'Unsaved changes'}</span>
+          <TrustedDevices />
         </footer>
       )}
       {review && source !== undefined && (

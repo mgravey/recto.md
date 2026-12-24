@@ -31,7 +31,8 @@ Finish with the [checklist](#10-checklist-before-you-finish).
   reviews changes and saves to the project. The folder channel and
   browser tools are suspended during sharing. Avoid external writes until the session ends, since a changed file blocks saving.
 - While a solo document is open, Recto checks it about once a second. If you change it and the person has no unsaved
-  edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a
+  edits, the new text appears immediately and they can undo your change. **Show changes** on the reload notice
+  compares it with the previous text. If they do have unsaved edits, they see a
   banner and choose which version to keep. Write each file in one complete save, not in partial pieces.
 - Recto **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number
   they would compute does not exist unless it is saved as a file. See [section 7](#7-quarto-code-chunks).

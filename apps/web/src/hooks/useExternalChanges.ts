@@ -93,6 +93,7 @@ export function useExternalChanges({
       target.markSaved();
       adoptVersion(next);
       showConflict(undefined);
+      latest.current.onReload(next.path, next.version);
     },
     [adoptVersion, showConflict],
   );
@@ -153,7 +154,6 @@ export function useExternalChanges({
           return version;
         }
         applyDisk(session, next);
-        latest.current.onReload(path, version);
         return version;
       } catch {
         // A missing file or lost permission blocks shared saves. Retry on the next tick.

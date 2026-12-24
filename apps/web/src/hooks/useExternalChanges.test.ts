@@ -128,6 +128,7 @@ describe('useExternalChanges', () => {
 
     act(() => t.hook.current.loadDiskVersion());
     expect(t.session.snapshot()).toMatchObject({ source: 'Original rewritten by AI\n', dirty: false });
+    expect(t.options.onReload).toHaveBeenCalledWith(path, 'v2');
     expect(t.fileVersionRef.current).toBe('v2');
     expect(t.hook.current.conflict).toBeUndefined();
   });

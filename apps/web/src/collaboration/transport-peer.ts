@@ -1,4 +1,6 @@
 import { ticket, validTicket, verificationCode, type Ticket, type Role } from './crypto.js';
+import { DeviceCheck, type RecognizedDevice } from './device-check.js';
+import { listDevices, newDeviceSecret } from './trusted-devices.js';
 
 const relayUrls = new Set([
   'turns:turn.cloudflare.com:5349?transport=tcp',
@@ -33,8 +35,8 @@ interface Options {
   turn: RTCIceServer | undefined;
   manual: boolean;
   send(sdp: string): Promise<void>;
-  code(code: string): void;
-  verified(channel: RTCDataChannel, resume: Ticket): void;
+  code(code: string, supportsTrust: boolean, trusted?: string): void;
+  verified(channel: RTCDataChannel, resume: Ticket, enrollment: string | false | undefined): void;
   route(route: Route): void;
   failure(reason: 'network' | 'authentication' | 'incompatible'): void;
 }
@@ -52,7 +54,15 @@ export class Peer {
   private readonly channel: RTCDataChannel;
   private offer = '';
   private code = '';
+  private context = '';
+  private checking: DeviceCheck | undefined;
+  private prompted = false;
+  private recognized: RecognizedDevice | undefined;
+  private remember = false;
+  private peerRemembers = false;
+  private deviceSecret: string | undefined;
   private open = false;
+  private routeCheck: Promise<void> | undefined;
   private confirmed = false;
   private peerConfirmed = false;
   private resume: Ticket | undefined;
@@ -83,7 +93,8 @@ export class Peer {
         return;
       }
       this.open = true;
-      void this.identifyRoute().then(() => this.showCode());
+      this.routeCheck = this.identifyRoute();
+      this.showCode();
     };
     this.channel.addEventListener('close', this.failure);
     this.channel.addEventListener('error', this.failure);
@@ -166,7 +177,7 @@ export class Peer {
     return sdp;
   }
 
-  async start(offer?: string) {
+  async start(offer?: string, supportsTrust = false) {
     if (this.options.role === 'host') {
       const local = await this.localDescription();
       if (!local || this.disposed) return;
@@ -181,6 +192,7 @@ export class Peer {
     if (this.disposed) return;
     const answer = await this.localDescription();
     if (!answer || this.disposed) return;
+    if (supportsTrust && !this.options.resume) this.context = JSON.stringify([this.options.room, offer, answer]);
     this.code = await verificationCode(this.options.room, offer, answer);
     if (this.disposed) return;
     if (!this.options.manual) this.armDeadline();
@@ -188,9 +200,10 @@ export class Peer {
     this.showCode();
   }
 
-  async answer(sdp: string) {
+  async answer(sdp: string, supportsTrust = false) {
     if (this.options.role !== 'host' || !this.offer || this.code) throw new Error('Unexpected answer.');
     checkDescription(sdp);
+    if (supportsTrust && !this.options.resume) this.context = JSON.stringify([this.options.room, this.offer, sdp]);
     this.code = await verificationCode(this.options.room, this.offer, sdp);
     if (this.disposed) return;
     await this.pc.setRemoteDescription({ type: 'answer', sdp });
@@ -198,18 +211,70 @@ export class Peer {
   }
 
   private showCode() {
-    if (this.disposed || !this.code || !this.open || this.confirmed) return;
-    if (this.options.resume) this.verify();
-    else this.options.code(this.code);
+    if (this.disposed || !this.code || !this.open || this.prompted || this.checking) return;
+    const prompt = (eligible: boolean, device?: RecognizedDevice) => {
+      if (this.disposed) return;
+      this.checking = undefined;
+      if (!eligible) this.context = '';
+      this.recognized = device;
+      this.prompted = true;
+      if (this.options.resume) this.verify();
+      else this.options.code(this.code, Boolean(this.context), device?.name);
+    };
+    if (!this.context) return prompt(false);
+    this.checking = new DeviceCheck(
+      this.context,
+      this.options.role,
+      (frame) => {
+        if (!this.disposed) this.channel.send(JSON.stringify(frame));
+      },
+      prompt,
+    );
+    void this.checking.start().catch(this.failure);
   }
 
   /** Ordered confirmation frames precede all document frames on this channel. */
-  verify() {
-    if (!this.open || !this.code || this.disposed || this.confirmed) return;
+  verify(remember = false) {
+    if (!this.prompted || this.disposed || this.confirmed) return;
+    // Process incoming frames immediately but never send confirmation (even
+    // on automatic reconnect) ahead of the initial ICE route check.
+    void this.routeCheck?.then(() => this.approveDevice(remember));
+  }
+
+  private approveDevice(remember: boolean) {
+    if (this.disposed) return;
+    const device = this.recognized;
+    if (device) {
+      // Another tab may have forgotten the pairing while the approval was open.
+      void listDevices()
+        .then((devices) => {
+          if (this.disposed) return;
+          if (!devices.some((d) => d.id === device.id)) this.options.failure('authentication');
+          else this.confirm(false);
+        })
+        .catch(() => {
+          if (!this.disposed) this.options.failure('authentication');
+        });
+    } else this.confirm(Boolean(this.context) && remember);
+  }
+
+  private confirm(remember: boolean) {
+    if (this.disposed || this.confirmed) return;
     this.confirmed = true;
-    if (this.options.role === 'host') this.resume = this.options.resume ?? ticket();
+    this.remember = remember;
+    if (this.options.role === 'host') {
+      this.resume = this.options.resume ?? ticket();
+      if (remember) this.deviceSecret = newDeviceSecret();
+    }
     try {
-      this.channel.send(JSON.stringify({ confirm: this.code, ...(this.options.role === 'host' && this.resume) }));
+      this.channel.send(
+        JSON.stringify({
+          confirm: this.code,
+          ...(this.options.role === 'host' && this.resume),
+          ...(this.recognized && { recognized: true }),
+          ...(remember && { remember: true, deviceSecret: this.deviceSecret }),
+        }),
+      );
     } catch {
       this.failure();
       return;
@@ -219,13 +284,31 @@ export class Peer {
 
   private receiveConfirmation(data: unknown) {
     try {
-      if (this.peerConfirmed || !this.code || typeof data !== 'string' || data.length > 512) throw new Error();
+      if (this.peerConfirmed || !this.code || typeof data !== 'string' || data.length > (this.checking ? 2048 : 512))
+        throw new Error();
       const confirmation = JSON.parse(data);
-      if (confirmation?.confirm !== this.code) throw new Error();
+      if (this.checking) {
+        void this.checking.receive(confirmation).catch(() => {
+          if (!this.disposed) this.options.failure('authentication');
+        });
+        return;
+      }
+      if (
+        !this.prompted ||
+        confirmation?.confirm !== this.code ||
+        Boolean(this.recognized) !== (confirmation.recognized === true)
+      )
+        throw new Error();
+      this.peerRemembers = confirmation.remember === true;
       if (this.options.role === 'guest') {
         const { room, secret } = confirmation;
         if (!validTicket(room, secret)) throw new Error();
         this.resume = { room, secret };
+        if (this.peerRemembers) {
+          if (typeof confirmation.deviceSecret !== 'string' || !/^[\w-]{43}$/.test(confirmation.deviceSecret))
+            throw new Error();
+          this.deviceSecret = confirmation.deviceSecret;
+        }
       }
       this.peerConfirmed = true;
     } catch {
@@ -238,7 +321,10 @@ export class Peer {
   private finish() {
     if (!this.disposed && this.confirmed && this.peerConfirmed && this.resume) {
       this.channel.onmessage = null;
-      this.options.verified(this.channel, this.resume);
+      const enrollment = this.remember ? (this.peerRemembers ? this.deviceSecret : false) : undefined;
+      this.deviceSecret = undefined;
+      this.context = '';
+      this.options.verified(this.channel, this.resume, enrollment);
     }
   }
 

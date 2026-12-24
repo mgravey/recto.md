@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invitation, parseInvitation, seal, ticket, unseal, verificationCode } from './crypto.js';
 import { isManualInvite, PairTransport, type PairState } from './transport.js';
 import { parseTurn } from './transport-peer.js';
+import * as devices from './trusted-devices.js';
+import { IDBFactory } from 'fake-indexeddb';
 
 const tls = 'turns:turn.cloudflare.com:443?transport=tcp';
 const credentials = {
@@ -165,6 +167,7 @@ afterEach(() => {
   sockets.length = 0;
   broker.length = 0;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -241,6 +244,58 @@ async function verify({ host, guest }: Awaited<ReturnType<typeof pair>>) {
 }
 
 describe('two-person pairing', () => {
+  it('requires mutual opt-in after code verification and keeps enrollment off the signaling server', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    // The test transport runs both browser tabs in one process. Simulate
+    // distinct profile tags, observing the resulting local writes separately.
+    const tag = vi.spyOn(devices, 'profileTag');
+    const save = vi.spyOn(devices, 'rememberDevice').mockResolvedValue();
+    for (const agree of [false, true]) {
+      tag.mockResolvedValueOnce('guest-profile').mockResolvedValueOnce('host-profile');
+      const { host, guest } = await pair();
+      host.transport.approve();
+      await until(() => !!host.state.supportsTrust && !!guest.state.supportsTrust);
+      host.transport.verify(true);
+      await Promise.resolve();
+      expect(save).not.toHaveBeenCalled();
+      guest.transport.verify(agree);
+      await until(() => host.state.phase === 'connected' && guest.state.phase === 'connected');
+      expect(save).toHaveBeenCalledTimes(agree ? 2 : 0);
+    }
+    const secret = save.mock.calls[0]![0];
+    expect(secret).toHaveLength(43);
+    expect(save).toHaveBeenCalledWith(secret, 'Ana');
+    expect(save).toHaveBeenCalledWith(secret, 'Ben');
+    expect(broker.join('')).not.toContain(secret);
+  });
+
+  it('recognizes a previously verified device but waits for approval and honors revocation while pending', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await devices.rememberDevice(devices.newDeviceSecret(), 'Original label');
+    vi.spyOn(devices, 'profileTag').mockResolvedValueOnce('guest-profile').mockResolvedValueOnce('host-profile');
+    const { host, guest } = await pair(true);
+    host.transport.answer(guest.state.answer!);
+    await until(() => !!host.state.trustedName && !!guest.state.trustedName);
+    expect(host.state).toMatchObject({ trustedName: 'Original label', peer: 'Ben' });
+    expect(host.state.code).toBeUndefined();
+    expect(host.onChannel).not.toHaveBeenCalled();
+    await devices.forgetDevice((await devices.listDevices())[0]!.id);
+    host.transport.verify();
+    await until(() => host.state.phase === 'failed');
+    expect(host.onChannel).not.toHaveBeenCalled();
+    expect(guest.onChannel).not.toHaveBeenCalled();
+  });
+
+  it('never identifies two tabs of the same profile as a stored third party', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await devices.rememberDevice(devices.newDeviceSecret(), 'Someone else');
+    const users = await pair();
+    users.host.transport.approve();
+    await verify(users);
+    expect(users.host.states.some((s) => s.trustedName || s.supportsTrust)).toBe(false);
+    expect(await devices.listDevices()).toHaveLength(1);
+  });
+
   it('uses only STUN and no session service for manual invitation and answer', async () => {
     const users = await pair(true);
     users.host.transport.answer(users.guest.state.answer!);
