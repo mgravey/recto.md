@@ -7,6 +7,8 @@ import { Preview } from '../components/Preview.js';
 import { previewLayout } from '../components/preview-utils.js';
 import type { ScrollState } from '../hooks/scroll-store.js';
 import { mathAttributes, mathTags } from './shared-math.js';
+import type { SharedDraft } from './draft.js';
+import { bindRenderedPresence, publishSelection } from './rendered-presence.js';
 
 const empty = [] as const;
 // Fenced divs can specify CSS classes. They must not impersonate viewer controls or comment cards.
@@ -150,7 +152,6 @@ type Props = Pick<
   | 'privateThreadIds'
   | 'onCommentActivate'
   | 'onSelect'
-  | 'onEdit'
   | 'onScroll'
   | 'pointerStore'
   | 'pairedPointerEnabled'
@@ -160,6 +161,9 @@ type Props = Pick<
   rendered: RenderArtifact | undefined;
   renderedSnapshot: DocumentSnapshot | undefined;
   current: boolean;
+  draft?: SharedDraft | undefined;
+  pointers?: boolean;
+  sharedImages?: readonly RenderDependency[];
   images: readonly RenderDependency[];
   settings: RectoSettings;
   position: ScrollState;
@@ -172,7 +176,9 @@ export function SharedPreview({
   images,
   settings,
   position,
-  onEdit,
+  draft,
+  pointers = true,
+  sharedImages = empty,
   onSelect,
   comments,
   anchorTarget,
@@ -187,6 +193,16 @@ export function SharedPreview({
     () => images.flatMap(({ objectUrl }) => (objectUrl?.startsWith('blob:') ? [objectUrl] : [])),
     [images],
   );
+  const bindPresence = useMemo(() => {
+    if (!current || !draft) return;
+    const shared = new Set(sharedImages.flatMap(({ objectUrl }) => (objectUrl ? [objectUrl] : [])));
+    return bindRenderedPresence(draft, pointers, shared, pointerStore);
+  }, [current, draft, pointers, sharedImages, pointerStore]);
+  const select: Props['onSelect'] = (range) => {
+    if (!current) return;
+    if (draft) publishSelection(draft, range);
+    onSelect(range);
+  };
   return (
     <Preview
       {...viewer}
@@ -199,10 +215,11 @@ export function SharedPreview({
       pointerStore={current ? pointerStore : undefined}
       anchorTarget={current ? anchorTarget : undefined}
       comments={current ? comments : undefined}
-      onSelect={(range) => current && onSelect(range)}
-      onEdit={current ? onEdit : undefined}
+      bindPresence={bindPresence}
+      onSelect={select}
+      selectOnClick
       onNavigate={() => {
-        // Outline jumps already positioned the source. User clicks go to the live editor through onEdit.
+        // Outline jumps already positioned the source. Only user selections are public.
       }}
     />
   );

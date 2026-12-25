@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Check, Copy, Download, LockKeyhole, Share, UserPlus, UsersRound, X } from 'lucide-react';
+import { Cable, Copy, Download, LockKeyhole, Share, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { isAbortError } from '@recto/core';
 import type { CommentThread } from '@recto/comments';
 import type { GuardedWorkspace, WorkspaceEntry } from '@recto/workspace';
@@ -52,16 +52,43 @@ interface Props {
   onClose?(): void;
 }
 
-function Card({ children }: { children: ReactNode }) {
+function Card({ children, setup }: { children: ReactNode; setup?: boolean }) {
   return (
     <main className="together together-landing">
       <section className="together-card">
         <header>
           <BrandMark className="brand-mark" title="Recto" motion="still" /> <span> / </span> Write together
+          {setup && <TrustedDevices />}
         </header>
         {children}
       </section>
     </main>
+  );
+}
+
+function IconAction({
+  label,
+  children,
+  primary,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  children: ReactNode;
+  primary?: boolean;
+  disabled?: boolean;
+  onClick(): void;
+}) {
+  return (
+    <button
+      className={primary ? 'icon-action primary' : 'icon-action'}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -86,7 +113,7 @@ function ShareBox({ label, text }: { label: 'Invitation' | 'Response'; text: str
     try {
       await navigator.share(payload);
     } catch (error) {
-      if (!isAbortError(error)) setMessage('Sharing failed. Use Copy ' + label.toLowerCase() + ' instead.');
+      if (!isAbortError(error)) setMessage('Sharing failed. Try copying instead.');
     } finally {
       setSharing(false);
     }
@@ -101,38 +128,29 @@ function ShareBox({ label, text }: { label: 'Invitation' | 'Response'; text: str
     }
   };
   return (
-    <div className="together-field">
-      <label>
-        {label}
+    <>
+      <div className="together-field">
         <textarea
           aria-label={label}
           readOnly
-          rows={2}
+          rows={1}
+          wrap="off"
           ref={field}
           spellCheck={false}
           value={text}
           onFocus={(e) => e.currentTarget.select()}
         />
-      </label>
-      <div className="together-actions">
         {payload && (
-          <button
-            className="primary"
-            disabled={sharing}
-            onClick={() => void share()}
-            aria-label={'Share ' + label.toLowerCase()}
-          >
+          <IconAction label={'Share ' + label.toLowerCase()} primary disabled={sharing} onClick={() => void share()}>
             <Share />
-            Share
-          </button>
+          </IconAction>
         )}
-        <button className={payload ? undefined : 'primary'} onClick={() => void copy()}>
+        <IconAction label={'Copy ' + label.toLowerCase()} primary={!payload} onClick={() => void copy()}>
           <Copy />
-          Copy {label.toLowerCase()}
-        </button>
-        <span role="status">{message}</span>
+        </IconAction>
       </div>
-    </div>
+      <span role="status">{message}</span>
+    </>
   );
 }
 
@@ -151,25 +169,18 @@ function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
           <h2>
             Trusted device · <bdi>{pair.trustedName}</bdi>
           </h2>
-          <p>
-            You verified this browser as <bdi>{pair.trustedName}</bdi>.
-            {pair.peer !== pair.trustedName && (
-              <>
-                {' '}
-                It is now using the name <bdi>{pair.peer}</bdi>.
-              </>
-            )}
-          </p>
+          {pair.peer !== pair.trustedName && (
+            <p>
+              Now using the name <bdi>{pair.peer}</bdi>.
+            </p>
+          )}
         </>
       ) : (
         <>
           <h2>
             Compare codes with <bdi>{pair.peer}</bdi>
           </h2>
-          <p>
-            Anyone with the link can choose that name. Compare this code by phone or in a separate trusted chat before
-            sharing the draft. Cancel if the codes differ.
-          </p>
+          <p>Anyone can use this name. Check the code by phone or in a trusted chat. Cancel if it differs.</p>
           <strong className="together-code">{pair.code}</strong>
           {pair.supportsTrust && !pair.verified && (
             <div className="together-trust">
@@ -177,9 +188,7 @@ function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
                 Trust this device
               </label>
-              <p className="together-note">
-                If you both select this, these browsers can skip the code across projects. Avoid shared computers.
-              </p>
+              <p className="together-note">If both agree, skip codes across projects. Use only on private devices.</p>
             </div>
           )}
         </>
@@ -188,7 +197,6 @@ function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
         <p role="status">Waiting for the other writer to confirm…</p>
       ) : (
         <button className="primary" onClick={() => transport.verify(remember)}>
-          <Check />
           {pair.trustedName ? (hosting ? 'Share draft' : 'Join draft') : 'Codes match'}
         </button>
       )}
@@ -196,16 +204,13 @@ function ConfirmDevice({ pair, transport, hosting }: PairingProps) {
   );
 }
 
-function Pairing({ pair, transport, active, hosting }: PairingProps & { active: boolean }) {
+function Pairing({ pair, transport, active, hosting, compact }: PairingProps & { active: boolean; compact: boolean }) {
   const [answer, setAnswer] = useState('');
   return (
     <>
       {pair.invite && (
         <>
-          <h2>Invite a writer</h2>
-          <p>
-            Send this link privately to one person. It expires after ten minutes. Create a separate link for each guest.
-          </p>
+          {pair.manual && <p>This link includes connection details and may reveal your IP address.</p>}
           <ShareBox key={pair.invite} label="Invitation" text={pair.invite} />
           {pair.manual ? (
             <>
@@ -223,14 +228,14 @@ function Pairing({ pair, transport, active, hosting }: PairingProps & { active: 
               </button>
             </>
           ) : (
-            <p role="status">Waiting for your guest…</p>
+            !compact && <p role="status">Waiting for your guest…</p>
           )}
         </>
       )}
       {pair.answer && (
         <>
           <h2>Reply to the host</h2>
-          <p>Send this response back privately, then keep the tab open to verify the connection.</p>
+          <p>Send this privately and keep the tab open.</p>
           <ShareBox label="Response" text={pair.answer} />
         </>
       )}
@@ -239,9 +244,8 @@ function Pairing({ pair, transport, active, hosting }: PairingProps & { active: 
           <h2>
             Let <bdi>{pair.peer}</bdi> join?
           </h2>
-          <p>This is a display name. Approve the connection to check the device before sharing any text.</p>
+          <p>You’ll verify their device before sharing any text.</p>
           <button className="primary" onClick={() => transport.approve()}>
-            <UsersRound />
             Approve
           </button>
         </>
@@ -256,7 +260,6 @@ function Pairing({ pair, transport, active, hosting }: PairingProps & { active: 
             encrypted between browsers.
           </p>
           <button className="primary" onClick={() => transport.relay()}>
-            <LockKeyhole />
             {pair.phase === 'connected' ? 'Renew encrypted relay' : 'Use encrypted relay'}
           </button>
         </>
@@ -304,6 +307,57 @@ function rememberName(name: string) {
   } catch {
     // Sharing still works if browser storage is blocked or full.
   }
+}
+
+function ImagePicker({
+  references,
+  images,
+  setImages,
+}: {
+  references: ReturnType<typeof sharedImageReferences>;
+  images: readonly string[];
+  setImages(next: readonly string[]): void;
+}) {
+  if (!references.length) return null;
+  return (
+    <div className="shared-image-picker">
+      <details>
+        <summary>
+          Image previews{' '}
+          <span>
+            {images.length} / {references.length}
+          </span>
+        </summary>
+        <div>
+          {references.map(({ reference, path }) => (
+            <label key={reference}>
+              <input
+                type="checkbox"
+                checked={images.includes(reference)}
+                onChange={(event) =>
+                  setImages(event.target.checked ? [...images, reference] : images.filter((item) => item !== reference))
+                }
+              />
+              <bdi>{path}</bdi>
+            </label>
+          ))}
+        </div>
+        <small>Only selected previews are sent. Up to 32 previews, 4 MiB total.</small>
+      </details>
+      <label className="all-images">
+        <input
+          type="checkbox"
+          aria-label={`All referenced images (${references.length})`}
+          ref={(checkbox) => {
+            if (checkbox) checkbox.indeterminate = images.length > 0 && images.length < references.length;
+          }}
+          checked={images.length === references.length}
+          onChange={(event) => setImages(event.target.checked ? references.map((item) => item.reference) : [])}
+        />
+        All
+      </label>
+    </div>
+  );
 }
 
 function Setup({
@@ -356,61 +410,30 @@ function Setup({
   };
   return (
     <>
-      <h1>{host ? 'Share one document' : invitation ? 'Join a shared draft' : 'Shared drafts'}</h1>
+      <h1>{host ? <bdi>{host.path}</bdi> : invitation ? 'Join a shared draft' : 'Shared drafts'}</h1>
       {host ? (
         <>
           <p>
-            Share the full source of <strong>{host.path}</strong>, including YAML, comments in the text and code cells.
-            Invite up to seven guests. Each can keep a copy. Only you can save to this project.
+            Guests can keep the <strong>full source</strong> (including hidden text)
+            {references.length ? ' and selected previews' : ''}.
           </p>
-          <details>
+          <details className="share-source">
             <summary>Inspect the source</summary>
+            <p className="together-note">Includes YAML, comments in the text and code cells.</p>
             <pre>{recovered?.source ?? host.source}</pre>
           </details>
-          {references.length > 0 && (
-            <fieldset className="shared-image-picker">
-              <legend>Share image previews</legend>
-              <p className="together-note">
-                Guests can keep these images. Only selected previews are sent. Other project files stay private.
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={images.length === references.length}
-                  onChange={(event) => setImages(event.target.checked ? references.map((item) => item.reference) : [])}
-                />
-                All referenced images ({references.length})
-              </label>
-              <div>
-                {references.map(({ reference, path }) => (
-                  <label key={reference}>
-                    <input
-                      type="checkbox"
-                      checked={images.includes(reference)}
-                      onChange={(event) =>
-                        setImages(
-                          event.target.checked ? [...images, reference] : images.filter((item) => item !== reference),
-                        )
-                      }
-                    />{' '}
-                    <bdi>{path}</bdi>
-                  </label>
-                ))}
-              </div>
-              <small>Up to 32 previews, 4 MiB total. New references are never shared automatically.</small>
-            </fieldset>
-          )}
+          <ImagePicker references={references} images={images} setImages={setImages} />
         </>
       ) : (
         <p>
           {invitation
-            ? 'Edit with the host and up to six other guests. No folder or account is required. You can download the source.'
-            : 'Ask the host for a new invitation to connect. You can still download local copies here.'}
+            ? 'You can edit and keep a copy. Only the host can save to the project.'
+            : 'Ask the host for a new invitation or download a local copy below.'}
         </p>
       )}
       {(host || invitation) && (
         <>
-          <label>
+          <label className="writer-name">
             Display name
             <input
               value={alias}
@@ -420,27 +443,32 @@ function Setup({
               onChange={(e) => setAlias(e.target.value)}
             />
           </label>
-          <p className="together-note">This browser remembers your name. Leave it blank to use {defaultName}.</p>
-          <p className="together-note">
-            Everyone sees names, edits, selections, pointers and new comments. Existing project comments stay private.
-            The host forwards changes and must stay connected. Direct connections use Cloudflare STUN and can reveal IP
-            addresses between the host and each guest. Recovery copies stay in each browser until a saved session is
-            closed or the copies are deleted.
-          </p>
-          {host && (
+          <details className="share-privacy">
+            <summary>
+              Privacy <span>Others may see your IP address.</span>
+            </summary>
             <p className="together-note">
-              Manual pairing skips the pairing service. Anyone with the longer link can read your connection details,
-              including exposed IP addresses. No relay or automatic reconnect.
+              Up to eight writers see names, edits, selections, pointers and new comments. Other project files and
+              earlier discussions stay private. The host must stay connected. Only the host can save to the project.
             </p>
-          )}
-          {!host && isManualInvite(invitation) && (
-            <p>This is a manual invitation. Send your response back to the host to connect directly.</p>
-          )}
+            <p className="together-note">
+              This browser remembers your name. Each browser keeps a recovery copy until a saved session closes or the
+              copy is deleted.
+            </p>
+            <p className="together-note">
+              Direct connections use Cloudflare STUN. The host and each guest may see each other’s IP address. Manual
+              pairing skips the pairing service, relay and automatic reconnect. Anyone with a manual link can read the
+              sender’s connection details.
+            </p>
+          </details>
+          {!host && isManualInvite(invitation) && <p>Manual pairing requires sending a response back to the host.</p>}
         </>
       )}
       {records.length > 0 && (
-        <fieldset>
-          <legend>Recovery copies on this device</legend>
+        <details className="share-recovery" open={!host && !invitation}>
+          <summary>
+            {recovered ? 'Using draft ' + recovered.id.slice(0, 8) : 'Recovery copies (' + records.length + ')'}
+          </summary>
           {(host || invitation) && (
             <label>
               <input type="radio" name="draft" checked={!key} onChange={() => setKey('')} />
@@ -461,30 +489,30 @@ function Setup({
                   </>
                 )}
               </label>
-              <button onClick={() => downloadSource(r.source, r.extension)}>
+              <IconAction label="Download" onClick={() => downloadSource(r.source, r.extension)}>
                 <Download />
-                Download
-              </button>
-              <button onClick={() => void remove(r)}>Delete</button>
+              </IconAction>
+              <IconAction label="Delete" onClick={() => void remove(r)}>
+                <Trash2 />
+              </IconAction>
             </div>
           ))}
           {recovered && <p>To merge local edits, choose a copy with the same draft ID ({recovered.id.slice(0, 8)}).</p>}
-        </fieldset>
+        </details>
       )}
       {warning && <p role="alert">{warning}</p>}
-      <TrustedDevices />
       {(mismatch || conflict) && (
         <p role="alert">The project file has changed. Download and compare the copies before sharing.</p>
       )}
-      <div className="together-actions">
+      <div className="together-actions share-actions">
+        {host && onClose && <button onClick={onClose}>Cancel</button>}
         {host ? (
           <>
+            <IconAction label="Pair manually" disabled={Boolean(mismatch || conflict)} onClick={() => submit(true)}>
+              <Cable />
+            </IconAction>
             <button className="primary" disabled={Boolean(mismatch || conflict)} onClick={() => submit(false)}>
-              <UsersRound />
               Create invitation
-            </button>
-            <button disabled={Boolean(mismatch || conflict)} onClick={() => submit(true)}>
-              Pair manually
             </button>
           </>
         ) : (
@@ -494,7 +522,6 @@ function Setup({
             </button>
           )
         )}
-        {host && onClose && <button onClick={onClose}>Cancel</button>}
       </div>
     </>
   );
@@ -505,11 +532,12 @@ function InviteControls({ room, count }: { room: WritingRoom; count: number }) {
     <div className="together-actions together-invites">
       {count < MAX_WRITERS - 1 ? (
         <>
-          <button onClick={() => room.invite(false)}>
+          <IconAction label="Invite writer" onClick={() => room.invite(false)}>
             <UserPlus />
-            Invite writer
-          </button>
-          <button onClick={() => room.invite(true)}>Pair manually</button>
+          </IconAction>
+          <IconAction label="Pair manually" onClick={() => room.invite(true)}>
+            <Cable />
+          </IconAction>
         </>
       ) : (
         <span role="status">All {MAX_WRITERS} places are taken or reserved.</span>
@@ -542,11 +570,17 @@ function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapsh
               <bdi title={writer.name}>{writer.name}</bdi>
               {self && <span>(you)</span>}
               {writer.id === 0 && <span>Host</span>}
-              {link && (
-                <span>
+              {link?.pair.route === 'Direct' ? (
+                <span role="img" aria-label="Direct connection" title="Direct connection">
                   <LockKeyhole />
-                  {link.pair.route ?? 'Checking connection'}
                 </span>
+              ) : (
+                link && (
+                  <span>
+                    <LockKeyhole />
+                    {link.pair.route ?? 'Checking connection'}
+                  </span>
+                )
               )}
               {hosting && link && !state.finished && (
                 <button
@@ -562,7 +596,7 @@ function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapsh
           );
         })}
       </ul>
-      {hosting && !state.finished && !state.paused && !state.error && (
+      {hosting && !state.finished && !state.paused && !state.error && state.writers.length < MAX_WRITERS && (
         <InviteControls room={room} count={links.length} />
       )}
     </>
@@ -594,6 +628,7 @@ function RoomView({
     ({ pair, slot }) =>
       pair.phase !== 'connected' || pair.relayAvailable || (props.host && !state.writers.some((w) => w.id === slot)),
   );
+  const compact = active || links.length > 1;
   const pairing =
     !state.error && !state.finished && (imagesNotice || notice || pending.length > 0) ? (
       <>
@@ -604,9 +639,15 @@ function RoomView({
             <button onClick={() => room.dismiss()}>Dismiss</button>
           </div>
         )}
+        {pending.some((link) => link.pair.invite) && (
+          <>
+            {!compact && <h2>Invite a writer</h2>}
+            <p className="together-note">Send each link privately to one guest. Links expire in 10 minutes.</p>
+          </>
+        )}
         {pending.map((link) => (
           <section key={link.serial} className="together-pair" aria-label={'Connection ' + link.slot}>
-            {props.host && (active || links.length > 1) && (
+            {props.host && compact && (
               <div className="together-pair-title">
                 <strong>
                   Guest {link.slot}
@@ -618,16 +659,25 @@ function RoomView({
                   )}
                 </strong>
                 {!state.writers.some((w) => w.id === link.slot) && (
-                  <button onClick={() => removeGuest(room, link, link.name)}>
-                    {link.joined ? 'Remove guest' : 'Cancel invitation'}
-                  </button>
+                  <IconAction
+                    label={link.joined ? 'Remove guest' : 'Cancel invitation'}
+                    onClick={() => removeGuest(room, link, link.name)}
+                  >
+                    <X />
+                  </IconAction>
                 )}
               </div>
             )}
             {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
               <p role="status">Waiting for the guest to sync…</p>
             )}
-            <Pairing pair={link.pair} transport={link.transport} active={link.joined} hosting={Boolean(props.host)} />
+            <Pairing
+              pair={link.pair}
+              transport={link.transport}
+              active={link.joined}
+              hosting={Boolean(props.host)}
+              compact={compact}
+            />
           </section>
         ))}
       </>
@@ -750,7 +800,7 @@ export default function Collaboration(props: Props) {
     );
   if (!room)
     return (
-      <Card>
+      <Card setup>
         <Setup {...props} start={start} />
         {error && <p role="alert">{error}</p>}
       </Card>

@@ -55,8 +55,8 @@ interface Props {
   activeCommentId?: string | undefined;
   privateThreadIds?: ReadonlySet<string> | undefined;
   onNavigate(id: string, sourceOffset?: number): void;
-  /** Open a live editor only for an intentional click, never for a programmatic outline jump. */
-  onEdit?: ((offset: number) => void) | undefined;
+  selectOnClick?: boolean;
+  bindPresence?: ((host: HTMLDivElement, blocks: readonly DocumentBlock[]) => () => void) | undefined;
   onSelect(range: SourceRange): void;
   onCommentActivate(id: string): void;
   onScroll(id: string, progress: number): void;
@@ -99,7 +99,8 @@ export function Preview({
   activeCommentId,
   privateThreadIds,
   onNavigate,
-  onEdit,
+  bindPresence,
+  selectOnClick = false,
   onSelect,
   onCommentActivate,
   onScroll,
@@ -140,7 +141,6 @@ export function Preview({
   const scrollIntent = useRef(new ScrollIntentGate());
   const latestOnScroll = useRef(onScroll);
   const latestOnNavigate = useRef(onNavigate);
-  const latestOnEdit = useRef(onEdit);
   const latestOnSelect = useRef(onSelect);
   const latestOnCommentActivate = useRef(onCommentActivate);
   const latestBlocks = useRef(blocks);
@@ -150,7 +150,6 @@ export function Preview({
   const latestMapToSource = useRef(mapPreviewToSourceOffset);
   latestOnScroll.current = onScroll;
   latestOnNavigate.current = onNavigate;
-  latestOnEdit.current = onEdit;
   latestOnSelect.current = onSelect;
   latestOnCommentActivate.current = onCommentActivate;
   latestBlocks.current = blocks;
@@ -302,6 +301,23 @@ export function Preview({
     const shadow = host.current?.shadowRoot;
     if (paper && shadow) return drawPaperSheets(shadow);
   }, [paper]);
+  // The document surface owns its shadow tree. Keep live overlays out of the
+  // rendered article so they can never enter text selections or source mapping.
+  useEffect(() => {
+    if (bindPresence && host.current) return bindPresence(host.current, blocks);
+  }, [
+    bindPresence,
+    blocks,
+    html,
+    search,
+    regularExpression,
+    paper,
+    paperZoom,
+    fontFamily,
+    fontSize,
+    lineHeight,
+    justified,
+  ]);
   useEffect(() => {
     const layout = host.current?.shadowRoot?.querySelector<HTMLElement>('.preview-layout');
     if (layout && paper && lineNumbers) return observePaperLines(layout);
@@ -663,19 +679,6 @@ export function Preview({
     <div
       className={`preview${paper ? ' paper' : ''}${comments?.threads.length ? ' has-comments' : ''}`}
       ref={host}
-      tabIndex={onEdit ? 0 : undefined}
-      title={onEdit && !commenting ? 'Click text or press Enter to edit in Visual' : undefined}
-      onKeyDown={(event) => {
-        if (
-          onEdit &&
-          event.key === 'Enter' &&
-          !event.nativeEvent.isComposing &&
-          event.nativeEvent.composedPath()[0] === host.current
-        ) {
-          event.preventDefault();
-          onEdit(0);
-        }
-      }}
       style={
         {
           '--paper-zoom': paperZoom / 100,
@@ -718,7 +721,19 @@ export function Preview({
         latestPointerStore.current?.clearHover('preview');
       }}
       onClick={(event) => {
-        const selectedRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
+        // A click inside selected text can still report the old range through
+        // mouseup and click. Let the browser collapse it before finalizing.
+        const start = pointerSelectionStart.current;
+        const singleClick =
+          selectOnClick &&
+          event.detail === 1 &&
+          !event.shiftKey &&
+          start &&
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) < 3;
+        if (singleClick) preservedSelection.current = undefined;
+        const selectedRange = singleClick
+          ? undefined
+          : (renderedSelectionRange(host.current) ?? preservedSelection.current);
         if (
           preservedSourceSelection.current ||
           (selectedRange && renderedSourceRange(host.current, blocks, selectedRange))
@@ -798,15 +813,18 @@ export function Preview({
             latestOnSelect.current({ from: sourceOffset, to: sourceOffset });
             return;
           }
-          if (onEdit && sourceBlock && sourceOffset !== undefined) {
+          if (selectOnClick && sourceBlock && sourceOffset !== undefined) {
+            // Keep the caret on the text or inside the formula when the writer
+            // subsequently switches to Visual. Never enter an editor on click.
             const text = sourceBlock.text.trimEnd();
             const local = Math.min(text.length, Math.max(0, sourceOffset - sourceBlock.from));
             const formula = mapped?.matches('.math-inline, .math-display') && text[local] === '$';
             const shift = formula ? (text[local + 1] === '$' ? 2 : 1) : 0;
-            latestOnEdit.current?.(sourceBlock.from + local + shift);
+            const from = sourceBlock.from + local + shift;
+            latestOnSelect.current({ from, to: from });
             return;
           }
-          onNavigate(blockId, sourceOffset);
+          latestOnNavigate.current(blockId, sourceOffset);
         }, 400);
         pendingNavigation.current = () => eventWindow.clearTimeout(timer);
       }}
@@ -1375,7 +1393,7 @@ function visibleTextOffsetAtDomPosition(blockElement: HTMLElement, node: Node, o
   return consumed;
 }
 
-function fastHoverSourceAtPoint(
+export function fastHoverSourceAtPoint(
   shadow: ShadowRoot | null | undefined,
   blocks: readonly DocumentBlock[],
   x: number,
@@ -1783,11 +1801,11 @@ function drawPairedHoverLayer(
   pointer.dataset.visible = 'true';
 }
 
-function renderedPointGeometry(
+export function renderedPointGeometry(
   root: ParentNode,
   blocks: readonly DocumentBlock[],
   sourceOffset: number,
-  highlightRange?: SourceRange,
+  highlightRange?: SourceRange | null,
 ): { caretRect: DOMRect; wordRects: DOMRect[] } | undefined {
   const block = documentBlockAt(blocks, sourceOffset);
   if (!block) return undefined;
@@ -1839,6 +1857,7 @@ function renderedPointGeometry(
   }
   if (!caretRect || caretRect.height <= 0) return undefined;
 
+  if (highlightRange === null) return { caretRect, wordRects: [] };
   const targetRange =
     highlightRange && highlightRange.to > highlightRange.from
       ? highlightRange
@@ -2182,7 +2201,11 @@ function normalizeReviewText(value: string): string {
   return value.replace(/[^\p{L}\p{N}]+/gu, '').toLocaleLowerCase();
 }
 
-function renderedDomRanges(root: ParentNode, blocks: readonly DocumentBlock[], sourceRange: SourceRange): Range[] {
+export function renderedDomRanges(
+  root: ParentNode,
+  blocks: readonly DocumentBlock[],
+  sourceRange: SourceRange,
+): Range[] {
   const ranges: Range[] = [];
   for (const block of blocks) {
     if (sourceRange.to <= block.from || sourceRange.from >= block.to) continue;

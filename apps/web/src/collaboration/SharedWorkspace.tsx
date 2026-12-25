@@ -169,7 +169,7 @@ function LiveWorkspace({
   const [file, setFile] = useState<WorkspacePath>();
   const [query, setQuery] = useState('');
   const [rightMode, setMode] = useState<RightMode>(project?.rightMode ?? 'preview');
-  const [visualAnchor, setVisualAnchor] = useState<number>();
+  const [visualSelection, setVisualSelection] = useState<SourceRange>();
   const [selectedRange, setSelection] = useState<SourceRange>();
   const selection = selectedRange ?? { from: 0, to: 0 };
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
@@ -225,10 +225,10 @@ function LiveWorkspace({
     setNotice,
     onWorkspaceChanged: () => {},
   });
-  const setRightMode = useEvent((mode: RightMode, anchor?: number) => {
+  const setRightMode = useEvent((mode: RightMode) => {
     scroll.set({ origin: 'command', alignment: 'reveal' });
     setMode(mode);
-    setVisualAnchor(anchor);
+    setVisualSelection(mode === 'visual' ? selectedRange : undefined);
     project?.setRightMode?.(mode);
   });
   const { selectSource, navigateFromRight, selectFromRight, navigateFromSourceScroll, navigateOutline } =
@@ -314,7 +314,7 @@ function LiveWorkspace({
     dependencies: displayed,
     hideSource: sourceHidden,
     visual: rightMode === 'visual',
-    visualAnchor,
+    visualSelection,
     settings,
     tools,
     onSelection: selectSource,
@@ -336,7 +336,8 @@ function LiveWorkspace({
       cursorTarget: sourceCursorTarget,
       goToLine: find.goToLine,
       previewSelectionTarget: sourceSelectionTarget,
-      focusOnPreviewSelection: !sourceHidden && !commenting && rightMode === 'preview',
+      // Leave the native selection in Rendered for copying, even with Source open.
+      focusOnPreviewSelection: false,
       pointerStore,
       pairedPointerEnabled,
       onScroll: navigateFromSourceScroll,
@@ -472,6 +473,9 @@ function LiveWorkspace({
                   rendered={rendered}
                   renderedSnapshot={renderedSnapshot}
                   current={renderedCurrent}
+                  draft={locked ? undefined : draft}
+                  pointers={pointers}
+                  sharedImages={images}
                   images={displayed}
                   settings={settings}
                   position={position}
@@ -490,7 +494,6 @@ function LiveWorkspace({
                     selectFromRight(range);
                     comments.completeSelection(range, true);
                   }}
-                  onEdit={locked ? undefined : (offset) => setRightMode('visual', offset)}
                   onScroll={handleViewerScroll}
                 />
               )}

@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { button, changeValue, click, field, mountUi } from '../../test/ui-test-utils.js';
+import { button, changeValue, click, element, field, mountUi } from '../../test/ui-test-utils.js';
 import Collaboration, { type HostDocument } from './Collaboration.js';
 import { CommentStore, commentRevision, locateComments } from '@recto/comments';
 import { workspacePath } from '@recto/core';
@@ -155,6 +155,74 @@ async function pair(options: Partial<HostDocument> = {}) {
   return { host, guest, edit, save, onClose, synced };
 }
 
+it('keeps source, privacy details and individual preview choices collapsed and leaves image sharing off by default', () => {
+  const source = '![Plot](plot.png)\n\n![Photo](figures/photo.png)';
+  const { host } = mountUi(
+    createElement(Collaboration, {
+      host: {
+        ...project,
+        source,
+        save: vi.fn(),
+        project: {
+          name: 'Private project',
+          entries: [],
+          settings: defaultSettings(),
+          workspace: new MemoryWorkspace({ [project.path]: source }),
+          citations: [],
+          branch: undefined,
+          gitStatus: [],
+        },
+      },
+    }),
+  );
+  expect(element(host, 'h1').textContent).toBe(project.path);
+  expect(element(host, 'h1 + p').textContent).toContain('full source');
+  expect(element(host, '.share-source pre').textContent).toBe(source);
+  expect(element(host, '.share-privacy').textContent).toContain('IP address');
+  expect(host.querySelector('details[open]')).toBeNull();
+  const picker = element(host, '.shared-image-picker');
+  const summary = element(picker, 'summary');
+  const all = field<HTMLInputElement>(picker, 'All referenced images (2)');
+  const plot = field<HTMLInputElement>(picker, 'secret/plot.png');
+  const photo = field<HTMLInputElement>(picker, 'secret/figures/photo.png');
+  expect(all.closest('details')).toBeNull();
+  expect(picker.querySelector(':checked')).toBeNull();
+  expect(summary.textContent).toContain('0 / 2');
+  click(all);
+  expect(plot.checked && photo.checked).toBe(true);
+  expect(summary.textContent).toContain('2 / 2');
+  click(summary);
+  click(photo);
+  click(summary);
+  expect(summary.textContent).toContain('1 / 2');
+  expect(all.indeterminate).toBe(true);
+  expect(plot.checked).toBe(true);
+  expect(photo.checked).toBe(false);
+  click(all);
+  click(all);
+  expect(all.indeterminate).toBe(false);
+  expect(picker.querySelector(':checked')).toBeNull();
+});
+
+it('labels icon actions for keyboard and screen-reader users and shows their names on hover', () => {
+  vi.stubGlobal('navigator', { share: vi.fn() });
+  const { host } = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } }));
+  const checkIcon = (name: string) => {
+    const control = button(host, name);
+    expect(control.textContent).toBe('');
+    expect(control.querySelector('svg')).toBeTruthy();
+    expect(control.title).toBe(name);
+    expect(control.getAttribute('aria-label')).toBe(name);
+  };
+  checkIcon('Trusted devices');
+  checkIcon('Pair manually');
+  click(button(host, 'Create invitation'));
+  checkIcon('Share invitation');
+  checkIcon('Copy invitation');
+  checkIcon('Invite writer');
+  checkIcon('Pair manually');
+});
+
 it('remembers the submitted display name across hosting, joining and manual pairing', () => {
   const openHost = () => mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
   const openGuest = () => mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
@@ -285,7 +353,11 @@ it('retains the local recovery copy when a guarded write fails, and refuses to r
   expect(recovery.source).toBe(project.source + ' keep this');
   const next = mountUi(createElement(Collaboration, { host: { ...project, source: 'external edit', save } })).host;
   await settle(() => next.textContent.includes(recovery.id.slice(0, 8)));
+  const recoveryList = element<HTMLDetailsElement>(next, '.share-recovery');
+  expect(recoveryList.open).toBe(false);
+  click(element(recoveryList, 'summary'));
   click(next.querySelectorAll<HTMLInputElement>('input[type=radio]')[1]!);
+  expect(element(recoveryList, 'summary').textContent).toContain(recovery.id.slice(0, 8));
   expect(button(next, 'Create invitation').disabled).toBe(true);
   expect(next.textContent).toContain('Download and compare');
 });
@@ -384,7 +456,7 @@ it('reserves one place per invitation, ignores stale connections and keeps other
   for (let i = 2; i < 7; i++) click(button(host, 'Invite writer'));
   expect(peers).toHaveLength(7);
   expect(host.textContent).toContain('All 8 places');
-  expect(host.textContent).not.toContain('Invite writer');
+  expect(host.querySelector('[aria-label="Invite writer"]')).toBeNull();
 
   const third = host.querySelector('[aria-label="Connection 3"]')!;
   click(button(third, 'Cancel invitation'));
@@ -408,7 +480,7 @@ it('reserves one place per invitation, ignores stale connections and keeps other
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   click(button(host, 'Remove guest'));
   expect(stalled.readyState).toBe('closed');
-  expect(host.textContent).toContain('Invite writer');
+  expect(button(host, 'Invite writer').disabled).toBe(false);
   expect(host.textContent).toContain('Editing');
 });
 
@@ -436,9 +508,9 @@ it('shows live membership and per-guest routes and removes only the chosen write
   }
   click(button(guest, 'Pointers'));
   expect(button(guest, 'Pointers').getAttribute('aria-pressed')).toBe('false');
-  expect(host.textContent).toContain('Direct');
+  expect(host.querySelector('[aria-label="Direct connection"]')).toBeTruthy();
   expect(host.textContent).toContain('Relayed');
-  expect(visitor.textContent).not.toContain('Invite writer');
+  expect(visitor.querySelector('[aria-label="Invite writer"]')).toBeNull();
   expect(guest.querySelector('[aria-label="Remove Kim"]')).toBeNull();
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   click(button(host, 'Remove Kim'));

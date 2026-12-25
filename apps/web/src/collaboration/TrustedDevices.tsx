@@ -6,9 +6,13 @@ export function TrustedDevices() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="device-manager" onClick={() => setOpen(true)}>
+      <button
+        className="device-manager icon-action"
+        title="Trusted devices"
+        aria-label="Trusted devices"
+        onClick={() => setOpen(true)}
+      >
         <ShieldCheck />
-        Trusted devices
       </button>
       {open && <DeviceList close={() => setOpen(false)} />}
     </>
