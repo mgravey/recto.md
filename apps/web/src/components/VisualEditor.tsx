@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
@@ -8,7 +8,8 @@ import { EditorView } from 'prosemirror-view';
 import type { DocumentBlock, DocumentSnapshot } from '@recto/document';
 import { maskMarkdownHtmlComments } from '@recto/rendering';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
-import { centerPoint, fontStack, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
+import { centerPoint, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
+import { VisualSurface } from './VisualSurface.js';
 
 interface Props {
   snapshot: DocumentSnapshot;
@@ -108,18 +109,7 @@ export function VisualEditor({
     };
   }, [snapshot.revision]);
   return (
-    <div
-      className={`visual-editor ${justified ? 'justified' : ''}`}
-      ref={host}
-      aria-label="Visual Markdown editor"
-      style={
-        {
-          lineHeight: lineHeight || undefined,
-          '--viewer-font': fontStack(fontFamily),
-          '--viewer-size': `${fontSize}px`,
-        } as CSSProperties
-      }
-    >
+    <VisualSurface ref={host} fontFamily={fontFamily} fontSize={fontSize} lineHeight={lineHeight} justified={justified}>
       {snapshot.blocks.map((block) => (
         <VisualBlock
           key={block.id}
@@ -129,7 +119,7 @@ export function VisualEditor({
           onNavigate={onNavigate}
         />
       ))}
-    </div>
+    </VisualSurface>
   );
 }
 

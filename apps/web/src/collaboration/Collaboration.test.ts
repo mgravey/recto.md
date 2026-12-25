@@ -62,9 +62,9 @@ vi.mock('./transport.js', () => ({
 }));
 
 vi.mock('./SharedEditor.js', () => ({
-  SharedEditor: ({ draft, locked, visual }: { draft: SharedDraft; locked: boolean; visual: boolean }) => {
+  useSharedEditors: ({ draft, locked, visual }: { draft: SharedDraft; locked: boolean; visual: boolean }) => {
     editors.set(draft.awareness.getLocalState()?.user.name, draft);
-    return locked ? 'Read only' : visual ? 'Editing both panes' : 'Editing';
+    return { source: locked ? 'Read only' : 'Editing', visual: visual ? 'Editing both panes' : null };
   },
 }));
 
@@ -87,6 +87,7 @@ class Pipe extends EventTarget {
 
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('indexedDB', new IDBFactory());
   Object.assign(HTMLDialogElement.prototype, {
     showModal(this: HTMLDialogElement) {
@@ -227,13 +228,13 @@ it('keeps the review immutable and saves the final acknowledged text after pausi
   const { host, guest, edit, save, onClose, synced } = await pair();
   expect(guest.textContent).not.toContain(project.path);
   expect(guest.textContent).not.toContain('Review & save');
-  expect(guest.textContent).toContain('Editing both panes');
+  expect(guest.textContent).toContain('Text preview');
   click(button(host, 'Others’ edits'));
   expect(button(guest, 'Others’ edits').getAttribute('aria-pressed')).toBe('false');
   click(button(guest, 'Visual'));
-  expect(guest.textContent).not.toContain('Editing both panes');
-  expect(guest.querySelector('.together-panes.split')).toBeNull();
-  click(button(guest, 'Preview'));
+  expect(guest.textContent).toContain('Editing both panes');
+  expect(guest.querySelector('.workspace .right-pane')).toBeTruthy();
+  click(button(guest, 'Rendered'));
   expect(guest.textContent).toContain('Text preview');
   click(button(guest, 'Visual'));
   expect(guest.textContent).toContain('Editing both panes');
@@ -476,6 +477,7 @@ it('keeps the host journal when a guest disconnects while the final save is in f
 it('keeps project data private and gives guests the same writing controls', async () => {
   vi.stubGlobal('innerWidth', 1330);
   const workspace = new MemoryWorkspace({ 'other.md': 'Private note', [project.path]: project.source });
+  const updateSettings = vi.fn();
   const history = new UndoTree('Earlier private version');
   history.record({ from: 0, to: history.text.length, insert: project.source }, { origin: 'source' });
   const store = new CommentStore(workspace);
@@ -495,6 +497,7 @@ it('keeps project data private and gives guests the same writing controls', asyn
       threads: await store.load(path),
       entries: await listTree(workspace),
       settings: defaultSettings(),
+      updateSettings,
       workspace,
       citations: [],
       branch: 'local-branch',
@@ -502,46 +505,51 @@ it('keeps project data private and gives guests the same writing controls', asyn
     },
   });
   for (const pane of [host, guest]) {
-    for (const name of [
-      'Find',
-      'Comments',
-      'Inline equation',
-      'Display equation',
-      'Undo',
-      'Redo',
-      'Export',
-      'Settings',
-      'Statistics',
-      'Document outline',
-    ])
+    for (const name of ['Find', 'Export', 'Settings', 'Statistics', 'A4 paper view', 'Visual', 'Rendered'])
       expect(button(pane, name).disabled).toBe(false);
+    expect(pane.querySelector('.shared-tools')).toBeNull();
+    expect(pane.querySelector('.app .workspace .pane.source-pane')).toBeTruthy();
+    expect(pane.querySelector('.viewer-toolbar .segmented')).toBeTruthy();
     click(button(pane, 'Hide source'));
-    expect(pane.querySelector('.together-panes.only-right')).toBeTruthy();
+    expect(pane.querySelector('.workspace.source-hidden')).toBeTruthy();
     click(button(pane, 'Show source'));
+    click(button(pane, 'Find'));
+    changeValue(field(pane, 'Find in source and rendered view'), 'First');
+    expect(pane.textContent).toContain('1 source matches');
+    click(button(pane, 'Next match'));
+    click(button(pane, 'Close find'));
     click(button(pane, 'Settings'));
-    expect(pane.textContent).toContain('Display settings');
+    expect(pane.textContent).toContain('Typography');
+    changeValue(field(pane, 'Source font'), 'serif');
+    expect(field(pane, 'Source font').value).toBe('serif');
+    expect(pane.textContent).not.toContain('Git email');
     click(button(pane, 'Export'));
     expect(pane.textContent).toContain('DOCX');
     expect(pane.textContent).not.toContain('Beside source');
     click(button(pane, 'Statistics'));
     expect(pane.textContent).toContain('Include captions');
   }
-  expect(guest.querySelector('.file-tree')).toBeNull();
+  expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({ sourceFont: 'serif' }));
+  expect(guest.querySelector('.file-tree')?.textContent).toBe('shared-draft.qmd');
+  expect(guest.textContent).not.toContain('other.md');
   expect(guest.textContent).not.toContain('Private project');
   expect(guest.querySelector('[aria-label="History"]')).toBeNull();
   click(button(host, 'History'));
-  changeValue(field(host, 'Document version'), history.rootId);
-  expect(host.textContent).toContain('Earlier private version');
+  click(host.querySelector<HTMLElement>('[data-history-id="h0"]')!);
+  expect(field(host, 'Document version').value).toContain('Earlier private version');
   expect(history.currentId).not.toBe(history.rootId);
-  for (const pane of [host, guest]) click(button(pane, 'Comments'));
+  click(button(host, 'Comments (1)'));
+  click(button(guest, 'Comments'));
+  for (const pane of [host, guest]) expect(pane.querySelector('.comments-panel .comment-composer')).toBeTruthy();
   changeValue(field(host, 'New comment'), 'Unsent thought');
-  click(button(host, 'View private project comments'));
+  expect(host.textContent).toContain('Private · Read only');
   expect(host.textContent).toContain('Private discussion');
-  expect(host.querySelector('[aria-label="New comment"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Reply"]')).toBeNull();
   expect(guest.textContent).not.toContain('Private discussion');
   expect(guest.textContent).not.toContain('View private project comments');
   expect(editors.get('Guest')!.getSnapshot().comments).toHaveLength(0);
-  click(button(host, 'Back to shared comments'));
+  click(button(host, 'Settings'));
+  click(button(host, 'Comments (1)'));
   expect(field(host, 'New comment').value).toBe('Unsent thought');
   click(button(host, 'Git'));
   expect(host.textContent).toContain('local-branch');
@@ -568,21 +576,27 @@ it('freezes the comment review, saves a reply separately and retries interrupted
   click(button(guest, 'Comments'));
   changeValue(field(guest, 'New comment'), 'Keep this draft');
   click(button(guest, 'Close Comments panel'));
-  click(button(guest, 'Comment on selection'));
+  click(button(guest, 'Comments'));
   expect(field(guest, 'New comment').value).toBe('Keep this draft');
+  expect(button(guest, 'Add comment').disabled).toBe(true);
+  expect(guest.textContent).toContain('Click a spot or select text');
+  click(button(guest, 'Find'));
+  changeValue(field(guest, 'Find in source and rendered view'), 'First');
+  click(button(guest, 'Next match'));
+  click(button(guest, 'Close find'));
   click(button(guest, 'Add comment'));
   await settle(() => synced() && draft.getSnapshot().pendingComments === 1);
-  click(button(host, 'Comments'));
+  click(button(host, 'Comments (1)'));
   expect(host.textContent).toContain('Keep this draft');
   click(button(host, 'Review & save'));
-  click(button(guest, 'Reply'));
   changeValue(field(guest, 'Reply'), 'Later reply');
-  click(button(guest, 'Send reply'));
+  click(button(guest, 'Send'));
   await settle(() => synced() && draft.getSnapshot().pendingComments === 2);
   expect(host.querySelector('dialog')?.textContent).not.toContain('Later reply');
   click(button(host, 'Save reviewed version'));
   await settle(() => !host.querySelector('dialog') && remote.getSnapshot().pendingComments === 1);
   expect((await store.load(path))[0]?.messages.map((m) => m.body)).toEqual(['Keep this draft']);
+  expect((await store.load(path))[0]?.selector.exact).toBe('First');
   expect(button(host, 'Review & save').disabled).toBe(false);
   await act(async () => {
     await draft.addComment({ from: 6, to: 8 }, 'After CRLF');

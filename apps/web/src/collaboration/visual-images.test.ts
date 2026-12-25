@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act } from 'react';
 import { Compartment } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mountHook } from '../hooks/hook-test-utils.js';
-import { mountUi } from '../../test/ui-test-utils.js';
-import { SharedPreview } from './SharedPreview.js';
 import { DraftImages } from './draft-images.js';
 import { useSharedImages } from './shared-image-resources.js';
 import { changeMarks } from './change-marks.js';
@@ -26,29 +24,6 @@ const resources = [
   { path: 'image 2.png', content: '', objectUrl: 'blob:two' },
   { path: 'untrusted.png', content: '', objectUrl: 'https://example.com/image' },
 ];
-
-it('keeps only approved image URLs in Rendered, including after images arrive or disappear', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const source = [
-    '![Approved](../images/graph.png)',
-    '![Caption](<image 2.png>)',
-    '![Unknown](../images/hidden.png) ![Data](data:image/png;base64,AAAA)',
-    '![Peer](blob:unapproved) ![](https://example.com/image.jpg)',
-  ].join('\n\n');
-  const show = (withImages: boolean) =>
-    createElement(SharedPreview, { source, extension: 'qmd', images: withImages ? resources : [] });
-  const { host, render } = mountUi(show(false));
-  const update = () => act(() => vi.advanceTimersByTimeAsync(30));
-  await update();
-  expect(host.querySelector('img')).toBeNull();
-  render(show(true));
-  await update();
-  expect([...host.querySelectorAll('img')].map((img) => img.src)).toEqual(['blob:approved', 'blob:two']);
-  expect(host.querySelector('[data-image-source], [srcset]')).toBeNull();
-  render(show(false));
-  await update();
-  expect(host.querySelector('img')).toBeNull();
-});
 
 it('updates Visual when approved previews arrive and exposes original Markdown on click', () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true);

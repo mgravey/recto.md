@@ -37,6 +37,164 @@ export const SettingsPanel = memo(function SettingsPanel({
   onAddAgentInstructions(): void;
   agentInbox?: ReactNode;
 }) {
+  return (
+    <div className="inspector-body">
+      <DisplaySettings settings={settings} onChange={onChange} />
+      <div className="section-label identity-label">
+        <span>Local identity</span>
+      </div>
+      <label className="field">
+        <span>Display name</span>
+        <input
+          value={settings.profile.displayName}
+          onChange={(event) =>
+            onChange({ ...settings, profile: { ...settings.profile, displayName: event.target.value } })
+          }
+        />
+      </label>
+      <label className="field">
+        <span>Git email</span>
+        <input
+          type="email"
+          value={settings.profile.email ?? ''}
+          onChange={(event) => onChange({ ...settings, profile: { ...settings.profile, email: event.target.value } })}
+        />
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.autosave}
+          onChange={(event) => onChange({ ...settings, autosave: event.target.checked })}
+        />
+        <span>Autosave documents</span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.reloadExternalChanges}
+          onChange={(event) => onChange({ ...settings, reloadExternalChanges: event.target.checked })}
+        />
+        <span>Reload the open file when another app changes it</span>
+      </label>
+      {agentFolder && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              disabled={!agentFolder.id}
+              checked={allowedAgentFolders.some(({ id }) => id === agentFolder.id)}
+              onChange={(event) => {
+                if (agentFolder.id)
+                  onAgentConsentChange({ id: agentFolder.id, name: agentFolder.name }, event.target.checked);
+              }}
+            />
+            <span>Let AI agents talk to this tab for {agentFolder.name}</span>
+          </label>
+          <p className="microcopy">
+            {agentFolder.id
+              ? 'Agents in this folder can read the current document name and selection, and ask Recto to open, save or export documents.'
+              : 'Folder identity unavailable. Reopen the folder to try again.'}
+          </p>
+          <button type="button" onClick={onAddAgentInstructions}>
+            Add agent instructions to this folder
+          </button>
+        </>
+      )}
+      {allowedAgentFolders.length > 0 && (
+        <div className="agent-folder-list">
+          <span>Folders allowed to use the agent channel</span>
+          <ul>
+            {projectLabels(allowedAgentFolders).map(({ project: folder, hint }) => {
+              const label = folder.id === agentFolder?.id ? `${agentFolder.name} (open)` : folder.name;
+              const name = hint ? `${label} (${hint})` : label;
+              return (
+                <li key={folder.id}>
+                  <span>{name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Revoke agent access for ${name}`}
+                    onClick={() => onAgentConsentChange(folder, false)}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {agentInbox}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.aiCommitSuggestions}
+          onChange={(event) => onAiCommitSuggestionsChange(event.target.checked)}
+        />
+        <span>Generate commit messages with Chrome on-device AI</span>
+      </label>
+      {settings.aiCommitSuggestions && aiModelSetup && <AiModelSetupStatus state={aiModelSetup} />}
+      <p className="microcopy">
+        Enabling this option requests the Gemini Nano download from Chrome. The browser manages it outside this tab’s
+        normal Network requests; inspect <code>chrome://on-device-internals</code> for model status. Only candidate Git
+        diffs are passed to the model, with no cloud fallback.
+      </p>
+      {onAiVoiceCommentsChange && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.aiVoiceComments}
+              onChange={(event) => onAiVoiceCommentsChange(event.target.checked)}
+            />
+            <span>Dictate comments with Chrome on-device AI (prototype)</span>
+          </label>
+          {settings.aiVoiceComments && voiceModelSetup && <AiModelSetupStatus state={voiceModelSetup} />}
+          <p className="microcopy">
+            Optional prototype using Chrome’s local Gemini Nano audio input to transcribe short review comments.
+            Requires Prompt API multimodal audio support and a compatible GPU in Chrome; audio stays on this device with
+            no cloud fallback. Tap or hold <code>Alt+V</code> (<code>⌥V</code> on macOS) to dictate hands-free while
+            selecting text, and press <code>Esc</code> to cancel.
+          </p>
+        </>
+      )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.allowRemoteResources}
+          onChange={(event) => onChange({ ...settings, allowRemoteResources: event.target.checked })}
+        />
+        <span>Allow remote preview resources</span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.resolveRemoteCitations}
+          onChange={(event) => onChange({ ...settings, resolveRemoteCitations: event.target.checked })}
+        />
+        <span>Look up @doi: and @arxiv: citations</span>
+      </label>
+      <p className="microcopy">
+        Citations such as <code>[@doi:10.1126/science.abn6697]</code> that are not in your .bib files are fetched from
+        doi.org. Only the identifier is sent; up to 1,000 entries are kept in this browser, never in your folder.
+      </p>
+      <OfflineSettings />
+      <p className="microcopy">Preferences and your local identity are stored only in this browser.</p>
+      <footer className="settings-build">
+        <AgentGuideLink />
+        <BuildInfo full />
+      </footer>
+    </div>
+  );
+});
+
+/** The display controls need no project, identity or network permissions. */
+export function DisplaySettings({
+  settings,
+  onChange,
+}: {
+  settings: RectoSettings;
+  onChange(settings: RectoSettings): void;
+}) {
   const fontOptions = (
     <>
       <option value="serif">Source Serif</option>
@@ -45,7 +203,7 @@ export const SettingsPanel = memo(function SettingsPanel({
     </>
   );
   return (
-    <div className="inspector-body">
+    <>
       <div className="theme-picker">
         <button
           className={settings.theme === 'light' ? 'active' : ''}
@@ -213,152 +371,9 @@ export const SettingsPanel = memo(function SettingsPanel({
           <span>Fit the pane width</span>
         </label>
       </div>
-      <div className="section-label identity-label">
-        <span>Local identity</span>
-      </div>
-      <label className="field">
-        <span>Display name</span>
-        <input
-          value={settings.profile.displayName}
-          onChange={(event) =>
-            onChange({ ...settings, profile: { ...settings.profile, displayName: event.target.value } })
-          }
-        />
-      </label>
-      <label className="field">
-        <span>Git email</span>
-        <input
-          type="email"
-          value={settings.profile.email ?? ''}
-          onChange={(event) => onChange({ ...settings, profile: { ...settings.profile, email: event.target.value } })}
-        />
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.autosave}
-          onChange={(event) => onChange({ ...settings, autosave: event.target.checked })}
-        />
-        <span>Autosave documents</span>
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.reloadExternalChanges}
-          onChange={(event) => onChange({ ...settings, reloadExternalChanges: event.target.checked })}
-        />
-        <span>Reload the open file when another app changes it</span>
-      </label>
-      {agentFolder && (
-        <>
-          <label className="check">
-            <input
-              type="checkbox"
-              disabled={!agentFolder.id}
-              checked={allowedAgentFolders.some(({ id }) => id === agentFolder.id)}
-              onChange={(event) => {
-                if (agentFolder.id)
-                  onAgentConsentChange({ id: agentFolder.id, name: agentFolder.name }, event.target.checked);
-              }}
-            />
-            <span>Let AI agents talk to this tab for {agentFolder.name}</span>
-          </label>
-          <p className="microcopy">
-            {agentFolder.id
-              ? 'Agents in this folder can read the current document name and selection, and ask Recto to open, save or export documents.'
-              : 'Folder identity unavailable. Reopen the folder to try again.'}
-          </p>
-          <button type="button" onClick={onAddAgentInstructions}>
-            Add agent instructions to this folder
-          </button>
-        </>
-      )}
-      {allowedAgentFolders.length > 0 && (
-        <div className="agent-folder-list">
-          <span>Folders allowed to use the agent channel</span>
-          <ul>
-            {projectLabels(allowedAgentFolders).map(({ project: folder, hint }) => {
-              const label = folder.id === agentFolder?.id ? `${agentFolder.name} (open)` : folder.name;
-              const name = hint ? `${label} (${hint})` : label;
-              return (
-                <li key={folder.id}>
-                  <span>{name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Revoke agent access for ${name}`}
-                    onClick={() => onAgentConsentChange(folder, false)}
-                  >
-                    Revoke
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-      {agentInbox}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.aiCommitSuggestions}
-          onChange={(event) => onAiCommitSuggestionsChange(event.target.checked)}
-        />
-        <span>Generate commit messages with Chrome on-device AI</span>
-      </label>
-      {settings.aiCommitSuggestions && aiModelSetup && <AiModelSetupStatus state={aiModelSetup} />}
-      <p className="microcopy">
-        Enabling this option requests the Gemini Nano download from Chrome. The browser manages it outside this tab’s
-        normal Network requests; inspect <code>chrome://on-device-internals</code> for model status. Only candidate Git
-        diffs are passed to the model, with no cloud fallback.
-      </p>
-      {onAiVoiceCommentsChange && (
-        <>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={settings.aiVoiceComments}
-              onChange={(event) => onAiVoiceCommentsChange(event.target.checked)}
-            />
-            <span>Dictate comments with Chrome on-device AI (prototype)</span>
-          </label>
-          {settings.aiVoiceComments && voiceModelSetup && <AiModelSetupStatus state={voiceModelSetup} />}
-          <p className="microcopy">
-            Optional prototype using Chrome’s local Gemini Nano audio input to transcribe short review comments.
-            Requires Prompt API multimodal audio support and a compatible GPU in Chrome; audio stays on this device with
-            no cloud fallback. Tap or hold <code>Alt+V</code> (<code>⌥V</code> on macOS) to dictate hands-free while
-            selecting text, and press <code>Esc</code> to cancel.
-          </p>
-        </>
-      )}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.allowRemoteResources}
-          onChange={(event) => onChange({ ...settings, allowRemoteResources: event.target.checked })}
-        />
-        <span>Allow remote preview resources</span>
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.resolveRemoteCitations}
-          onChange={(event) => onChange({ ...settings, resolveRemoteCitations: event.target.checked })}
-        />
-        <span>Look up @doi: and @arxiv: citations</span>
-      </label>
-      <p className="microcopy">
-        Citations such as <code>[@doi:10.1126/science.abn6697]</code> that are not in your .bib files are fetched from
-        doi.org. Only the identifier is sent; up to 1,000 entries are kept in this browser, never in your folder.
-      </p>
-      <OfflineSettings />
-      <p className="microcopy">Preferences and your local identity are stored only in this browser.</p>
-      <footer className="settings-build">
-        <AgentGuideLink />
-        <BuildInfo full />
-      </footer>
-    </div>
+    </>
   );
-});
+}
 
 function AiModelSetupStatus({ state }: { state: AiModelSetupState }) {
   const loaded = state.loaded === undefined ? undefined : Math.max(0, Math.min(1, state.loaded));

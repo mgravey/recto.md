@@ -1161,6 +1161,7 @@ button:disabled {
   background: var(--surface-strong);
 }
 .viewer-toolbar {
+  white-space: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
 }

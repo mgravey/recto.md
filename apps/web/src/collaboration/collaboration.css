@@ -1,9 +1,13 @@
 .together {
   height: 100%;
   color: var(--ink);
+}
+.together-card,
+.room-connections {
   overflow-wrap: anywhere;
 }
 .together-landing {
+  height: 100%;
   display: grid;
   place-items: center;
   overflow: auto;
@@ -31,7 +35,8 @@
 .together-card > header span {
   color: var(--line-strong);
 }
-.together :is(h1, h2) {
+.together-card :is(h1, h2),
+.together-alerts :is(h1, h2) {
   line-height: 1.25;
   font-weight: 600;
   font-size: 23px;
@@ -146,7 +151,8 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.together :is(.together-card, .together-info, .together-alerts, .shared-actions) button:not(.cm-button) {
+.together :is(.together-card, .together-alerts, .together-invites) button,
+.together .end-session {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -156,23 +162,24 @@
   font-size: 13px;
   font-weight: 600;
 }
-.together :is(.together-card, .shared-actions, .together-alerts, .together-invites) button:not(.primary) {
+.together :is(.together-card, .together-alerts, .together-invites) button:not(.primary) {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
 }
 .together
-  :is(.together-card, .shared-actions, .together-alerts, .together-invites)
+  :is(.together-card, .together-alerts, .together-invites)
   button:not(.primary):is(:hover, [aria-pressed='true']) {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
-.together button svg,
+.together-card button svg,
+.together-alerts button svg,
 .together-info svg {
   width: 16px;
   height: 16px;
 }
-.together .brand-mark {
+.together-card .brand-mark {
   width: 64px;
   height: auto;
   margin-right: 0;
@@ -192,51 +199,41 @@
   letter-spacing: 0.1em;
   margin: 18px 0;
 }
-.together-session {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-}
 .together-info {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 18px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
-.together .together-info .together-changes button:not(.cm-button),
-.together .together-info .device-manager:not(.cm-button) {
+.live-workspace .together-changes button,
+.live-workspace .device-manager {
   min-height: 0;
   padding: 2px 6px;
   color: var(--accent-strong);
   font-size: inherit;
   border: 0;
   background: transparent;
-  text-decoration: underline;
-}
-.together-info {
-  font-size: 12px;
-  color: var(--muted);
-  padding-block: 7px;
-  gap: 6px 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .together-info span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
-.together footer span:first-child {
-  margin-right: auto;
-}
+
 .together-info svg {
   width: 13px;
   height: 13px;
   color: var(--accent);
 }
 .together-writers {
-  gap: 8px 14px;
+  gap: 6px 12px;
   flex-shrink: 0;
 }
 .together-writers ul {
@@ -244,7 +241,7 @@
   flex: 1;
   align-items: center;
   flex-wrap: wrap;
-  min-width: min(100%, 280px);
+  min-width: min(100%, 192px);
   gap: 6px 12px;
   list-style: none;
   padding: 0;
@@ -310,9 +307,7 @@
 .together-alerts .together-field {
   margin: 8px 0;
 }
-.together footer {
-  border-top: 1px solid var(--line);
-}
+
 .together-alerts {
   background: var(--surface-strong);
   padding: 10px 18px;
@@ -332,42 +327,6 @@
   margin: 4px 12px 4px 0;
   font-size: 16px;
   padding: 8px 16px;
-}
-.shared-source {
-  min-height: 0;
-  min-width: 0;
-  overflow-wrap: normal;
-}
-.shared-source .cm-editor.cm-focused {
-  outline: none;
-}
-.shared-paper {
-  border-left: 1px solid var(--line);
-  margin: 0;
-  overflow: auto;
-  padding: 16px clamp(20px, 5vw, 75px) 80px;
-  font:
-    17px/1.65 'Source Serif 4',
-    serif;
-}
-.shared-paper :is(h1, h2) {
-  margin: 1em 0 0.45em;
-}
-.shared-paper h1 {
-  font-size: 32px;
-}
-.shared-paper pre {
-  overflow: auto;
-}
-.shared-paper :is(pre, code) {
-  font:
-    14px/1.5 'IBM Plex Mono',
-    monospace;
-  background: var(--surface-muted);
-}
-.shared-paper :is(th, td) {
-  border-bottom: 1px solid var(--line);
-  padding: 6px;
 }
 .together-review {
   width: min(94%, 820px);
@@ -395,9 +354,5 @@
     padding: 6px 8px;
     gap: 5px 9px;
     font-size: 11px;
-  }
-  .shared-paper {
-    border-left: none;
-    border-top: 1px solid var(--line);
   }
 }

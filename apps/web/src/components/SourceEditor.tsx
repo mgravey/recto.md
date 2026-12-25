@@ -14,20 +14,31 @@ import {
   type Extension,
   type Text,
 } from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap, type DecorationSet } from '@codemirror/view';
+import { Decoration, EditorView, GutterMarker, WidgetType, gutter, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { documentBlockAt, type DocumentBlock } from '@recto/document';
+import type { DocumentBlock } from '@recto/document';
 import { remoteCitationMatches } from '@recto/citations';
 import { relativeWorkspaceReference, type SourceRange, type WorkspacePath } from '@recto/core';
 import type { RenderCitationStatus } from '@recto/rendering';
-import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
+import { ScrollIntentGate } from './scroll-sync.js';
+import { alignEditorScroll, editorInteractions, positionVisible } from './editor-interactions.js';
 import { fontStack, type ViewerFont } from './dom-utils.js';
 import { wordRangeAtOffset } from './inline-source-map.js';
 import type { PairedPointerStore } from '../hooks/pointer-store.js';
 import { editorLineChanges, type EditorLineChange, type EditorLineChangeKind } from '../editor-line-changes.js';
 import { editorTrackChanges, type EditorTrackChange } from '../editor-track-changes.js';
 
+// Live editors can supply a two-way CodeMirror binding. Its text is authoritative
+// even when React is rendering an older snapshot, so never echo props.value into it.
+export interface SourceBinding {
+  value: string;
+  extensions: Extension;
+  mount(editor: EditorView): void;
+  destroy(): void;
+}
+
 interface Props {
+  binding?: () => SourceBinding;
   path: WorkspacePath;
   workspacePaths: readonly WorkspacePath[];
   value: string;
@@ -86,34 +97,26 @@ export function SourceEditor(props: Props) {
 
   useEffect(() => {
     if (!host.current) return;
-    let pointerSelectionActive = false;
-    let pointerEdited = false;
-    let selectionCompleteTimer = 0;
+    const binding = props.binding?.();
     const extensions: Extension[] = [
+      binding?.extensions ?? [],
       markdown(),
       EditorView.lineWrapping,
-      keymap.of([
-        {
-          key: 'Mod-s',
-          preventDefault: true,
-          run: () => {
-            latest.current.onSave();
-            return true;
-          },
+      editorInteractions(
+        scrollIntent.current,
+        () => latest.current,
+        ({ from, to }) => {
+          const source = emitted.current ?? latest.current.value;
+          latest.current.onSelectionComplete?.({
+            from: cmToSourceOffset(source, from),
+            to: cmToSourceOffset(source, to),
+          });
         },
-        {
-          key: 'Mod-f',
-          preventDefault: true,
-          run: () => {
-            latest.current.onFind();
-            return true;
-          },
-        },
-      ]),
+      ),
       sourceSetup,
       EditorView.updateListener.of((update) => {
+        if (binding) return;
         if (update.docChanged && !changing.current) {
-          pointerEdited = true;
           const next = update.state.doc.toString();
           emitted.current = next;
           latest.current.onChange(next);
@@ -163,7 +166,7 @@ export function SourceEditor(props: Props) {
       appearance.current.of(editorAppearance(props.dark, props.fontFamily, props.fontSize)),
     ];
     const editor = new EditorView({
-      state: EditorState.create({ doc: props.value, extensions }),
+      state: EditorState.create({ doc: binding?.value ?? props.value, extensions }),
       parent: host.current,
     });
     const activateTrackChange = (event: MouseEvent) => {
@@ -178,7 +181,6 @@ export function SourceEditor(props: Props) {
       event.stopPropagation();
       latest.current.onTrackChangeActivate(target.dataset.reviewChangeId);
     };
-    let frame = 0;
     let hoverFrame = 0;
     let pendingHoverPoint: { x: number; y: number } | undefined;
     const syncGhostPointer = () => {
@@ -213,21 +215,6 @@ export function SourceEditor(props: Props) {
       pointerElement.style.setProperty('--pointer-h', `${height}px`);
       pointerElement.dataset.visible = 'true';
     };
-    const onScroll = () => {
-      syncGhostPointer();
-      if (!scrollIntent.current.shouldPublish()) return;
-      scrollIntent.current.continueScroll();
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const viewport = editor.scrollDOM.getBoundingClientRect();
-        const position =
-          editor.posAtCoords({ x: viewport.left + Math.min(80, viewport.width / 2), y: viewportCenter(viewport) }) ??
-          editor.viewport.from;
-        const block = documentBlockAt(latest.current.blocks, position);
-        if (!block) return;
-        latest.current.onScroll(block.id, blockProgress(position, block));
-      });
-    };
     const onPointerMove = (event: PointerEvent) => {
       if (!latest.current.pairedPointerEnabled || !latest.current.pointerStore) return;
       if (event.buttons !== 0) return;
@@ -256,73 +243,20 @@ export function SourceEditor(props: Props) {
       }
       latest.current.pointerStore?.clearHover('source');
     };
-    const beginPointer = () => scrollIntent.current.beginPointer();
-    const endPointer = () => scrollIntent.current.endPointer();
-    const beginContentPointer = (event: PointerEvent) => {
-      if (typeof event.button === 'number' && event.button !== 0) return;
-      pointerSelectionActive = true;
-      pointerEdited = false;
-      window.clearTimeout(selectionCompleteTimer);
-      selectionCompleteTimer = 0;
-    };
-    const markPointerEdit = () => {
-      pointerEdited = true;
-    };
-    const finishContentPointer = () => {
-      if (!pointerSelectionActive) return;
-      pointerSelectionActive = false;
-      if (pointerEdited) return;
-      window.clearTimeout(selectionCompleteTimer);
-      selectionCompleteTimer = window.setTimeout(() => {
-        selectionCompleteTimer = 0;
-        if (pointerEdited) return;
-        const selection = editor.state.selection.main;
-        const source = emitted.current ?? latest.current.value;
-        latest.current.onSelectionComplete?.({
-          from: cmToSourceOffset(source, selection.from),
-          to: cmToSourceOffset(source, selection.to),
-        });
-      }, 0);
-    };
-    const cancelContentPointer = () => {
-      pointerSelectionActive = false;
-    };
-    const markWheel = () => scrollIntent.current.markIntent();
-    const markKeyboard = (event: KeyboardEvent) => {
-      if (isScrollKey(event)) scrollIntent.current.markIntent();
-    };
-    editor.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
-    editor.scrollDOM.addEventListener('wheel', markWheel, { passive: true });
-    editor.scrollDOM.addEventListener('pointerdown', beginPointer, { passive: true });
-    editor.scrollDOM.addEventListener('keydown', markKeyboard);
-    editor.contentDOM.addEventListener('pointerdown', beginContentPointer, { passive: true });
-    editor.contentDOM.addEventListener('dragstart', markPointerEdit, { passive: true });
+    editor.scrollDOM.addEventListener('scroll', syncGhostPointer, { passive: true });
     editor.contentDOM.addEventListener('pointermove', onPointerMove, { passive: true });
     editor.dom.addEventListener('pointerleave', onPointerLeave, { passive: true });
     editor.dom.addEventListener('click', activateTrackChange, true);
-    window.addEventListener('pointerup', endPointer, { passive: true });
-    window.addEventListener('pointerup', finishContentPointer, { passive: true });
-    window.addEventListener('pointercancel', endPointer, { passive: true });
-    window.addEventListener('pointercancel', cancelContentPointer, { passive: true });
     view.current = editor;
+    binding?.mount(editor);
     return () => {
-      cancelAnimationFrame(frame);
       cancelAnimationFrame(hoverFrame);
-      window.clearTimeout(selectionCompleteTimer);
-      editor.scrollDOM.removeEventListener('scroll', onScroll);
-      editor.scrollDOM.removeEventListener('wheel', markWheel);
-      editor.scrollDOM.removeEventListener('pointerdown', beginPointer);
-      editor.scrollDOM.removeEventListener('keydown', markKeyboard);
-      editor.contentDOM.removeEventListener('pointerdown', beginContentPointer);
-      editor.contentDOM.removeEventListener('dragstart', markPointerEdit);
+      editor.scrollDOM.removeEventListener('scroll', syncGhostPointer);
       editor.contentDOM.removeEventListener('pointermove', onPointerMove);
       editor.dom.removeEventListener('pointerleave', onPointerLeave);
       editor.dom.removeEventListener('click', activateTrackChange, true);
-      window.removeEventListener('pointerup', endPointer);
-      window.removeEventListener('pointerup', finishContentPointer);
-      window.removeEventListener('pointercancel', endPointer);
-      window.removeEventListener('pointercancel', cancelContentPointer);
       editor.destroy();
+      binding?.destroy();
       view.current = undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Create one editor per mount; effects below synchronize content, appearance and editability.
@@ -346,7 +280,7 @@ export function SourceEditor(props: Props) {
   useEffect(() => {
     const editor = view.current;
     // The common typing echo: the parent hands back the exact string this editor just emitted.
-    if (!editor || props.value === emitted.current) return;
+    if (!editor || props.binding || props.value === emitted.current) return;
     // Forget the echo once the parent diverges, so a later external value equal to an old emission still syncs.
     emitted.current = undefined;
     const previous = editor.state.doc.toString();
@@ -356,7 +290,7 @@ export function SourceEditor(props: Props) {
     // External syncs (file loads, visual edits, review decisions) must not become undoable local edits.
     editor.dispatch({ changes: change, annotations: Transaction.addToHistory.of(false) });
     changing.current = false;
-  }, [props.value]);
+  }, [props.value, props.binding]);
 
   useEffect(() => {
     const editor = view.current;
@@ -420,17 +354,8 @@ export function SourceEditor(props: Props) {
   useEffect(() => {
     const editor = view.current;
     const block = props.blocks.find((candidate) => candidate.id === props.scrollTarget);
-    if (editor && block) {
-      const progress = Math.max(0, Math.min(1, props.scrollProgress ?? 0));
-      const position = Math.min(block.to, block.from + Math.round((block.to - block.from) * progress));
-      scrollIntent.current.beginProgrammatic();
-      const aligned =
-        props.scrollAlignment === 'center' ? positionCentered(editor, position) : positionVisible(editor, position);
-      if (!aligned) {
-        editor.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'center' }) });
-      }
-      requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
-    }
+    if (editor && block)
+      alignEditorScroll(editor, scrollIntent.current, block, props.scrollProgress ?? 0, props.scrollAlignment);
   }, [props.scrollTarget, props.scrollProgress, props.scrollAlignment, props.blocks]);
 
   useEffect(() => {
@@ -619,7 +544,11 @@ export function SourceEditor(props: Props) {
   }, [props.pointerStore, props.pairedPointerEnabled, props.value]);
 
   return (
-    <div className="source-editor" ref={host} aria-label="Markdown source editor">
+    <div
+      className={props.binding ? 'source-editor shared-source' : 'source-editor'}
+      ref={host}
+      aria-label="Markdown source editor"
+    >
       <div className="source-click-beacon" ref={clickBeacon} aria-hidden="true">
         <span className="click-beacon-ring" />
         <span className="click-beacon-bar" />
@@ -1032,22 +961,6 @@ function editorAppearance(dark: boolean, fontFamily: Props['fontFamily'], fontSi
       ]),
     ),
   ];
-}
-
-function positionVisible(editor: EditorView, position: number): boolean {
-  const coords = editor.coordsAtPos(position);
-  const viewport = editor.scrollDOM.getBoundingClientRect();
-  if (!coords) return false;
-  const margin = Math.min(48, viewport.height * 0.12);
-  return coords.top >= viewport.top + margin && coords.bottom <= viewport.bottom - margin;
-}
-
-function positionCentered(editor: EditorView, position: number): boolean {
-  const coords = editor.coordsAtPos(position);
-  if (!coords) return false;
-  const viewport = editor.scrollDOM.getBoundingClientRect();
-  const positionCenter = (coords.top + coords.bottom) / 2;
-  return Math.abs(positionCenter - viewportCenter(viewport)) <= 1;
 }
 
 function sourceToCmOffset(source: string, docLength: number, offset: number): number {

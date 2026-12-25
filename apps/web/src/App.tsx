@@ -1,41 +1,15 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlignJustify,
-  BarChart3,
   BookOpen,
   CircleAlert,
-  CircleDot,
   Cloud,
-  PanelLeftClose,
-  PanelLeftOpen,
   Columns2,
-  Download,
-  FileCode2,
   ExternalLink,
   Files,
-  GitBranch,
   GitCompare,
-  GitFork,
-  ListTree,
-  MessageSquare,
-  MousePointer2,
-  PanelRight,
   RefreshCw,
   Save,
-  Search,
-  Settings2,
   UsersRound,
   X,
 } from 'lucide-react';
@@ -51,13 +25,11 @@ import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from
 import { defaultSettings, savePendingSession, saveSettings, type RectoSettings } from '@recto/settings';
 import { SourceEditor } from './components/SourceEditor.js';
 import { Preview } from './components/Preview.js';
-import { decodeFragment } from './components/preview-utils.js';
+import { decodeFragment, previewLayout } from './components/preview-utils.js';
 import { ProjectSwitcher, RecentProjects } from './components/ProjectSwitcher.js';
 import { RepositoryProviders, type RepositoryEntry } from './components/RepositoryProviders.js';
 import { WorkspaceFileActions } from './components/WorkspaceFileActions.js';
 import { WorkspaceTree } from './components/WorkspaceTree.js';
-import { DocumentOutline } from './components/DocumentOutline.js';
-import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
 import { UnsupportedBrowser, unsupportedReason } from './components/UnsupportedBrowser.js';
 import type { ConnectedAccount } from './remote/RepositoryList.js';
@@ -69,7 +41,7 @@ import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
 import { detachedViewerTitle, prepareDetachedViewerDocument } from './detached-viewer.js';
 import { PairedPointerStore } from './hooks/pointer-store.js';
-import { ScrollStore, useScrollState, type ScrollState } from './hooks/scroll-store.js';
+import { ScrollStore, type ScrollState } from './hooks/scroll-store.js';
 import { useEvent } from './hooks/useEvent.js';
 import { useSystemDark } from './hooks/useSystemDark.js';
 import { usePreviewRender } from './hooks/usePreviewRender.js';
@@ -106,6 +78,21 @@ import { useHistoryPreview } from './hooks/useHistoryPreview.js';
 import type { HostDocument } from './collaboration/Collaboration.js';
 import { persistReviewComments } from './collaboration/review-comments.js';
 
+import {
+  WorkspaceHeader,
+  WorkspaceSidebar,
+  InspectorPane,
+  WorkspaceMain,
+  EditorPanes,
+  ViewerToolbar,
+  SourceToggle,
+  ScrollBound,
+  viewerWidthStyle,
+  type Inspector,
+  type RightMode,
+} from './components/WorkspaceLayout.js';
+import { useDocumentFind, lineAt } from './hooks/useDocumentFind.js';
+
 const Collaboration = lazy(() => import('./collaboration/Collaboration.js'));
 
 const VisualEditor = lazy(() =>
@@ -136,9 +123,6 @@ const StatisticsPanel = lazy(() =>
   import('./panels/StatisticsPanel.js').then((module) => ({ default: module.StatisticsPanel })),
 );
 
-type Inspector =
-  'statistics' | 'history' | 'git' | 'review' | 'comments' | 'citations' | 'export' | 'settings' | undefined;
-type RightMode = 'visual' | 'preview';
 const EMPTY_WARNINGS: readonly string[] = [];
 const INITIAL_POSITION: SourceRange = { from: 0, to: 0 };
 const RELOAD_NOTICE_MS = 5000;
@@ -173,12 +157,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const [inspector, setInspector] = useState<Inspector>();
   const offline = useOfflineState();
   const [includeCaptions, setIncludeCaptions] = useState(true);
-  const [search, setSearch] = useState('');
-  const [regularExpression, setRegularExpression] = useState(false);
-  const [matchCursor, setMatchCursor] = useState(-1);
-  const [findOpen, setFindOpen] = useState(false);
-  const [lineInput, setLineInput] = useState('');
-  const [goToLine, setGoToLine] = useState<number>();
   // An explicit caret at offset zero is a valid comment target. An unopened selection isn't.
   const [selectedRange, setSelection] = useState<SourceRange>();
   const selection = selectedRange ?? INITIAL_POSITION;
@@ -203,15 +181,12 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const [pairedPointerEnabled, setPairedPointerEnabled] = useState(false);
   const snapshotRef = useRef<DocumentSnapshot | undefined>(undefined);
   const settingsRef = useRef(settings);
-  const workspacePane = useRef<HTMLElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const commentDraftRange = useRef<SourceRange | undefined>(undefined);
   const voiceDraftPrefix = useRef('');
   const voiceHoldStart = useRef<number | undefined>(undefined);
   const detachedViewerWindow = useRef<Window | undefined>(undefined);
   const scroll = useMemo(() => new ScrollStore(), []);
   const pointerStore = useMemo(() => new PairedPointerStore(), []);
-  const lineInputId = useId();
   const reportError = useCallback((error: unknown) => {
     if (!isAbortError(error)) setNotice(errorMessage(error));
   }, []);
@@ -419,10 +394,29 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     onCitationsChanged: loadCitations,
     refreshStatus: repo.refreshStatus,
   });
-  const matches = useMemo(
-    () => (presentedSnapshot ? searchDocument(presentedSnapshot, search, { regularExpression }) : []),
-    [presentedSnapshot, search, regularExpression],
-  );
+  const {
+    findOpen,
+    setFindOpen,
+    openFind,
+    search,
+    setSearch,
+    regularExpression,
+    goToLine,
+    setGoToLine,
+    setLineInput,
+    findBar,
+  } = useDocumentFind({
+    snapshot: presentedSnapshot,
+    scroll,
+    select(range) {
+      commentDraftRange.current = undefined;
+      setSelection(range);
+    },
+    setSourceCursorTarget,
+    showSource() {
+      if (sourceHidden) updateSettings({ ...settings, sourceHidden: false });
+    },
+  });
   const currentLine = useMemo(
     () => (presentedSnapshot ? lineAt(presentedSnapshot.source, selection.from) : 1),
     [presentedSnapshot, selection.from],
@@ -792,12 +786,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       />
     ) : null;
 
-  useEffect(() => {
-    if (!findOpen) return;
-    const timer = window.setTimeout(() => searchInput.current?.focus(), 0);
-    return () => window.clearTimeout(timer);
-  }, [findOpen]);
-
   // Cmd/Ctrl+S and Cmd/Ctrl+F outside CodeMirror (which handles and prevents them itself), including the detached viewer.
   const handleShortcut = useEvent((event: KeyboardEvent) => {
     if (paused) return;
@@ -1005,7 +993,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     (value: number, finished: boolean) => resizeLayout({ sourcePaneRatio: value }, finished),
     [resizeLayout],
   );
-  const workspacePaneWidth = useCallback(() => workspacePane.current?.clientWidth ?? 1, []);
 
   const applyVisualBlock = useCallback(
     (block: DocumentBlock, replacement: string) => {
@@ -1102,25 +1089,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     navigateComment(id);
   });
 
-  function navigateMatch(direction: -1 | 1) {
-    if (!snapshot || !matches.length) return;
-    const nextIndex =
-      matchCursor < 0
-        ? direction > 0
-          ? 0
-          : matches.length - 1
-        : (matchCursor + direction + matches.length) % matches.length;
-    const match = matches[nextIndex]!;
-    setMatchCursor(nextIndex);
-    commentDraftRange.current = undefined;
-    setSelection({ from: match.from, to: match.to });
-    setGoToLine(undefined);
-    window.setTimeout(() => setGoToLine(lineAt(snapshot.source, match.from)), 0);
-    setSourceCursorTarget(undefined);
-    window.setTimeout(() => setSourceCursorTarget(match.from), 0);
-    if (match.blockId) scroll.set({ origin: 'command', alignment: 'reveal', progress: 0, target: match.blockId });
-  }
-
   const toggleInspector = (next: Exclude<Inspector, undefined>) => {
     if (review && next !== 'review') resetReview();
     historyPreview.close();
@@ -1182,20 +1150,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const saveFromEditor = useEvent(() => {
     void explicitSave().catch(reportError);
   });
-  const openFind = useCallback(() => {
-    setFindOpen(true);
-    window.setTimeout(() => searchInput.current?.focus(), 0);
-  }, []);
-  const changeOutlineDepth = useEvent((outlineDepth: RectoSettings['outlineDepth']) =>
-    updateSettings({ ...settingsRef.current, outlineDepth }),
-  );
-  const changeOutlineFigures = useEvent((outlineShowFigures: boolean) =>
-    updateSettings({ ...settingsRef.current, outlineShowFigures }),
-  );
-  const changeOutlineTables = useEvent((outlineShowTables: boolean) =>
-    updateSettings({ ...settingsRef.current, outlineShowTables }),
-  );
-  const closeOutline = useCallback(() => setOutlineOpen(false), []);
   const openWorkspaceFile = useEvent((path: WorkspacePath) => {
     void openFile(path).catch(reportError);
   });
@@ -1214,7 +1168,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     />
   );
 
-  const viewerWidthStyle = { '--viewer-max-width': viewerMaxWidth(settings.viewerWidth) } as CSSProperties;
   const renderViewerContent = () =>
     presentedSnapshot ? (
       <PaneErrorBoundary
@@ -1251,19 +1204,9 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks}
                 search={search}
                 regularExpression={regularExpression}
-                activeBlock={position.target}
-                scrollTarget={position.origin === 'right' ? undefined : position.target}
-                scrollProgress={position.progress}
-                scrollAlignment={position.alignment}
+                {...previewLayout(settings, position)}
                 anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined}
                 allowRemoteResources={settings.allowRemoteResources}
-                fontFamily={settings.viewerFont}
-                fontSize={settings.viewerA4 ? settings.viewerA4FontSize : settings.viewerFontSize}
-                lineHeight={settings.viewerLineHeight}
-                justified={settings.viewerJustified}
-                paper={settings.viewerA4}
-                paperZoom={settings.viewerA4Zoom}
-                lineNumbers={settings.viewerA4LineNumbers}
                 trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
                 activeTrackChange={activeTrackChange}
                 reviewChanges={renderedReviewChanges}
@@ -1293,120 +1236,39 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     setRightMode(mode);
   };
   const sourceHidden = settings.sourceHidden && !detachedViewerRoot;
+
   const sourceToggle = (
-    <button
-      className="viewer-option"
-      title={sourceHidden ? 'Show source' : 'Hide source'}
-      aria-label={sourceHidden ? 'Show source' : 'Hide source'}
-      onClick={() => updateSettings({ ...settings, sourceHidden: !sourceHidden })}
-    >
-      {sourceHidden ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-    </button>
+    <SourceToggle hidden={sourceHidden} onToggle={() => updateSettings({ ...settings, sourceHidden: !sourceHidden })} />
   );
   const viewerToolbar = (detached: boolean) => (
-    <div className="pane-title viewer-toolbar">
-      {sourceHidden && sourceToggle}
-      <div className="segmented" role="group" aria-label="Viewer mode">
-        <button
-          disabled={Boolean(review) || historyPreview.active}
-          className={rightMode === 'visual' && !review && !historyPreview.active ? 'active' : ''}
-          aria-pressed={rightMode === 'visual' && !review && !historyPreview.active}
-          onClick={() => switchRightMode('visual')}
-        >
-          Visual
-        </button>
-        <button
-          className={rightMode === 'preview' || Boolean(review) || historyPreview.active ? 'active' : ''}
-          aria-pressed={rightMode === 'preview' || Boolean(review) || historyPreview.active}
-          onClick={() => switchRightMode('preview')}
-        >
-          Rendered
-        </button>
-      </div>
-      {(rightMode === 'preview' || review || historyPreview.active) && (
-        <button
-          className={settings.viewerA4 ? 'viewer-option paper-toggle active' : 'viewer-option paper-toggle'}
-          onClick={() => {
-            scroll.set({ origin: 'command' });
-            updateSettings({ ...settings, viewerA4: !settings.viewerA4 });
-          }}
-          title={settings.viewerA4 ? 'Return to continuous view' : 'Show A4 paper view'}
-          aria-label="A4 paper view"
-          aria-pressed={settings.viewerA4}
-        >
-          A4
-        </button>
-      )}
-      <button
-        className={settings.viewerJustified ? 'viewer-option active' : 'viewer-option'}
-        onClick={() => updateSettings({ ...settings, viewerJustified: !settings.viewerJustified })}
-        title="Justify viewer text"
-        aria-label="Justify viewer text"
-        aria-pressed={settings.viewerJustified}
-      >
-        <AlignJustify size={14} />
-      </button>
-      {(rightMode === 'preview' || review) && (
-        <button
-          className={pairedPointerEnabled ? 'viewer-option active' : 'viewer-option'}
-          onClick={() => setPairedPointerEnabled((current) => !current)}
-          title={pairedPointerEnabled ? 'Hide paired double pointer' : 'Show paired double pointer'}
-          aria-label="Toggle paired double pointer"
-          aria-pressed={pairedPointerEnabled}
-        >
-          <MousePointer2 size={14} />
-        </button>
-      )}
-      {(rightMode === 'preview' || review) && trackChangesToggle}
-      <span className="spacer" />
-      {rightMode === 'preview' && canAskAgentAboutSelection && (
-        <button
-          className="pane-agent-action"
-          onClick={() => askAgentAboutSelection(detached ? detachedViewerRoot?.ownerDocument.body : undefined)}
-        >
-          Ask AI agent
-        </button>
-      )}
-      {settings.viewerA4 && (rightMode === 'preview' || review || historyPreview.active) ? (
-        <div className="segmented paper-zoom" role="group" aria-label="A4 zoom">
+    <ViewerToolbar
+      sourceToggle={sourceHidden && sourceToggle}
+      rightMode={rightMode}
+      locked={Boolean(review) || historyPreview.active}
+      settings={settings}
+      updateSettings={updateSettings}
+      switchRightMode={switchRightMode}
+      scroll={scroll}
+      pairedPointerEnabled={pairedPointerEnabled}
+      togglePointer={() => setPairedPointerEnabled((current) => !current)}
+      trackChangesToggle={trackChangesToggle}
+      agent={
+        rightMode === 'preview' &&
+        canAskAgentAboutSelection && (
           <button
-            aria-label="Zoom out"
-            disabled={settings.viewerA4Zoom <= 50}
-            onClick={() => updateSettings({ ...settings, viewerA4Zoom: settings.viewerA4Zoom - 10 })}
+            className="pane-agent-action"
+            onClick={() => askAgentAboutSelection(detached ? detachedViewerRoot?.ownerDocument.body : undefined)}
           >
-            −
+            Ask AI agent
           </button>
-          <button
-            aria-label="Reset A4 zoom"
-            title="Reset A4 zoom to fit the page width"
-            onClick={() => updateSettings({ ...settings, viewerA4Zoom: 100 })}
-          >
-            {settings.viewerA4Zoom}%
-          </button>
-          <button
-            aria-label="Zoom in"
-            disabled={settings.viewerA4Zoom >= 200}
-            onClick={() => updateSettings({ ...settings, viewerA4Zoom: settings.viewerA4Zoom + 10 })}
-          >
-            +
-          </button>
-        </div>
-      ) : (
-        <span className="viewer-scale">
-          {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
-        </span>
-      )}
-      <button
-        className="viewer-option"
-        onClick={detached ? reattachViewer : detachViewer}
-        title={detached ? 'Return viewer to the main window' : 'Detach viewer to another window'}
-        aria-label={detached ? 'Reattach viewer' : 'Detach viewer'}
-      >
-        {detached ? <Columns2 size={15} /> : <ExternalLink size={15} />}
-      </button>
-    </div>
-  );
+        )
+      }
 
+      engine={rendered?.engine}
+      detached={detached}
+      onDetach={detached ? reattachViewer : detachViewer}
+    />
+  );
   const leaveExample = (reset: boolean) => {
     if (
       (reset || snapshot?.dirty || temporaryChanges) &&
@@ -1465,10 +1327,14 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
           gitStatus,
           branch: repo.currentBranch,
           history: documentHistory.tree,
+          gitHistory: repo.history,
           threads: comments?.threads ?? [],
           citations,
           workspace,
           settings,
+          updateSettings,
+          rightMode,
+          setRightMode,
         },
         async saveComments(source, threads) {
           if (
@@ -1514,97 +1380,73 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       </Suspense>
     );
 
-  const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => (
-    <button
-      onClick={() => toggleInspector(panel)}
-      className={inspector === panel ? 'selected' : ''}
-      title={label}
-      aria-label={label}
-      aria-pressed={inspector === panel}
-    >
-      {icon}
-    </button>
-  );
-
   return (
     <>
       <div
         className={`app ${inspector ? 'with-inspector' : ''} ${example ? 'with-example' : ''}`}
         style={{ '--files-width': `${settings.filesPaneWidth}px` } as CSSProperties}
       >
-        <header className="topbar">
-          <BrandMark className="brand-mark" title="Recto" motion={presentedSnapshot || example ? 'loop' : 'still'} />
-          {example ? (
-            <strong className="example-label">Example project</strong>
-          ) : (
-            <ProjectSwitcher
-              projects={recentProjects}
-              currentId={workspace ? workspaceIdRef.current : undefined}
-              rootName={rootName}
-              onSelect={(project) => void selectProject(project).catch(reportError)}
-              onRemove={(id) => void removeProject(id).catch(reportError)}
-              onRename={(id, name) => void renameProject(id, name).catch(reportError)}
-              onOpen={() => void chooseFolder().catch(reportError)}
-              onRemote={openRemote}
-            />
-          )}
-          <div className="document-title">
-            <FileCode2 size={16} />
-            <span>{snapshot?.path ?? 'Open a Markdown or QMD file'}</span>
-            {snapshot?.dirty && <CircleDot size={13} aria-label="Unsaved" />}
-          </div>
-          <div className="top-actions">
-            {!example && snapshot && /\.(md|qmd)$/i.test(snapshot.path) && (
-              <button
-                title="Write together"
-                aria-label="Write together"
-                disabled={
-                  operations.busy ||
-                  Boolean(review || remoteDialog || commitDialog || conflict) ||
-                  historyPreview.active ||
-                  commentState.busy ||
-                  exports.busy ||
-                  voiceState.phase !== 'idle'
-                }
-                onClick={() => void startSharing().catch(reportError)}
-              >
-                <UsersRound size={17} />
-              </button>
-            )}
-            {account && openRemote && !example && (
-              <button onClick={openRemote} title={'Repositories · @' + account.username} aria-label="Your repositories">
-                <Cloud size={17} />
-              </button>
-            )}
-            {snapshot && (
-              <button onClick={saveFromEditor} title="Save (Ctrl/Cmd+S)" aria-label="Save">
-                <Save size={17} />
-              </button>
-            )}
-            <button
-              onClick={() => setFindOpen((open) => !open)}
-              title="Find (Ctrl/Cmd+F)"
-              aria-label="Find"
-              aria-expanded={findOpen}
-            >
-              <Search size={17} />
-            </button>
-            {inspectorToggle(
-              'comments',
-              comments?.threads.length ? `Comments (${comments.threads.length})` : 'Comments',
-              <>
-                <MessageSquare size={17} />
-                {comments?.threads.length ? <small>{comments.threads.length}</small> : null}
-              </>,
-            )}
-            {inspectorToggle('history', 'History', <GitFork size={17} />)}
-            {inspectorToggle('git', 'Git', <GitBranch size={17} />)}
-            {inspectorToggle('export', 'Export', <Download size={17} />)}
-            {inspectorToggle('statistics', 'Statistics', <BarChart3 size={17} />)}
-            {inspectorToggle('settings', 'Settings', <Settings2 size={17} />)}
-          </div>
-        </header>
-
+        <WorkspaceHeader
+          active={Boolean(presentedSnapshot || example)}
+          project={
+            example ? (
+              <strong className="example-label">Example project</strong>
+            ) : (
+              <ProjectSwitcher
+                projects={recentProjects}
+                currentId={workspace ? workspaceIdRef.current : undefined}
+                rootName={rootName}
+                onSelect={(project) => void selectProject(project).catch(reportError)}
+                onRemove={(id) => void removeProject(id).catch(reportError)}
+                onRename={(id, name) => void renameProject(id, name).catch(reportError)}
+                onOpen={() => void chooseFolder().catch(reportError)}
+                onRemote={openRemote}
+              />
+            )
+          }
+          path={snapshot?.path}
+          dirty={Boolean(snapshot?.dirty)}
+          actions={
+            <>
+              {!example && snapshot && /\.(md|qmd)$/i.test(snapshot.path) && (
+                <button
+                  title="Write together"
+                  aria-label="Write together"
+                  disabled={
+                    operations.busy ||
+                    Boolean(review || remoteDialog || commitDialog || conflict) ||
+                    historyPreview.active ||
+                    commentState.busy ||
+                    exports.busy ||
+                    voiceState.phase !== 'idle'
+                  }
+                  onClick={() => void startSharing().catch(reportError)}
+                >
+                  <UsersRound size={17} />
+                </button>
+              )}
+              {account && openRemote && !example && (
+                <button
+                  onClick={openRemote}
+                  title={'Repositories · @' + account.username}
+                  aria-label="Your repositories"
+                >
+                  <Cloud size={17} />
+                </button>
+              )}
+              {snapshot && (
+                <button onClick={saveFromEditor} title="Save (Ctrl/Cmd+S)" aria-label="Save">
+                  <Save size={17} />
+                </button>
+              )}
+            </>
+          }
+          inspector={inspector}
+          toggleInspector={toggleInspector}
+          findOpen={findOpen}
+          toggleFind={() => setFindOpen((open) => !open)}
+          commentCount={comments?.threads.length ?? 0}
+        />
         {example && !review && (
           <ExampleBar
             workspace={workspace}
@@ -1671,84 +1513,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             </div>
           </div>
         )}
-        {findOpen && (
-          <div className="findbar" role="search">
-            <Search size={15} />
-            <input
-              ref={searchInput}
-              aria-label="Find in source and rendered view"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setMatchCursor(-1);
-              }}
-              placeholder="Find in source and rendered view"
-            />
-            <button
-              className={regularExpression ? 'find-option active' : 'find-option'}
-              onClick={() => {
-                setRegularExpression((value) => !value);
-                setMatchCursor(-1);
-              }}
-              title="Use regular expression"
-              aria-label="Use regular expression"
-              aria-pressed={regularExpression}
-            >
-              .*
-            </button>
-            <button
-              className="find-step"
-              disabled={!matches.length}
-              onClick={() => navigateMatch(-1)}
-              title="Previous match"
-              aria-label="Previous match"
-            >
-              ↑
-            </button>
-            <button
-              className="find-step"
-              disabled={!matches.length}
-              onClick={() => navigateMatch(1)}
-              title="Next match"
-              aria-label="Next match"
-            >
-              ↓
-            </button>
-            <span aria-live="polite">{matches.length} source matches</span>
-            <form
-              className="goto-line"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const line = Number.parseInt(lineInput, 10);
-                if (Number.isFinite(line) && line > 0) {
-                  if (sourceHidden) updateSettings({ ...settings, sourceHidden: false });
-                  setGoToLine(undefined);
-                  window.setTimeout(() => setGoToLine(line), 0);
-                }
-              }}
-            >
-              <label htmlFor={lineInputId}>Line</label>
-              <input
-                id={lineInputId}
-                inputMode="numeric"
-                value={lineInput}
-                onChange={(event) => setLineInput(event.target.value.replace(/\D/g, ''))}
-                placeholder="#"
-              />
-              <button type="submit">Go</button>
-            </form>
-            <button
-              onClick={() => {
-                setSearch('');
-                setFindOpen(false);
-              }}
-              title="Close find"
-              aria-label="Close find"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
+        {findBar}
         {notice && (!isReload || visible) && (
           <div
             key={isReload ? notice.version : undefined}
@@ -1828,57 +1593,47 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
           </div>
         )}
 
-        <aside className="files-panel">
-          <div className="panel-heading">
-            <span>Workspace</span>
-            <div className="panel-heading-actions">
-              {workspace && !example && (
-                <WorkspaceFileActions
-                  key={workspaceIdRef.current ?? rootName}
-                  project={rootName}
-                  suggestedPath={entries.some((entry) => entry.path === 'paper.qmd') ? 'notes.md' : 'paper.qmd'}
-                  add={addWorkspaceFiles}
-                  reportError={reportError}
-                />
-              )}
-              <button
-                className={outlineOpen ? 'selected' : ''}
-                disabled={!rendered?.outline?.length}
-                onClick={() => setOutlineOpen((open) => !open)}
-                title="Document outline"
-                aria-label="Document outline"
-                aria-expanded={outlineOpen}
-              >
-                <ListTree size={14} />
+        <WorkspaceSidebar
+          settings={settings}
+          actions={
+            workspace &&
+            !example && (
+              <WorkspaceFileActions
+                key={workspaceIdRef.current ?? rootName}
+                project={rootName}
+                suggestedPath={entries.some((entry) => entry.path === 'paper.qmd') ? 'notes.md' : 'paper.qmd'}
+                add={addWorkspaceFiles}
+                reportError={reportError}
+              />
+            )
+          }
+
+          trailing={
+            <button
+              onClick={() => void refreshWorkspace().catch(reportError)}
+              title="Refresh"
+              aria-label="Refresh workspace"
+            >
+              <RefreshCw size={14} />
+            </button>
+          }
+          outline={rendered?.outline}
+          outlineOpen={outlineOpen}
+          setOutlineOpen={setOutlineOpen}
+          scroll={scroll}
+          navigateOutline={navigateOutline}
+          updateSettings={updateSettings}
+          resizeFilesPane={resizeFilesPane}
+          footer={
+            <>
+              <button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}>
+                <BookOpen size={15} />
+                Citations
               </button>
-              <button
-                onClick={() => void refreshWorkspace().catch(reportError)}
-                title="Refresh"
-                aria-label="Refresh workspace"
-              >
-                <RefreshCw size={14} />
-              </button>
-            </div>
-          </div>
-          {outlineOpen && (
-            <ScrollBound
-              store={scroll}
-              render={(position) => (
-                <DocumentOutline
-                  items={rendered?.outline ?? []}
-                  activeBlock={position.target}
-                  maxLevel={settings.outlineDepth}
-                  showFigures={settings.outlineShowFigures}
-                  showTables={settings.outlineShowTables}
-                  onSelect={navigateOutline}
-                  onMaxLevelChange={changeOutlineDepth}
-                  onShowFiguresChange={changeOutlineFigures}
-                  onShowTablesChange={changeOutlineTables}
-                  onClose={closeOutline}
-                />
-              )}
-            />
-          )}
+              <span>{remote ? 'Browser copy' : 'Local only'}</span>
+            </>
+          }
+        >
           {!workspace ? (
             example ? null : (
               <div className="empty-files">
@@ -1911,29 +1666,8 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               onCopy={copyPath}
             />
           )}
-          <div className="side-footer">
-            <button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}>
-              <BookOpen size={15} />
-              Citations
-            </button>
-            <span>{remote ? 'Browser copy' : 'Local only'}</span>
-          </div>
-          <PaneResizer
-            className="files-resizer"
-            label="Resize workspace tree"
-            value={settings.filesPaneWidth}
-            min={180}
-            max={420}
-            keyboardStep={12}
-            onChange={resizeFilesPane}
-          />
-        </aside>
-
-        <main
-          className={`workspace ${detachedViewerRoot ? 'viewer-detached' : sourceHidden ? 'source-hidden' : ''}`}
-          ref={workspacePane}
-          style={{ '--source-width': `${settings.sourcePaneRatio * 100}%` } as CSSProperties}
-        >
+        </WorkspaceSidebar>
+        <WorkspaceMain settings={settings} detached={Boolean(detachedViewerRoot)}>
           {!presentedSnapshot && example ? (
             <div className="welcome" role="status">
               {notice ? 'Could not open the example. Try resetting it.' : 'Opening example…'}
@@ -1992,13 +1726,15 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               </footer>
             </div>
           ) : (
-            <>
-              <section className="pane source-pane" hidden={sourceHidden}>
-                <div className="pane-title">
-                  {!detachedViewerRoot && sourceToggle}
-                  <span>{review ? 'Source · branch review' : 'Source'}</span>
-                  {trackChangesToggle}
-                  <span className="spacer" />
+            <EditorPanes
+              settings={settings}
+              detached={Boolean(detachedViewerRoot)}
+              sourceToggle={sourceToggle}
+              sourceLabel={review ? 'Source · branch review' : 'Source'}
+              trackChangesToggle={trackChangesToggle}
+              currentLine={currentLine}
+              sourceActions={
+                <>
                   {canAskAgentAboutSelection && (
                     <button className="pane-agent-action" onClick={() => askAgentAboutSelection()}>
                       Ask AI agent
@@ -2024,10 +1760,9 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                       </button>
                     </>
                   )}
-                  <span>
-                    {settings.sourceFontSize}px · Ln {currentLine}
-                  </span>
-                </div>
+                </>
+              }
+              source={
                 <PaneErrorBoundary label="Source editor" resetKeys={[presentedSnapshot.path]}>
                   <ScrollBound
                     store={scroll}
@@ -2074,205 +1809,176 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                     }}
                   />
                 </PaneErrorBoundary>
-              </section>
-              {!detachedViewerRoot && (
-                <>
-                  {!sourceHidden && (
-                    <PaneResizer
-                      label="Resize source and viewer panes"
-                      value={settings.sourcePaneRatio}
-                      min={0.25}
-                      max={0.75}
-                      keyboardStep={0.02}
-                      pixelsPerUnit={workspacePaneWidth}
-                      onChange={resizeSourcePane}
-                    />
-                  )}
-                  <section className="pane right-pane">
-                    {viewerToolbar(false)}
-                    <div className="right-scroll" style={viewerWidthStyle}>
-                      {renderViewerContent()}
-                    </div>
-                  </section>
-                </>
-              )}
-            </>
+              }
+              toolbar={viewerToolbar(false)}
+              viewer={renderViewerContent()}
+              resizeSourcePane={resizeSourcePane}
+            />
           )}
-        </main>
-
+        </WorkspaceMain>
         {inspector && (
-          <aside className="inspector" aria-label={panelTitle(inspector)}>
-            <div className="inspector-head">
-              <strong>{panelTitle(inspector)}</strong>
-              <button onClick={closeInspector} title="Close panel" aria-label={`Close ${panelTitle(inspector)} panel`}>
-                <PanelRight size={16} />
-              </button>
-            </div>
-            <PaneErrorBoundary label={`${panelTitle(inspector)} panel`} resetKeys={[inspector]}>
-              <Suspense fallback={null}>
-                {inspector === 'history' && (
-                  <HistoryPanel
-                    tree={documentHistory.tree}
-                    ready={documentHistory.ready && !review}
-                    selectedId={historyPreview.selectedId}
-                    compareId={historyPreview.compareId}
-                    onSelect={(id) => {
-                      resetReview();
-                      historyPreview.select(id);
-                    }}
-                    onCompare={historyPreview.compare}
-                    onCheckout={(id) => historyCommand('checkout', id)}
-                    onStar={documentHistory.star}
-                    onClose={historyPreview.close}
-                    onUndo={() => historyCommand('undo')}
-                    onRedo={() => historyCommand('redo')}
-                  />
-                )}
-                {inspector === 'git' && (
-                  <GitPanel
-                    git={git}
-                    remote={
-                      remote && (
-                        <div className="remote-panel">
-                          <strong>{remote.link.url.slice(8, -4)}</strong>
-                          <span>
-                            {remote.link.branch} · {remote.link.remote.slice(0, 8)}
-                          </span>
-                          <button className="primary wide" onClick={() => setRemoteDialog('sync')}>
-                            Fetch, pull or push…
-                          </button>
-                        </div>
-                      )
-                    }
-                    error={repo.gitError}
-                    status={gitStatus}
-                    branches={repo.branches}
-                    currentBranch={repo.currentBranch}
-                    history={repo.history}
-                    dirty={snapshot?.dirty ?? false}
-                    message={repo.commitMessage}
-                    setMessage={repo.setCommitMessage}
-                    onStage={track(repo.stage)}
-                    onCommit={track(repo.createCommit)}
-                    onRefresh={track(repo.refreshPanel)}
-                    onCheckout={track(checkoutBranch)}
-                    onCreateBranch={track(repo.createBranch)}
-                    onRenameBranch={track(repo.renameBranch)}
-                    onDeleteBranch={track(repo.deleteBranch)}
-                    onMerge={track(mergeBranch)}
-                    onCompare={track(reviewState.compare)}
-                    onError={reportError}
-                  />
-                )}
-                {inspector === 'review' && (
-                  <ReviewPanel
-                    draft={review}
-                    activeChangeId={reviewState.activeChangeId}
-                    attributionBusy={reviewState.attributionBusy}
-                    onSelect={selectReviewChange}
-                    onDecide={reviewState.decide}
-                    onDecideAll={reviewState.decideAll}
-                    onApply={() => {
-                      void reviewState.apply().catch(reportError);
-                    }}
-                  />
-                )}
-                {inspector === 'comments' && (
-                  <CommentsPanel
-                    parsed={comments}
-                    activeId={activeCommentId}
-                    revealRequest={threadRevealRequest}
-                    selection={selectedRange}
-                    actorId={settings.profile.actorId}
-                    edits={commentState.edits}
-                    setEdit={commentState.setEdit}
-                    onSaveEdit={commentState.saveEdit}
-                    body={commentState.body}
-                    setBody={setCommentBody}
-                    focusRequest={commentFocusRequest}
-                    replies={commentState.replies}
-                    setReplies={commentState.setReplies}
-                    onAdd={() => {
-                      commentDraftRange.current = undefined;
-                      void commentState.add().catch(reportError);
-                    }}
-                    onNavigate={navigateComment}
-                    busy={commentState.busy || !commentsInteractive}
-                    onRepair={commentState.repair}
-                    onReply={commentState.reply}
-                    onStatus={commentState.setStatus}
-                    onDelete={commentState.remove}
-                    onAskAgent={canAskAgent ? () => askAgentAboutSelection() : undefined}
-                    onSendThreadToAgent={canAskAgent ? sendThreadToAgent : undefined}
-                    voice={
-                      settings.aiVoiceComments
-                        ? {
-                            state: voiceState,
-                            shortcut: voiceShortcut,
-                            onStart: startVoiceComment,
-                            onStop: stopVoiceComment,
-                            onCancel: cancelVoiceComment,
-                          }
-                        : undefined
-                    }
-                  />
-                )}
-                {inspector === 'citations' && (
-                  <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery} />
-                )}
-                {inspector === 'export' && (
-                  <ExportPanel
-                    disabled={!snapshot}
-                    busy={exports.busy}
-                    progress={exports.progress}
-                    onCancel={exports.cancel}
-                    onExport={exports.exportDocument}
-                  />
-                )}
-                {inspector === 'statistics' && (
-                  <StatisticsPanel
-                    document={statistics?.document}
-                    selection={statistics?.selection}
-                    includeCaptions={includeCaptions}
-                    pending={Boolean(presentedSnapshot) && !statistics}
-                    onIncludeCaptionsChange={setIncludeCaptions}
-                    onNavigate={(section) => {
-                      const item =
-                        renderedSnapshot?.source === presentedSnapshot?.source
-                          ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from)
-                          : undefined;
-                      if (item) navigateOutline(item);
-                      else navigateFromRight(section.blockId, section.from);
-                    }}
-                  />
-                )}
-                {inspector === 'settings' && (
-                  <SettingsPanel
-                    settings={settings}
-                    aiModelSetup={aiModelSetup}
-                    voiceModelSetup={voiceModelSetup}
-                    agentFolder={workspace && !remote && !example ? { name: rootName, id: agentFolderId } : undefined}
-                    allowedAgentFolders={agentConsent.folders}
-                    onChange={updateSettings}
-                    onAiCommitSuggestionsChange={updateAiCommitSuggestions}
-                    onAiVoiceCommentsChange={updateAiVoiceComments}
-                    onAgentConsentChange={agentConsent.setAllowed}
-                    onAddAgentInstructions={() => void addAgentInstructions(agentGuideUrl()).catch(reportError)}
-                    agentInbox={
-                      agent.active && (
-                        <AgentInboxList
-                          items={agent.inbox}
-                          onWithdraw={(id) => {
-                            void agent.channel?.inbox.remove(id, 'withdraw').catch(reportError);
-                          }}
-                        />
-                      )
-                    }
-                  />
-                )}
-              </Suspense>
-            </PaneErrorBoundary>
-          </aside>
+          <InspectorPane inspector={inspector} onClose={closeInspector}>
+            {inspector === 'history' && (
+              <HistoryPanel
+                tree={documentHistory.tree}
+                ready={documentHistory.ready && !review}
+                selectedId={historyPreview.selectedId}
+                compareId={historyPreview.compareId}
+                onSelect={(id) => {
+                  resetReview();
+                  historyPreview.select(id);
+                }}
+                onCompare={historyPreview.compare}
+                onCheckout={(id) => historyCommand('checkout', id)}
+                onStar={documentHistory.star}
+                onClose={historyPreview.close}
+                onUndo={() => historyCommand('undo')}
+                onRedo={() => historyCommand('redo')}
+              />
+            )}
+            {inspector === 'git' && (
+              <GitPanel
+                git={git}
+                remote={
+                  remote && (
+                    <div className="remote-panel">
+                      <strong>{remote.link.url.slice(8, -4)}</strong>
+                      <span>
+                        {remote.link.branch} · {remote.link.remote.slice(0, 8)}
+                      </span>
+                      <button className="primary wide" onClick={() => setRemoteDialog('sync')}>
+                        Fetch, pull or push…
+                      </button>
+                    </div>
+                  )
+                }
+                error={repo.gitError}
+                status={gitStatus}
+                branches={repo.branches}
+                currentBranch={repo.currentBranch}
+                history={repo.history}
+                dirty={snapshot?.dirty ?? false}
+                message={repo.commitMessage}
+                setMessage={repo.setCommitMessage}
+                onStage={track(repo.stage)}
+                onCommit={track(repo.createCommit)}
+                onRefresh={track(repo.refreshPanel)}
+                onCheckout={track(checkoutBranch)}
+                onCreateBranch={track(repo.createBranch)}
+                onRenameBranch={track(repo.renameBranch)}
+                onDeleteBranch={track(repo.deleteBranch)}
+                onMerge={track(mergeBranch)}
+                onCompare={track(reviewState.compare)}
+                onError={reportError}
+              />
+            )}
+            {inspector === 'review' && (
+              <ReviewPanel
+                draft={review}
+                activeChangeId={reviewState.activeChangeId}
+                attributionBusy={reviewState.attributionBusy}
+                onSelect={selectReviewChange}
+                onDecide={reviewState.decide}
+                onDecideAll={reviewState.decideAll}
+                onApply={() => {
+                  void reviewState.apply().catch(reportError);
+                }}
+              />
+            )}
+            {inspector === 'comments' && (
+              <CommentsPanel
+                parsed={comments}
+                activeId={activeCommentId}
+                revealRequest={threadRevealRequest}
+                selection={selectedRange}
+                actorId={settings.profile.actorId}
+                edits={commentState.edits}
+                setEdit={commentState.setEdit}
+                onSaveEdit={commentState.saveEdit}
+                body={commentState.body}
+                setBody={setCommentBody}
+                focusRequest={commentFocusRequest}
+                replies={commentState.replies}
+                setReplies={commentState.setReplies}
+                onAdd={() => {
+                  commentDraftRange.current = undefined;
+                  void commentState.add().catch(reportError);
+                }}
+                onNavigate={navigateComment}
+                busy={commentState.busy || !commentsInteractive}
+                onRepair={commentState.repair}
+                onReply={commentState.reply}
+                onStatus={commentState.setStatus}
+                onDelete={commentState.remove}
+                onAskAgent={canAskAgent ? () => askAgentAboutSelection() : undefined}
+                onSendThreadToAgent={canAskAgent ? sendThreadToAgent : undefined}
+                voice={
+                  settings.aiVoiceComments
+                    ? {
+                        state: voiceState,
+                        shortcut: voiceShortcut,
+                        onStart: startVoiceComment,
+                        onStop: stopVoiceComment,
+                        onCancel: cancelVoiceComment,
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {inspector === 'citations' && (
+              <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery} />
+            )}
+            {inspector === 'export' && (
+              <ExportPanel
+                disabled={!snapshot}
+                busy={exports.busy}
+                progress={exports.progress}
+                onCancel={exports.cancel}
+                onExport={exports.exportDocument}
+              />
+            )}
+            {inspector === 'statistics' && (
+              <StatisticsPanel
+                document={statistics?.document}
+                selection={statistics?.selection}
+                includeCaptions={includeCaptions}
+                pending={Boolean(presentedSnapshot) && !statistics}
+                onIncludeCaptionsChange={setIncludeCaptions}
+                onNavigate={(section) => {
+                  const item =
+                    renderedSnapshot?.source === presentedSnapshot?.source
+                      ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from)
+                      : undefined;
+                  if (item) navigateOutline(item);
+                  else navigateFromRight(section.blockId, section.from);
+                }}
+              />
+            )}
+            {inspector === 'settings' && (
+              <SettingsPanel
+                settings={settings}
+                aiModelSetup={aiModelSetup}
+                voiceModelSetup={voiceModelSetup}
+                agentFolder={workspace && !remote && !example ? { name: rootName, id: agentFolderId } : undefined}
+                allowedAgentFolders={agentConsent.folders}
+                onChange={updateSettings}
+                onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                onAiVoiceCommentsChange={updateAiVoiceComments}
+                onAgentConsentChange={agentConsent.setAllowed}
+                onAddAgentInstructions={() => void addAgentInstructions(agentGuideUrl()).catch(reportError)}
+                agentInbox={
+                  agent.active && (
+                    <AgentInboxList
+                      items={agent.inbox}
+                      onWithdraw={(id) => {
+                        void agent.channel?.inbox.remove(id, 'withdraw').catch(reportError);
+                      }}
+                    />
+                  )
+                }
+              />
+            )}
+          </InspectorPane>
         )}
         <footer className="status-bar">
           <span>
@@ -2424,7 +2130,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
               <span>{snapshot?.path ?? 'Viewer'}</span>
             </div>
             {viewerToolbar(true)}
-            <div className="right-scroll" style={viewerWidthStyle}>
+            <div className="right-scroll" style={viewerWidthStyle(settings)}>
               {renderViewerContent()}
             </div>
           </main>,
@@ -2432,11 +2138,6 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         )}
     </>
   );
-}
-
-/** Re-renders only its pane when the shared scroll position changes, instead of the whole app. */
-function ScrollBound({ store, render }: { store: ScrollStore; render(position: ScrollState): ReactNode }) {
-  return <>{render(useScrollState(store))}</>;
 }
 
 function TrackChangesToggle({
@@ -2496,22 +2197,6 @@ function sourceScrollLocation(
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-// The default measure (47.059em ≈ 800px at 17px) scales with the viewer font size.
-function viewerMaxWidth(percent: number): string {
-  return percent === 0 ? 'none' : `${((47.059 * percent) / 100).toFixed(3)}em`;
-}
-function panelTitle(panel: Exclude<Inspector, undefined>): string {
-  return {
-    statistics: 'Statistics',
-    history: 'History',
-    git: 'Local Git',
-    review: 'Track Changes',
-    comments: 'Comments',
-    citations: 'Citations',
-    export: 'Export',
-    settings: 'Settings',
-  }[panel];
-}
 function usePageVisible(): boolean {
   const [visible, setVisible] = useState(
     () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -2522,10 +2207,6 @@ function usePageVisible(): boolean {
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
   return visible;
-}
-
-function lineAt(source: string, offset: number): number {
-  return source.slice(0, offset).split('\n').length;
 }
 
 async function copyText(value: string): Promise<void> {

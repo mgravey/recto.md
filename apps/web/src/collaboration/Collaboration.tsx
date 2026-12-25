@@ -4,7 +4,7 @@ import { isAbortError } from '@recto/core';
 import type { CommentThread } from '@recto/comments';
 import type { GuardedWorkspace, WorkspaceEntry } from '@recto/workspace';
 import type { CitationRecord } from '@recto/citations';
-import type { GitFileStatus } from '@recto/git';
+import type { GitFileStatus, GitCommitSummary } from '@recto/git';
 import type { UndoTree } from '@recto/history';
 import type { RenderDependency } from '@recto/rendering';
 import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
@@ -28,6 +28,7 @@ export interface HostDocument {
   readonly project?: {
     readonly name: string;
     readonly entries: readonly WorkspaceEntry[];
+    readonly gitHistory?: readonly GitCommitSummary[];
     readonly gitStatus: readonly GitFileStatus[];
     readonly branch: string | undefined;
     readonly history?: UndoTree | undefined;
@@ -35,6 +36,9 @@ export interface HostDocument {
     readonly workspace: GuardedWorkspace;
     readonly citations: readonly CitationRecord[];
     readonly settings: RectoSettings;
+    readonly updateSettings?: (settings: RectoSettings) => void;
+    readonly rightMode?: 'preview' | 'visual';
+    readonly setRightMode?: (mode: 'preview' | 'visual') => void;
   };
   save(source: string): Promise<void>;
   saveComments?(source: string, threads: readonly CommentThread[]): Promise<void>;
@@ -522,7 +526,7 @@ function removeGuest(room: WritingRoom, link: WriterLink, name: string) {
 function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapshot; links: readonly WriterLink[] }) {
   const hosting = state.self === 0;
   return (
-    <div className="together-info together-writers">
+    <>
       <span className="together-count">
         <UsersRound />
         {state.writers.length} / {MAX_WRITERS}
@@ -561,7 +565,7 @@ function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapsh
       {hosting && !state.finished && !state.paused && !state.error && (
         <InviteControls room={room} count={links.length} />
       )}
-    </div>
+    </>
   );
 }
 

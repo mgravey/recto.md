@@ -398,9 +398,10 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 
 ## 8. Review comments
 
-During **Write together**, participants see discussions created in the shared draft. Existing project threads stay
-private. The host saves new messages to the usual sidecars through **Review & save**. While sharing is active,
-leave those files alone. Comments and replies never need markers in the source.
+During **Write together**, the usual **Comments** panel and rendered margin show discussions created in the draft.
+Only the host sees earlier project threads, marked **Private · Read only** in the panel. The host saves new messages
+to the usual sidecars through **Review & save**. While sharing is active, leave those files alone. Comments and
+replies never need markers in the source.
 
 Unsent comments, edits and replies stay in the person's tab, separate for each workspace and file. They do not appear in
 sidecars or the `threads` tool. If Recto reports that the saved document changed while adding a comment, check

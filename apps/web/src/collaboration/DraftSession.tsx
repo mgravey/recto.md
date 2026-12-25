@@ -236,7 +236,7 @@ export function DraftSession({
     }
   };
   return (
-    <main className={starting ? 'together together-landing' : 'together together-session'}>
+    <div className="together">
       <SharedWorkspace
         draft={draft}
         state={state}
@@ -244,39 +244,34 @@ export function DraftSession({
         starting={starting}
         pointers={pointers}
         showChanges={showChanges}
+        onSave={host ? () => open(false) : download}
         actions={
           <>
             <button title="Download source" aria-label="Download source" onClick={download}>
-              <FileDown />
+              <FileDown size={17} />
             </button>
             {host && (
-              <button className="primary" disabled={state.saved || Boolean(issue)} onClick={() => open(false)}>
-                <Save />
-                Review &amp; save
+              <button
+                title="Review &amp; save (Ctrl/Cmd+S)"
+                aria-label="Review &amp; save"
+                disabled={state.saved || Boolean(issue)}
+                onClick={() => open(false)}
+              >
+                <Save size={17} />
               </button>
             )}
-            <button onClick={() => open(true)}>{host ? 'Finish' : 'Leave'}</button>
           </>
         }
-        switches={
-          <>
-            <button
-              aria-pressed={pointers}
-              onClick={() => setPointers(!pointers)}
-              title="Share your mouse pointer and show other writers’ pointers"
-            >
-              <MousePointer2 />
-              Pointers
-            </button>
-            <button
-              aria-pressed={showChanges}
-              onClick={() => setShowChanges(!showChanges)}
-              title="Show other writers’ additions and deletions in Source and Visual. Hover a change to see its author."
-            >
-              <FileDiff />
-              Others’ edits
-            </button>
-          </>
+        changeToggle={
+          <button
+            className={showChanges ? 'viewer-option active' : 'viewer-option'}
+            aria-label="Others’ edits"
+            aria-pressed={showChanges}
+            onClick={() => setShowChanges(!showChanges)}
+            title="Show other writers’ additions and deletions in Source and Visual"
+          >
+            <FileDiff size={14} />
+          </button>
         }
         status={
           <>
@@ -307,7 +302,23 @@ export function DraftSession({
           </>
         }
       >
-        {!starting && writers}
+        {!starting && (
+          <div className="together-info together-writers">
+            {writers}
+            <button
+              className="viewer-option"
+              aria-label="Pointers"
+              aria-pressed={pointers}
+              onClick={() => setPointers(!pointers)}
+              title="Share your mouse pointer and show other writers’ pointers"
+            >
+              <MousePointer2 />
+            </button>
+            <button className="end-session" onClick={() => open(true)}>
+              {host ? 'Finish' : 'Leave'}
+            </button>
+          </div>
+        )}
         {/* Keep other guests' verification frames and manual answers mounted as the first writer joins. */}
         {(starting || children || state.finished || state.paused || state.error || state.storageError || issue) && (
           <section className={starting ? 'together-card' : 'together-alerts'}>
@@ -394,6 +405,6 @@ export function DraftSession({
           </div>
         </ReviewDialog>
       )}
-    </main>
+    </div>
   );
 }

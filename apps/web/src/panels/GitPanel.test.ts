@@ -5,7 +5,7 @@ import { workspacePath } from '@recto/core';
 import { IsomorphicGitRepository, type GitFileStatus } from '@recto/git';
 import { MemoryWorkspace } from '@recto/workspace';
 import { button, changeValue, click, field, mountUi } from '../../test/ui-test-utils.js';
-import { GitPanel } from './GitPanel.js';
+import { GitPanel, ReadOnlyGitPanel } from './GitPanel.js';
 
 const modified = workspacePath('chapter.md');
 const staged = workspacePath('outline.md');
@@ -67,6 +67,19 @@ it('explains unsupported folders and shows the repository error when available',
   render({ error: 'Permission to read .git was denied.' });
   expect(host.textContent).toContain('Permission to read .git was denied.');
   expect(host.querySelector('button[aria-label="Refresh Git status"]')).toBeNull();
+});
+
+it('shows captured changes and commits without any repository actions when read-only', () => {
+  const { props, readDiff } = setup();
+  const { status, currentBranch, history } = props;
+  const { host } = mountUi(createElement(ReadOnlyGitPanel, { status, currentBranch, history }));
+  expect(host.textContent).toContain('Branch · main');
+  expect(host.textContent).toContain('Changes · 2');
+  expect(host.textContent).not.toContain(unchanged);
+  expect(host.querySelector('.status-code.staged')?.textContent).toBe('S');
+  expect(host.querySelector('.history-list')?.textContent).toContain('Update introduction');
+  expect(host.querySelector('button, input, select, textarea')).toBeNull();
+  expect(readDiff).not.toHaveBeenCalled();
 });
 
 it('routes branch actions to the selected branch and trims branch names', () => {

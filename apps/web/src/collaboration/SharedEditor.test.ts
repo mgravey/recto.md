@@ -3,12 +3,16 @@ import { webcrypto } from 'node:crypto';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { EditorView } from '@codemirror/view';
+import { getSearchQuery } from '@codemirror/search';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import type { ScrollState } from '../hooks/scroll-store.js';
+import { defaultSettings } from '@recto/settings';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { MAX_SOURCE, SharedDraft } from './draft.js';
 import type { EditorTools } from './editor-tools.js';
-import { SharedEditor } from './SharedEditor.js';
-import { SharedPreview, safePreview } from './SharedPreview.js';
+import { SharedEditor } from './editor-test-utils.js';
 
 let container: HTMLDivElement;
 let root: Root;
@@ -212,37 +216,7 @@ describe('SharedEditor', () => {
   });
 });
 
-describe('SharedPreview', () => {
-  it('keeps formatting but removes active markup, attributes, and local as well as remote URLs', () => {
-    const html = safePreview(
-      '<p id="a" onclick="bad()" data-id="b" style="background:url(//x)"><strong>Title</strong><a href="/page">page</a></p><img src="//x"><video src="/project"></video><script>bad()</script><svg onload="bad()"></svg><iframe src="//x"></iframe>',
-    );
-    expect(html).toBe('<p><strong>Title</strong>page</p>');
-  });
-
-  it('renders only the delayed draft without fetching remote images, links, citations or project files', async () => {
-    const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
-    const render = (source: string) =>
-      act(() => root.render(createElement(SharedPreview, { source, extension: 'qmd' })));
-    render(
-      '# Shared\n\n![tracking](https://example.org/pixel)\n\n![secret](../plot.png)\n\n[link](https://example.org/) [@other]',
-    );
-    await act(() => vi.advanceTimersByTimeAsync(20));
-    expect(container.querySelector('h1')?.textContent).toContain('Shared');
-    expect(container.textContent).toContain('Remote image blocked');
-    expect(container.textContent).toContain('Image unavailable');
-    expect(container.querySelector('a, img, iframe, svg, [href], [src], [style]')).toBeNull();
-    render('# Changed');
-    await act(() => vi.advanceTimersByTimeAsync(160));
-    expect(container.querySelector('h1')?.textContent).toContain('Shared');
-    await act(() => vi.advanceTimersByTimeAsync(20));
-    expect(container.querySelector('h1')?.textContent).toContain('Changed');
-    expect(fetch).not.toHaveBeenCalled();
-  });
-});
-
-it('inserts equation delimiters at the active selection without replacing anchored words or undoing peer edits', async () => {
+it('uses emphasis shortcuts without replacing anchored words or undoing peer edits', async () => {
   const tools: { current: EditorTools | null } = { current: null };
   const onSelection = vi.fn();
   const show = (visual: boolean) =>
@@ -258,21 +232,23 @@ it('inserts equation delimiters at the active selection without replacing anchor
     await draft.addComment({ from: 4, to: 7 }, 'Units?');
   });
   const id = draft.getSnapshot().comments[0]!.id;
-  act(() => tools.current!.format('inline'));
-  expect(draft.source()).toBe('one\r\n$two$');
+  expect(shortcut(rich.contentDOM, 'i')).toBe(true);
+  expect(draft.source()).toBe('one\r\n*two*');
   expect(draft.commentRange(id)).toEqual({ from: 5, to: 8 });
   expect(onSelection).toHaveBeenLastCalledWith({ from: 5, to: 8 }, 2);
   show(false);
   act(() => draft.doc.transact(() => draft.text.insert(0, 'peer '), 'peer'));
-  act(() => tools.current!.undo(false));
+  shortcut(window, 'z');
   expect(draft.source()).toBe('peer one\r\ntwo');
   act(() => tools.current!.select({ from: 9, to: 12 }));
-  act(() => tools.current!.format('display'));
-  expect(draft.source()).toBe('peer one\r\n$$\r\ntwo\r\n$$');
-  expect(draft.commentRange(id)).toEqual({ from: 12, to: 15 });
+  shortcut(document.activeElement!, 'b');
+  expect(draft.source()).toBe('peer one\r\n**two**');
+  expect(draft.commentRange(id)).toEqual({ from: 11, to: 14 });
+  shortcut(document.activeElement!, 'b');
+  expect(draft.source()).toBe('peer one\r\ntwo');
   act(() => draft.pause(true));
-  act(() => tools.current!.format('bullet'));
-  expect(draft.source()).toBe('peer one\r\n$$\r\ntwo\r\n$$');
+  shortcut(document.activeElement!, 'i');
+  expect(draft.source()).toBe('peer one\r\ntwo');
 });
 
 it('only formats with keyboard shortcuts when the writer is editing a pane', () => {
@@ -288,25 +264,161 @@ it('only formats with keyboard shortcuts when the writer is editing a pane', () 
   expect(shortcut(window, 'f')).toBe(false);
 });
 
-it('finds text and formats the active pane, including a blank equation and multiline lists', () => {
+it('uses the ordinary source editor and routes both panes to the workspace find bar and save action', () => {
+  const onFind = vi.fn();
+  const onSave = vi.fn();
+  const show = (search: string) =>
+    act(() =>
+      root.render(
+        createElement(SharedEditor, {
+          draft,
+          visual: true,
+          locked: false,
+          sourceProps: { onFind, onSave, search, regularExpression: true },
+        }),
+      ),
+    );
+  show('');
+  const source = EditorView.findFromDOM(container.querySelector<HTMLElement>('.source-editor .cm-editor')!)!;
+  const visual = visualEditor();
+  expect(source.dom.querySelector('.cm-line-change-gutter')).not.toBeNull();
+  show('t.o');
+  for (const view of [source, visual]) {
+    expect(getSearchQuery(view.state)).toMatchObject({ search: 't.o', regexp: true });
+    expect(shortcut(view.contentDOM, 'f')).toBe(true);
+    expect(shortcut(view.contentDOM, 's')).toBe(true);
+  }
+  expect(onFind).toHaveBeenCalledTimes(2);
+  expect(onSave).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('.cm-search')).toBeNull();
+});
+
+it('waits for a local comment target and then follows it through peer edits', () => {
+  const onSelection = vi.fn();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  act(() => root.render(createElement(SharedEditor, { draft, visual: true, locked: false, onSelection })));
+  const peerEdit = () => act(() => draft.doc.transact(() => draft.text.insert(0, 'peer '), 'peer'));
+  peerEdit();
+  expect(onSelection).not.toHaveBeenCalled();
+  const visual = visualEditor();
+  act(() => {
+    visual.focus();
+    visual.dispatch({ selection: { anchor: 5, head: 8 } });
+  });
+  expect(onSelection).toHaveBeenLastCalledWith({ from: 5, to: 8 }, 1);
+  act(() => visual.contentDOM.blur());
+  peerEdit();
+  expect(onSelection).toHaveBeenLastCalledWith({ from: 10, to: 13 }, 1);
+});
+
+it('keeps focus in the comments panel while navigating ranges and collapsed anchors from either pane', () => {
   const tools: { current: EditorTools | null } = { current: null };
-  act(() => root.render(createElement(SharedEditor, { draft, tools, locked: false })));
-  act(() => tools.current!.select({ from: 0, to: 7 }));
-  act(() => tools.current!.format('bullet'));
-  expect(draft.source()).toBe('- one\r\n- two');
-  act(() => tools.current!.format('bullet'));
-  expect(draft.source()).toBe('one\r\ntwo');
-  act(() => tools.current!.select({ from: 0, to: 3 }));
-  act(() => tools.current!.format('bold'));
-  expect(draft.source()).toBe('**one**\r\ntwo');
-  act(() => tools.current!.format('bold'));
-  expect(draft.source()).toBe('one\r\ntwo');
-  act(() => tools.current!.select({ from: 3, to: 3 }));
-  act(() => tools.current!.format('inline'));
-  expect(draft.source()).toBe('one$$\r\ntwo');
-  expect(EditorView.findFromDOM(container.querySelector<HTMLElement>('.cm-editor')!)!.state.selection.main.head).toBe(
-    4,
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  act(() => root.render(createElement(SharedEditor, { draft, visual: true, tools, locked: false })));
+  const composer = container.appendChild(document.createElement('textarea'));
+  const source = EditorView.findFromDOM(container.querySelector<HTMLElement>('.source-editor .cm-editor')!)!;
+  for (const view of [source, visualEditor()]) {
+    view.focus();
+    view.dispatch({ selection: { anchor: 0 } });
+    composer.focus();
+    for (const range of [
+      { from: 1, to: 2 },
+      { from: 6, to: 6 },
+    ]) {
+      act(() => tools.current!.select(range, false));
+      expect(document.activeElement).toBe(composer);
+      expect(source.state.selection.main).toMatchObject(range);
+      expect(visualEditor().state.selection.main).toMatchObject(range);
+    }
+  }
+});
+
+it('reports completed pointer and keyboard selections in both panes, without sending a completion on typing', () => {
+  const onSelectionComplete = vi.fn();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  act(() =>
+    root.render(
+      createElement(SharedEditor, { draft, visual: true, locked: false, sourceProps: { onSelectionComplete } }),
+    ),
   );
-  act(() => tools.current!.find());
-  expect(container.querySelector('.cm-search')).not.toBeNull();
+  const source = EditorView.findFromDOM(container.querySelector<HTMLElement>('.source-editor .cm-editor')!)!;
+  for (const view of [source, visualEditor()]) {
+    onSelectionComplete.mockClear();
+    view.focus();
+    view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    view.dispatch({ selection: { anchor: 0, head: 3 } });
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    vi.advanceTimersByTime(10);
+    expect(onSelectionComplete).toHaveBeenCalledExactlyOnceWith({ from: 0, to: 3 });
+    view.dispatch({ selection: { anchor: 4, head: 7 } });
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    expect(onSelectionComplete).toHaveBeenLastCalledWith({ from: 4, to: 7 });
+    view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    view.dispatch({ changes: { from: 7, insert: '!' } });
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    vi.advanceTimersByTime(10);
+    expect(onSelectionComplete).toHaveBeenCalledTimes(2);
+  }
+});
+
+it('does not echo stale React snapshots back into Yjs when workspace settings change', () => {
+  const source = editor(false, true);
+  const old = draft.getSnapshot();
+  draft.doc.transact(() => draft.text.insert(0, 'first '), 'peer');
+  editor(false, true);
+  draft.doc.transact(() => draft.text.insert(0, 'second '), 'peer');
+  const current = draft.getSnapshot();
+  const stale = vi.spyOn(draft, 'getSnapshot').mockReturnValue(old);
+  const changed = vi.fn();
+  draft.doc.on('update', changed);
+  const settings = { ...defaultSettings(), sourceFontSize: 20, viewerFontSize: 25, viewerJustified: true };
+  act(() => root.render(createElement(SharedEditor, { draft, visual: true, locked: false, settings })));
+  stale.mockRestore();
+  expect(changed).not.toHaveBeenCalled();
+  expect(source.state.doc.toString()).toBe(current.source.replaceAll('\r\n', '\n'));
+  expect(visualEditor().state.doc.eq(source.state.doc)).toBe(true);
+  expect(
+    container.querySelector<HTMLElement>('.visual-editor.justified')?.style.getPropertyValue('--viewer-size'),
+  ).toBe('25px');
+  expect(getComputedStyle(source.dom).fontSize).toBe('20px');
+});
+
+it('publishes user Visual scrolling, follows source commands and suppresses scroll echoes', () => {
+  const { blocks } = new DocumentSession(workspacePath('draft.md'), draft.text.toString()).snapshot();
+  const block = blocks[0]!;
+  const onVisualScroll = vi.fn();
+  const onScroll = vi.fn();
+  function show(origin: ScrollState['origin']) {
+    act(() =>
+      root.render(
+        createElement(SharedEditor, {
+          draft,
+          locked: false,
+          visual: true,
+          onVisualScroll,
+          visualPosition: { origin, alignment: 'center', target: block.id, progress: 0.5 },
+          sourceProps: { blocks, onScroll },
+        }),
+      ),
+    );
+  }
+  show('right');
+  const visual = visualEditor();
+  vi.spyOn(visual, 'posAtCoords').mockReturnValue(3);
+  const position = vi.spyOn(visual, 'coordsAtPos');
+  const scroll = () => {
+    visual.scrollDOM.dispatchEvent(new Event('scroll'));
+    act(() => void vi.advanceTimersToNextFrame());
+  };
+  show('source');
+  expect(position).toHaveBeenCalledWith(Math.round((block.to + block.from) / 2));
+  scroll();
+  expect(onVisualScroll).not.toHaveBeenCalled();
+  visual.scrollDOM.dispatchEvent(new WheelEvent('wheel'));
+  scroll();
+  expect(onVisualScroll).toHaveBeenCalledExactlyOnceWith(block.id, 3 / (block.to - block.from));
+  show('command');
+  scroll();
+  expect(onVisualScroll).toHaveBeenCalledOnce();
+  expect(onScroll).not.toHaveBeenCalled();
 });

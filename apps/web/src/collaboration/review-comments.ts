@@ -1,6 +1,28 @@
 import { commentRevision, createSelector, type CommentStore, type CommentThread } from '@recto/comments';
-import type { WorkspacePath } from '@recto/core';
-import type { SharedDraft } from './draft.js';
+import type { SourceRange, WorkspacePath } from '@recto/core';
+import type { DraftComment, SharedDraft } from './draft.js';
+
+/** Present exactly the same authors and thread identities in the live panel and after a save. */
+export function projectThread(thread: DraftComment, source: string, range: SourceRange | undefined): CommentThread {
+  const selector = range
+    ? createSelector(source, range)
+    : { from: 0, to: thread.exact.length, exact: thread.exact, prefix: '', suffix: '', blockLevel: false };
+  const messages = thread.messages.map(({ id, createdAt, author, body }) => ({
+    id,
+    createdAt,
+    body,
+    // A chosen display name never grants edit rights to a project identity.
+    author: { actorId: 'shared:' + id, displayName: author },
+  }));
+  return {
+    id: thread.id,
+    createdAt: thread.createdAt,
+    updatedAt: messages.at(-1)!.createdAt,
+    selector,
+    status: 'open',
+    messages,
+  };
+}
 
 // Freeze both the messages and the positions against the precise source under review.
 // Editors use LF offsets, even for a CRLF project. Convert once, in ascending order.
@@ -21,26 +43,11 @@ export function reviewComments(draft: SharedDraft): CommentThread[] {
   }
   return pending.map((thread, index) => {
     const range = ranges[index];
-    const selector = range
-      ? createSelector(source, { from: offsets.get(range.from) ?? range.from, to: offsets.get(range.to) ?? range.to })
-      : { from: 0, to: thread.exact.length, exact: thread.exact, prefix: '', suffix: '', blockLevel: false };
-    const messages = thread.messages
-      .filter((message) => !message.saved)
-      .map(({ id, createdAt, author, body }) => ({
-        id,
-        createdAt,
-        body,
-        // A chosen display name never grants edit rights to a project identity.
-        author: { actorId: 'shared:' + id, displayName: author },
-      }));
-    return {
-      id: thread.id,
-      createdAt: thread.createdAt,
-      updatedAt: messages.at(-1)!.createdAt,
-      selector,
-      status: 'open',
-      messages,
-    };
+    return projectThread(
+      { ...thread, messages: thread.messages.filter((message) => !message.saved) },
+      source,
+      range && { from: offsets.get(range.from) ?? range.from, to: offsets.get(range.to) ?? range.to },
+    );
   });
 }
 

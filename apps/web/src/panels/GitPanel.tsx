@@ -68,12 +68,7 @@ export const GitPanel = memo(function GitPanel({
   return (
     <div className="inspector-body">
       {remote}
-      <div className="section-label">
-        <span>{currentBranch ? `Branch · ${currentBranch}` : 'Detached HEAD'}</span>
-        <button onClick={() => void onRefresh()} title="Refresh Git status" aria-label="Refresh Git status">
-          <RefreshCw size={13} />
-        </button>
-      </div>
+      <BranchHeading currentBranch={currentBranch} onRefresh={onRefresh} />
       <div className="branch-tools">
         <select aria-label="Branch" value={selected} onChange={(event) => setSelectedBranch(event.target.value)}>
           {candidates.map((branch) => (
@@ -140,40 +135,17 @@ export const GitPanel = memo(function GitPanel({
           </button>
         </div>
       )}
-      <div className="section-label">
-        <span>Changes · {changed.length}</span>
-      </div>
-      {dirty && <p className="warning">Save the open document before staging.</p>}
-      <div className="change-list">
-        {changed.map((item) => {
-          const staged = item.state === 'staged' || item.state === 'added';
-          return (
-            <div key={item.path}>
-              <span className={`status-code ${item.state}`}>{statusLetter(item.state)}</span>
-              <button
-                className="path-button"
-                title={`Show diff for ${item.path}`}
-                onClick={() =>
-                  void git
-                    .diff(item.path)
-                    .then((text) => setDiff({ path: item.path, text }))
-                    .catch(onError)
-                }
-              >
-                {item.path}
-              </button>
-              <button
-                disabled={dirty}
-                onClick={() => void onStage(item.path, staged)}
-                title={staged ? `Unstage ${item.path}` : `Stage ${item.path}`}
-                aria-label={staged ? `Unstage ${item.path}` : `Stage ${item.path}`}
-              >
-                {staged ? <Undo2 size={13} /> : <Check size={13} />}
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      <ChangedFiles
+        changed={changed}
+        dirty={dirty}
+        onStage={onStage}
+        onDiff={(path) =>
+          void git
+            .diff(path)
+            .then((text) => setDiff({ path, text }))
+            .catch(onError)
+        }
+      />
       {diff && (
         <div className="git-diff">
           <header>
@@ -193,6 +165,100 @@ export const GitPanel = memo(function GitPanel({
         <GitCommitHorizontal size={15} />
         Commit staged changes
       </button>
+      <RecentCommits history={history} />
+      {!remote && <p className="microcopy">Local repository only. Recto never contacts a remote.</p>}
+    </div>
+  );
+});
+
+/** Only captured status and commits cross into this view, never a repository handle. */
+export function ReadOnlyGitPanel({
+  status,
+  currentBranch,
+  history,
+}: Pick<Props, 'status' | 'currentBranch' | 'history'>) {
+  return (
+    <div className="inspector-body">
+      <BranchHeading currentBranch={currentBranch} />
+      <p className="microcopy">Private · Git status when sharing began. Finish sharing to change branches or commit.</p>
+      <ChangedFiles changed={status.filter((item) => item.state !== 'unmodified')} />
+      <RecentCommits history={history} />
+    </div>
+  );
+}
+
+function BranchHeading({
+  currentBranch,
+  onRefresh,
+}: {
+  currentBranch: string | undefined;
+  onRefresh?: Props['onRefresh'];
+}) {
+  return (
+    <div className="section-label">
+      <span>{currentBranch ? `Branch · ${currentBranch}` : 'Detached HEAD'}</span>
+      {onRefresh && (
+        <button onClick={() => void onRefresh()} title="Refresh Git status" aria-label="Refresh Git status">
+          <RefreshCw size={13} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ChangedFiles({
+  changed,
+  dirty,
+  onStage,
+  onDiff,
+}: {
+  changed: readonly GitFileStatus[];
+  dirty?: boolean;
+  onStage?: Props['onStage'];
+  onDiff?(path: WorkspacePath): void;
+}) {
+  return (
+    <>
+      <div className="section-label">
+        <span>Changes · {changed.length}</span>
+      </div>
+      {dirty && <p className="warning">Save the open document before staging.</p>}
+      <div className="change-list">
+        {changed.map((item) => {
+          const staged = item.state === 'staged' || item.state === 'added';
+          return (
+            <div key={item.path}>
+              <span className={`status-code ${item.state}`}>{statusLetter(item.state)}</span>
+              {onDiff ? (
+                <button className="path-button" title={`Show diff for ${item.path}`} onClick={() => onDiff(item.path)}>
+                  {item.path}
+                </button>
+              ) : (
+                <span className="path-button" title={item.path}>
+                  {item.path}
+                </span>
+              )}
+              {onStage && (
+                <button
+                  disabled={dirty}
+                  onClick={() => void onStage(item.path, staged)}
+                  title={staged ? `Unstage ${item.path}` : `Stage ${item.path}`}
+                  aria-label={staged ? `Unstage ${item.path}` : `Stage ${item.path}`}
+                >
+                  {staged ? <Undo2 size={13} /> : <Check size={13} />}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function RecentCommits({ history }: Pick<Props, 'history'>) {
+  return (
+    <>
       <div className="section-label history-label">
         <span>History</span>
       </div>
@@ -205,10 +271,9 @@ export const GitPanel = memo(function GitPanel({
           </div>
         ))}
       </div>
-      {!remote && <p className="microcopy">Local repository only. Recto never contacts a remote.</p>}
-    </div>
+    </>
   );
-});
+}
 
 function statusLetter(status: GitFileStatus['state']): string {
   return { modified: 'M', added: 'A', deleted: 'D', untracked: 'U', staged: 'S', unmodified: '·' }[status];

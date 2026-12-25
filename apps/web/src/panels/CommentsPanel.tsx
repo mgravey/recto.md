@@ -19,10 +19,10 @@ interface Props {
   activeId: string | undefined;
   revealRequest?: number;
   selection: SourceRange | undefined;
-  actorId: string;
-  edits: ReadonlyMap<string, CommentEdit>;
-  setEdit(key: string, edit: CommentEdit | undefined): void;
-  onSaveEdit(threadId: string, messageId: string): void;
+  actorId?: string;
+  edits?: ReadonlyMap<string, CommentEdit>;
+  setEdit?(key: string, edit: CommentEdit | undefined): void;
+  onSaveEdit?(threadId: string, messageId: string): void;
   body: string;
   setBody(value: string): void;
   focusRequest?: number | undefined;
@@ -30,10 +30,15 @@ interface Props {
   setReplies(value: Record<string, string>): void;
   onAdd(): void;
   onNavigate(id: string): void;
-  onRepair(id: string): void;
+  onRepair?(id: string): void;
   onReply(id: string): void;
-  onStatus(id: string, status: 'open' | 'resolved'): void;
-  onDelete(id: string): void;
+  onStatus?(id: string, status: 'open' | 'resolved'): void;
+  onDelete?(id: string): void;
+  privateThreadIds?: ReadonlySet<string>;
+  messageStatus?: ReadonlyMap<string, string>;
+  maxLength?: number;
+  postingUnavailable?: string | undefined;
+  composerHint?: string;
   onAskAgent?: (() => void) | undefined;
   onSendThreadToAgent?: ((id: string) => void) | undefined;
   voice?: CommentsPanelVoiceProps | undefined;
@@ -60,6 +65,11 @@ export const CommentsPanel = memo(function CommentsPanel({
   onReply,
   onStatus,
   onDelete,
+  privateThreadIds,
+  messageStatus,
+  maxLength,
+  postingUnavailable,
+  composerHint,
   onAskAgent,
   onSendThreadToAgent,
   voice,
@@ -70,7 +80,7 @@ export const CommentsPanel = memo(function CommentsPanel({
   const targetId = useId();
   const activeThread = useRef<HTMLElement>(null);
   const activePresent = parsed?.threads.some((thread) => thread.id === activeId);
-  const canPost = Boolean(selection && body.trim());
+  const canPost = Boolean(!postingUnavailable && selection && body.trim());
 
   // A new ID may arrive before the sidecars have reloaded. Leave manual scrolling alone on other renders.
   useLayoutEffect(() => {
@@ -84,7 +94,11 @@ export const CommentsPanel = memo(function CommentsPanel({
   }, [activeId, activePresent, revealRequest]);
 
   useEffect(() => {
-    if (!focusRequest || focusRequest === handledFocusRequest.current || busy) return;
+    if (!focusRequest) {
+      handledFocusRequest.current = 0;
+      return;
+    }
+    if (focusRequest === handledFocusRequest.current || busy) return;
     handledFocusRequest.current = focusRequest;
     const input = newCommentInput.current;
     if (!input) return;
@@ -99,8 +113,8 @@ export const CommentsPanel = memo(function CommentsPanel({
         <div className="thread-list" role="region" aria-label="Comment threads">
           {parsed?.orphans.length ? (
             <p className="warning">
-              {parsed.orphans.length} detached {parsed.orphans.length === 1 ? 'thread' : 'threads'}. Place the cursor or
-              select text to reattach.
+              {parsed.orphans.length} detached {parsed.orphans.length === 1 ? 'thread' : 'threads'}.
+              {onRepair && ' Place the cursor or select text to reattach.'}
             </p>
           ) : null}
           {!parsed?.threads.length && <p className="comments-empty">No comments yet</p>}
@@ -108,6 +122,9 @@ export const CommentsPanel = memo(function CommentsPanel({
             const range = parsed.ranges.get(thread.id);
             const orphan = !range;
             const active = thread.id === activeId;
+            const isPrivate = privateThreadIds?.has(thread.id);
+            const reply = replies[thread.id] ?? '';
+            const canReply = !postingUnavailable && Boolean(reply.trim());
             return (
               <article
                 key={thread.id}
@@ -118,17 +135,26 @@ export const CommentsPanel = memo(function CommentsPanel({
                   <button onClick={() => onNavigate(thread.id)}>
                     {orphan ? 'detached' : parsed.needsReview?.includes(thread.id) ? 'needs review' : thread.status}
                   </button>
-                  {orphan && (
+                  {isPrivate && <span>Private · Read only</span>}
+                  {orphan && onRepair && !isPrivate && (
                     <button disabled={!selection} onClick={() => onRepair(thread.id)}>
                       {selection && selection.from === selection.to ? 'Attach at cursor' : 'Attach to selection'}
                     </button>
                   )}
-                  <button onClick={() => onStatus(thread.id, thread.status === 'open' ? 'resolved' : 'open')}>
-                    {thread.status === 'open' ? 'Resolve' : 'Reopen'}
-                  </button>
-                  <button onClick={() => onDelete(thread.id)} title="Delete thread" aria-label="Delete comment thread">
-                    <X size={13} />
-                  </button>
+                  {onStatus && !isPrivate && (
+                    <button onClick={() => onStatus(thread.id, thread.status === 'open' ? 'resolved' : 'open')}>
+                      {thread.status === 'open' ? 'Resolve' : 'Reopen'}
+                    </button>
+                  )}
+                  {onDelete && !isPrivate && (
+                    <button
+                      onClick={() => onDelete(thread.id)}
+                      title="Delete thread"
+                      aria-label="Delete comment thread"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
                 </header>
                 {range && (
                   <button className="thread-anchor" onClick={() => onNavigate(thread.id)} title="Go to comment">
@@ -139,22 +165,34 @@ export const CommentsPanel = memo(function CommentsPanel({
                   <ThreadMessage
                     key={message.id}
                     message={message}
-                    editable={message.author.actorId === actorId}
-                    edit={edits.get(editKey(thread.id, message.id))}
-                    onChange={(edit) => setEdit(editKey(thread.id, message.id), edit)}
-                    onSave={() => onSaveEdit(thread.id, message.id)}
+                    status={messageStatus?.get(message.id)}
+                    editable={!isPrivate && message.author.actorId === actorId && Boolean(setEdit && onSaveEdit)}
+                    edit={edits?.get(editKey(thread.id, message.id))}
+                    onChange={(edit) => setEdit?.(editKey(thread.id, message.id), edit)}
+                    onSave={() => onSaveEdit?.(thread.id, message.id)}
                   />
                 ))}
-                <div className="reply">
-                  <input
-                    aria-label="Reply"
-                    value={replies[thread.id] ?? ''}
-                    onChange={(event) => setReplies({ ...replies, [thread.id]: event.target.value })}
-                    placeholder="Reply…"
-                  />
-                  <button onClick={() => onReply(thread.id)}>Send</button>
-                </div>
-                {onSendThreadToAgent && (
+                {!isPrivate && (
+                  <div className="reply">
+                    <input
+                      aria-label="Reply"
+                      value={reply}
+                      maxLength={maxLength}
+                      onChange={(event) => setReplies({ ...replies, [thread.id]: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && canReply) {
+                          event.preventDefault();
+                          onReply(thread.id);
+                        }
+                      }}
+                      placeholder="Reply…"
+                    />
+                    <button disabled={Boolean(postingUnavailable)} onClick={() => onReply(thread.id)}>
+                      Send
+                    </button>
+                  </div>
+                )}
+                {onSendThreadToAgent && !isPrivate && (
                   <button className="comment-agent-action" onClick={() => onSendThreadToAgent(thread.id)}>
                     Send to AI agent
                   </button>
@@ -181,9 +219,15 @@ export const CommentsPanel = memo(function CommentsPanel({
               aria-describedby={targetId}
               ref={newCommentInput}
               value={body}
+              maxLength={maxLength}
               onChange={(event) => setBody(event.target.value)}
               onKeyDown={(event) => {
-                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canPost) {
+                if (
+                  (event.metaKey || event.ctrlKey) &&
+                  event.key === 'Enter' &&
+                  !event.nativeEvent.isComposing &&
+                  canPost
+                ) {
                   event.preventDefault();
                   onAdd();
                 }
@@ -191,6 +235,13 @@ export const CommentsPanel = memo(function CommentsPanel({
               placeholder="Write a comment…"
               rows={2}
             />
+            {postingUnavailable ? (
+              <span className="microcopy" role="status">
+                {postingUnavailable}
+              </span>
+            ) : (
+              composerHint && <span className="microcopy">{composerHint}</span>
+            )}
             {voice?.state.phase === 'transcribing' && voice.state.message && (
               <p className="microcopy voice-comment-status" role="status" aria-live="polite">
                 {voice.state.message}
@@ -246,12 +297,14 @@ function CommentTarget({ source, range: { from, to } }: { source: string; range:
 
 function ThreadMessage({
   message,
+  status,
   editable,
   edit,
   onChange,
   onSave,
 }: {
   message: CommentMessage;
+  status: string | undefined;
   editable: boolean;
   edit: CommentEdit | undefined;
   onChange(edit: CommentEdit | undefined): void;
@@ -318,6 +371,7 @@ function ThreadMessage({
         <p>{message.body}</p>
       )}
       <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString()}</time>
+      {status && <small className="microcopy"> · {status}</small>}
       {message.editedAt && (
         <time dateTime={message.editedAt} title={new Date(message.editedAt).toLocaleString()}>
           {' '}

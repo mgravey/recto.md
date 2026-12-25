@@ -1,7 +1,9 @@
-.shared-visual {
-  min-height: 0;
-  min-width: 0;
-  border-left: 1px solid var(--line);
+/* Keep the scrolling surface full width for peers' cursors. Match the regular
+   Visual pane's margins and font inside the editable area. */
+.visual-editor.shared-visual {
+  height: 100%;
+  max-width: none;
+  padding: 0;
   overflow-wrap: normal;
 }
 .shared-visual .cm-editor {
@@ -11,16 +13,19 @@
   outline: none;
 }
 .shared-visual .cm-editor .cm-scroller {
-  font:
-    17px/1.72 'Source Serif 4',
-    Georgia,
-    serif;
+  font: inherit;
 }
 .shared-visual .cm-editor .cm-content {
-  max-width: 47em;
+  box-sizing: border-box;
+  max-width: var(--viewer-max-width, 47.059em);
   margin: 0 auto;
-  padding: 1.65em clamp(18px, 4vw, 72px) 5em;
+  padding: 2em var(--viewer-side-padding) 5.882em;
   caret-color: var(--ink);
+}
+.shared-visual.justified .cm-line:not(.visual-code, .visual-heading) {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
 }
 .shared-visual .cm-line.visual-heading {
   font-size: 1.15em;
@@ -65,23 +70,6 @@
 }
 .shared-visual .visual-syntax {
   color: var(--muted);
-}
-@media (max-width: 740px) {
-  .shared-visual {
-    border-left: none;
-    border-top: 1px solid var(--line);
-  }
-}
-
-.shared-paper .math-display {
-  display: flex;
-  align-items: center;
-  gap: 1em;
-  padding-block: 0.6em;
-  overflow-x: auto;
-}
-.shared-paper .math-display > :first-child {
-  margin-inline: auto;
 }
 .shared-visual .visual-equation {
   cursor: text;
