@@ -24,6 +24,7 @@ it('refuses traversal, metadata paths, existing files and folders before startin
     '.git/HEAD.md',
     'nested/.GIT/config.md',
     '.recto/meta.json',
+    '.markroot/comments/old/thread.yaml',
     'image.png',
     'bad\\path.md',
   ]) {

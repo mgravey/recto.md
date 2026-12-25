@@ -130,6 +130,7 @@ Adobe After Effects Auto-Save/
 /.recto-shared-workspace-debug/
 /.recto-unified-editor-profiles/
 /.recto-presence-traces/
+/.recto-recovery-fixtures/
 # Disposable host and guest browser profiles for group editing tests
 /.recto-collaboration-profiles/
 /.recto-collaboration-traces/

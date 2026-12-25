@@ -520,6 +520,46 @@ describe('two-person pairing', () => {
     expect(sockets[1]!.closed).toBe(true);
   });
 
+  it('keeps waiting for a verified writer after the first ten-minute reconnect window', async () => {
+    const users = await pair();
+    users.host.transport.approve();
+    await verify(users);
+    vi.useFakeTimers();
+    connections[0]!.channel.close();
+    await vi.advanceTimersByTimeAsync(500);
+    const room = sockets[2]!.url.searchParams.get('room');
+    await vi.advanceTimersByTimeAsync(600_001);
+    expect(sockets[2]!.closed).toBe(true);
+    expect(users.host.state.phase).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sockets[3]!.url.searchParams.get('room')).toBe(room);
+    connections[1]!.channel.close();
+    await vi.advanceTimersByTimeAsync(1_250);
+    await until(() => users.host.onChannel.mock.calls.length === 2 && users.guest.onChannel.mock.calls.length === 2);
+    expect(users.host.state.phase).toBe('connected');
+    expect(sockets.some((socket) => socket.requested)).toBe(false);
+  });
+
+  it('offers retry on a pairing service interruption and replaces an expired invitation in place', async () => {
+    vi.useFakeTimers();
+    const host = client('Ada');
+    host.transport.host();
+    sockets[0]!.close();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.state).toMatchObject({ phase: 'failed', retry: 'pair' });
+    host.transport.retry();
+    await vi.advanceTimersByTimeAsync(1);
+    const invite = host.state.invite;
+    expect(invite).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(host.state).toMatchObject({ phase: 'failed', retry: 'replace' });
+    host.transport.retry();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.state.invite).toBeTruthy();
+    expect(host.state.invite).not.toBe(invite);
+    expect(connections).toHaveLength(0);
+  });
+
   it('expires forgotten invitations and refuses unauthenticated WebRTC frames', async () => {
     vi.useFakeTimers();
     const host = client('Ana');

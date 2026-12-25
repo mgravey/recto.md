@@ -76,6 +76,7 @@ export default defineConfig(({ command }) => {
             if (/\/node_modules\/@codemirror\/(?:state|view)\//.test(id)) return 'codemirror-core';
             if (/\/node_modules\/(?:@codemirror|@lezer)\//.test(id)) return 'codemirror';
             if (id.includes('/node_modules/katex/')) return 'katex';
+            if (id.includes('/node_modules/yaml/')) return 'yaml';
             if (id.includes('/node_modules/dompurify/')) return 'dompurify';
             return undefined;
           },

@@ -11,6 +11,7 @@ import {
 } from './index.js';
 
 const ROOT = workspacePath('.recto/comments');
+const ROOTS = [ROOT, workspacePath('.markroot/comments')];
 /** Revisions are ordinary, immutable message files so older readers can still display the thread. */
 interface MessageRecord extends CommentMessage {
   readonly revises?: string;
@@ -40,8 +41,11 @@ type ThreadEvent = { readonly seq?: number } & (
       sourceRevision: CommentRevision | null;
     }
 );
-interface ThreadState {
+interface StoredThread {
+  readonly directory: WorkspacePath;
   readonly record: ThreadRecord;
+}
+interface ThreadState extends StoredThread {
   readonly status: 'open' | 'resolved';
   readonly selector: CommentSelector;
   readonly sourceRevision: CommentRevision | null;
@@ -78,20 +82,20 @@ export class CommentStore {
   async loadWithIssues(document: WorkspacePath, embedded: readonly CommentThread[] = []): Promise<CommentLoadResult> {
     const threads: CommentThread[] = [];
     const broken: BrokenCommentThread[] = [];
-    const persisted = new Set<string>();
-    for (const entry of await this.list(ROOT)) {
-      if (entry.kind !== 'directory') continue;
-      const id = entry.path.split('/').at(-1)!;
+    const seen = new Set<string>();
+    for (const id of await this.threadIds()) {
       let owner: string | undefined;
       try {
-        const record = await this.record(id);
+        const thread = await this.record(id);
         // A directory without thread.yaml can be an interrupted write; retain its messages.
-        if (!record || record.document !== document) continue;
+        if (!thread) continue;
+        seen.add(id);
+        const { record, directory } = thread;
+        if (record.document !== document) continue;
         owner = record.document;
-        persisted.add(id);
-        const state = await this.state(record);
+        const state = await this.state(thread);
         if (state.deleted) continue;
-        const { messages, updatedAt } = await this.messages(id);
+        const { messages, updatedAt } = await this.messages(directory);
         threads.push({
           id,
           selector: state.selector,
@@ -103,6 +107,7 @@ export class CommentStore {
           ...(state.resolution ? { resolution: state.resolution } : {}),
         });
       } catch (error) {
+        seen.add(id);
         broken.push({
           id,
           ...(owner ? { document: owner } : {}),
@@ -110,29 +115,23 @@ export class CommentStore {
         });
       }
     }
-    return {
-      threads: [
-        ...threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
-        ...embedded.filter((thread) => !persisted.has(thread.id)),
-      ],
-      broken,
-    };
+    threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    for (const thread of embedded) {
+      if (seen.has(thread.id)) continue;
+      threads.push(thread);
+      seen.add(thread.id);
+    }
+    return { threads, broken };
   }
 
   /** Include tombstones when preparing a document commit. Threads whose thread.yaml is unreadable are left out. */
   async paths(document: WorkspacePath): Promise<readonly WorkspacePath[]> {
     const paths: WorkspacePath[] = [];
-    for (const entry of await this.list(ROOT)) {
-      if (entry.kind !== 'directory') continue;
-      const id = entry.path.split('/').at(-1)!;
-      const record = await this.record(id).catch(() => undefined);
-      if (!record || record.document !== document) continue;
-      paths.push(threadPath(id));
-      for (const folder of ['events', 'messages']) {
-        for (const file of await this.list(workspacePath(`${entry.path}/${folder}`))) {
-          if (file.kind === 'file' && file.path.endsWith('.yaml')) paths.push(file.path);
-        }
-      }
+    for (const id of await this.threadIds()) {
+      const thread = await this.record(id).catch(() => undefined);
+      if (!thread || thread.record.document !== document) continue;
+      paths.push(threadPath(thread.directory));
+      for (const folder of ['events', 'messages'] as const) paths.push(...(await this.files(thread.directory, folder)));
     }
     return paths.sort();
   }
@@ -153,7 +152,7 @@ export class CommentStore {
     // Publish metadata last, so an interrupted creation does not display an empty thread.
     await this.writeMessage(id, message);
     await this.workspace.writeFileGuarded(
-      threadPath(id),
+      threadPath(threadDirectory(id)),
       encode({
         version: 1,
         id,
@@ -170,8 +169,10 @@ export class CommentStore {
   }
 
   async reply(document: WorkspacePath, id: string, body: string, author: AuthorIdentity): Promise<void> {
-    await this.requireState(document, id);
-    await this.writeMessage(id, newMessage(body, author, new Date().toISOString()));
+    const state = await this.requireState(document, id);
+    const message = newMessage(body, author, new Date().toISOString());
+    await this.migrate(state);
+    await this.writeMessage(id, message);
   }
 
   async edit(
@@ -182,25 +183,23 @@ export class CommentStore {
     body: string,
     author: AuthorIdentity,
   ): Promise<void> {
-    await this.requireState(document, id);
-    const { messages, nextSeq } = await this.messages(id);
+    const state = await this.requireState(document, id);
+    const { messages, nextSeq } = await this.messages(state.directory);
     const original = messages.find((message) => message.id === messageId);
     if (!original) throw new RectoError('NOT_FOUND', 'Comment message not found.');
     if (original.author.actorId !== author.actorId) throw new Error('You can only edit your own comments.');
     if (original.body !== originalBody)
       throw new Error('This comment changed elsewhere. Review the latest text before saving.');
     if (body.trim() === original.body.trim()) return;
-    await this.writeMessage(id, {
-      ...newMessage(body, author, new Date().toISOString()),
-      revises: messageId,
-      seq: nextSeq,
-    });
+    const message = newMessage(body, author, new Date().toISOString());
+    await this.migrate(state);
+    await this.writeMessage(id, { ...message, revises: messageId, seq: nextSeq });
   }
 
   /** Finds the owner when a caller has only the thread ID. Reply still rechecks the thread's state before writing. */
   async threadDocument(id: string): Promise<WorkspacePath | undefined> {
-    const record = await this.record(id);
-    return record ? workspacePath(record.document) : undefined;
+    const thread = await this.record(id);
+    return thread ? workspacePath(thread.record.document) : undefined;
   }
 
   async setStatus(
@@ -211,9 +210,9 @@ export class CommentStore {
   ): Promise<void> {
     if (status === 'resolved' && !resolution)
       throw new Error('A resolution must identify the reviewed passage and revision.');
-    await this.requireState(document, id);
+    const state = await this.requireState(document, id);
     await this.writeEvent(
-      id,
+      state,
       status === 'resolved' ? { type: 'resolve', resolution: resolution! } : { type: 'reopen' },
     );
   }
@@ -226,7 +225,7 @@ export class CommentStore {
     revision: CommentRevision,
   ): Promise<void> {
     const state = await this.requireState(document, id);
-    await this.writeEvent(id, {
+    await this.writeEvent(state, {
       type: 'reattach',
       selector: createSelector(source, range, state.selector.blockLevel),
       sourceRevision: revision,
@@ -235,8 +234,8 @@ export class CommentStore {
 
   async delete(document: WorkspacePath, id: string): Promise<void> {
     // A tombstone event always wins, so a concurrent reply or resolution cannot resurrect the thread after merging.
-    await this.requireState(document, id);
-    await this.writeEvent(id, { type: 'delete' });
+    const state = await this.requireState(document, id);
+    await this.writeEvent(state, { type: 'delete' });
   }
 
   /** Idempotent, sidecars-first migration. Never overwrite newer replies or resolutions. */
@@ -247,8 +246,9 @@ export class CommentStore {
   ): Promise<void> {
     for (const thread of threads) {
       const existing = await this.record(thread.id);
-      if (existing && existing.document !== document)
+      if (existing && existing.record.document !== document)
         throw new Error(`Comment ${thread.id} already belongs to another document.`);
+      if (existing) await this.migrate(existing);
       for (const message of thread.messages) await this.writeMessage(thread.id, message, true);
       if (existing) continue;
       const value: ThreadRecord = {
@@ -263,18 +263,15 @@ export class CommentStore {
         deleted: false,
       };
       validateRecord(value);
-      await this.workspace.writeFileGuarded(threadPath(thread.id), encode(value));
+      await this.workspace.writeFileGuarded(threadPath(threadDirectory(thread.id)), encode(value));
     }
   }
 
-  private async messages(id: string) {
+  private async messages(directory: WorkspacePath) {
     const records: MessageRecord[] = [];
-    for (const entry of await this.list(workspacePath(`${threadDirectory(id)}/messages`))) {
-      if (entry.kind !== 'file' || !entry.path.endsWith('.yaml')) continue;
-      const value = await this.parsed(entry.path);
-      validateMessage(value);
-      if (entry.path.split('/').at(-1) !== `${value.id}.yaml`)
-        throw new Error(`Comment message ID does not match ${entry.path}`);
+    for (const path of await this.files(directory, 'messages')) {
+      const value = await this.parsed(path);
+      validateMessage(value, path);
       records.push(value);
     }
     // Originals come first in display order. Revising a message never moves it or changes its attribution.
@@ -313,40 +310,39 @@ export class CommentStore {
     );
   }
   private async writeEvent(
-    threadId: string,
+    thread: StoredThread,
     change: DistributiveOmit<ThreadEvent, 'version' | 'id' | 'at' | 'seq'>,
   ): Promise<void> {
-    const known = await this.events(threadId);
+    const known = await this.events(thread.directory);
     const seq = 1 + known.reduce((maximum, event) => Math.max(maximum, event.seq ?? 0), 0);
     const event = { version: 1, id: crypto.randomUUID(), at: new Date().toISOString(), seq, ...change } as ThreadEvent;
     validateEvent(event);
+    await this.migrate(thread);
     await this.workspace.writeFileGuarded(
-      workspacePath(`${threadDirectory(threadId)}/events/${event.id}.yaml`),
+      workspacePath(`${threadDirectory(thread.record.id)}/events/${event.id}.yaml`),
       encode(event),
     );
   }
   private async requireState(document: WorkspacePath, id: string): Promise<ThreadState> {
-    const record = await this.record(id);
-    const state = record && record.document === document ? await this.state(record) : undefined;
+    const thread = await this.record(id);
+    const state = thread && thread.record.document === document ? await this.state(thread) : undefined;
     if (!state || state.deleted) throw new RectoError('NOT_FOUND', `Comment thread not found: ${id}`);
     return state;
   }
-  private async events(id: string): Promise<ThreadEvent[]> {
+  private async events(directory: WorkspacePath): Promise<ThreadEvent[]> {
     const events: ThreadEvent[] = [];
-    for (const entry of await this.list(workspacePath(`${threadDirectory(id)}/events`))) {
-      if (entry.kind !== 'file' || !entry.path.endsWith('.yaml')) continue;
-      const value = await this.parsed(entry.path);
-      validateEvent(value);
-      if (entry.path.split('/').at(-1) !== `${value.id}.yaml`)
-        throw new Error(`Comment event ID does not match ${entry.path}`);
+    for (const path of await this.files(directory, 'events')) {
+      const value = await this.parsed(path);
+      validateEvent(value, path);
       events.push(value);
     }
     return events;
   }
   /** Legacy unsequenced events form the initial history in timestamp order; new causal events follow.
    * Concurrent events at the same sequence use timestamp and ID as deterministic tie breakers. */
-  private async state(record: ThreadRecord): Promise<ThreadState> {
-    const events = await this.events(record.id);
+  private async state(thread: StoredThread): Promise<ThreadState> {
+    const { record } = thread;
+    const events = await this.events(thread.directory);
     events.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
     let { status, selector, sourceRevision, resolution, deleted } = record;
     for (const event of events) {
@@ -366,19 +362,63 @@ export class CommentStore {
     const updatedAt = [record.createdAt, record.resolution?.at ?? '', ...events.map((event) => event.at)]
       .sort()
       .at(-1)!;
-    return { record, status, selector, sourceRevision, resolution, deleted, updatedAt };
+    return { ...thread, status, selector, sourceRevision, resolution, deleted, updatedAt };
   }
-  private async record(id: string): Promise<ThreadRecord | undefined> {
-    const path = threadPath(id);
-    try {
-      const value = await this.parsed(path);
-      validateRecord(value);
-      if (value.id !== id) throw new Error(`Comment thread ID does not match ${path}`);
-      return value;
-    } catch (error) {
-      if (isMissing(error)) return undefined;
-      throw error;
+  private async threadIds() {
+    const ids = new Set<string>();
+    for (const root of ROOTS) {
+      for (const entry of await this.list(root)) {
+        if (entry.kind === 'directory') ids.add(entry.path.split('/').at(-1)!);
+      }
     }
+    return ids;
+  }
+  /** A published Recto thread owns the entire ID, even if deleted, broken or attached to another document. */
+  private async record(id: string): Promise<StoredThread | undefined> {
+    for (const root of ROOTS) {
+      const directory = threadDirectory(id, root);
+      const path = threadPath(directory);
+      try {
+        const record = await this.parsed(path);
+        validateRecord(record);
+        if (record.id !== id) throw new Error(`Comment thread ID does not match ${path}`);
+        return { directory, record };
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+      }
+    }
+    return undefined;
+  }
+  private async files(directory: WorkspacePath, folder: 'events' | 'messages') {
+    return (await this.list(workspacePath(`${directory}/${folder}`)))
+      .filter((entry) => entry.kind === 'file' && entry.path.endsWith('.yaml'))
+      .map((entry) => entry.path);
+  }
+  /** Copy immutable history on first write. Publish thread.yaml last so interrupted copies can be retried. */
+  private async migrate({ directory, record }: StoredThread) {
+    const target = threadDirectory(record.id);
+    if (directory === target) return;
+    for (const folder of ['messages', 'events'] as const) {
+      for (const path of await this.files(directory, folder)) {
+        const source = await this.workspace.readFile(path);
+        const value = decode(source, path);
+        if (folder === 'messages') validateMessage(value, path);
+        else validateEvent(value, path);
+        await this.copySidecar(workspacePath(`${target}/${folder}/${value.id}.yaml`), source);
+      }
+    }
+    const metadata = threadPath(directory);
+    const source = await this.workspace.readFile(metadata);
+    const current = decode(source, metadata);
+    validateRecord(current);
+    if (current.id !== record.id || current.document !== record.document)
+      throw new RectoError('CONFLICT', 'The Markroot comment changed during migration.');
+    await this.copySidecar(threadPath(target), source);
+  }
+  private async copySidecar(path: WorkspacePath, source: string) {
+    if (!(await this.exists(path))) await this.workspace.writeFileGuarded(path, source);
+    else if ((await this.workspace.readFile(path)) !== source)
+      throw new RectoError('CONFLICT', `Cannot migrate over a different comment file: ${path}`);
   }
   /** Sidecars are immutable once written, so parsed YAML is reused until the file version changes. */
   private async parsed(path: WorkspacePath): Promise<unknown> {
@@ -415,11 +455,11 @@ function safeId(value: string): string {
   if (!/^[a-zA-Z0-9_-]+$/.test(value)) throw new Error(`Invalid comment ID: ${value}`);
   return value;
 }
-function threadDirectory(id: string): string {
-  return `${ROOT}/${safeId(id)}`;
+function threadDirectory(id: string, root = ROOT): WorkspacePath {
+  return workspacePath(`${root}/${safeId(id)}`);
 }
-function threadPath(id: string): WorkspacePath {
-  return workspacePath(`${threadDirectory(id)}/thread.yaml`);
+function threadPath(directory: WorkspacePath): WorkspacePath {
+  return workspacePath(`${directory}/thread.yaml`);
 }
 function isMissing(error: unknown): boolean {
   return error instanceof RectoError && error.code === 'NOT_FOUND';
@@ -480,7 +520,7 @@ function selector(value: unknown): value is CommentSelector {
     typeof value.blockLevel === 'boolean'
   );
 }
-function validateMessage(value: unknown): asserts value is MessageRecord {
+function validateMessage(value: unknown, path?: WorkspacePath): asserts value is MessageRecord {
   if (
     !object(value) ||
     typeof value.id !== 'string' ||
@@ -491,6 +531,7 @@ function validateMessage(value: unknown): asserts value is MessageRecord {
   )
     throw new Error('Invalid comment message YAML.');
   safeId(value.id);
+  if (path && !path.endsWith(`/${value.id}.yaml`)) throw new Error(`Comment message ID does not match ${path}`);
   if (value.revises !== undefined || value.seq !== undefined) {
     if (typeof value.revises !== 'string' || !Number.isSafeInteger(value.seq) || (value.seq as number) < 1)
       throw new Error('Invalid comment revision YAML.');
@@ -514,7 +555,7 @@ function validateRecord(value: unknown): asserts value is ThreadRecord {
   workspacePath(value.document);
   if (value.resolution !== null) validateResolution(value.resolution);
 }
-function validateEvent(value: unknown): asserts value is ThreadEvent {
+function validateEvent(value: unknown, path?: WorkspacePath): asserts value is ThreadEvent {
   if (
     !object(value) ||
     value.version !== 1 ||
@@ -524,6 +565,7 @@ function validateEvent(value: unknown): asserts value is ThreadEvent {
   )
     throw new Error('Invalid comment event YAML.');
   safeId(value.id);
+  if (path && !path.endsWith(`/${value.id}.yaml`)) throw new Error(`Comment event ID does not match ${path}`);
   if (value.seq !== undefined && (!Number.isSafeInteger(value.seq) || (value.seq as number) < 1))
     throw new Error('Invalid comment event sequence.');
   if (value.type === 'resolve') validateResolution(value.resolution);

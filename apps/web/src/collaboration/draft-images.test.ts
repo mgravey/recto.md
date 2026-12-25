@@ -227,6 +227,16 @@ it('sends one set of approved pixels per verified connection and never accepts u
     const late = await connect(1);
     expect(late.a.images()).toHaveLength(4);
     expect(guests[1]!.images.getSnapshot()).toHaveLength(2);
+    const retained = guests[1]!.images.getSnapshot();
+    const resumed = await connect(1);
+    expect(resumed.a.images()).toHaveLength(0);
+    expect(guests[1]!.images.getSnapshot()).toBe(retained);
+    // A replacement in the same slot needs its own complete transfer.
+    guests[1]!.dispose();
+    guests[1] = new SharedDraft({ alias: 'C' });
+    const replacement = await connect(1);
+    expect(replacement.a.images()).toHaveLength(4);
+    expect(guests[1].images.getSnapshot()).toHaveLength(2);
     expect(a.images()).toHaveLength(4);
     b.send(a.images()[0]!);
     await vi.waitFor(() => expect(host.getSnapshot().writers).toHaveLength(2), { interval: 5 });
@@ -256,9 +266,10 @@ it('gives editing traffic priority and refuses extra, oversized, malformed or no
   const first = new Uint8Array(wire.images()[0]!, 1);
   expect(() => guest.receive(channel, first.slice(0, 4))).toThrow();
   expect(() => guest.receive(channel, new Uint8Array(8).fill(255))).toThrow();
-  guest.receive(channel, first);
+  expect(guest.receive(channel, first)).toBe(false);
   guest.disconnect(channel);
-  for (const frame of wire.images()) guest.receive(channel, new Uint8Array(frame, 1));
+  const receipts = wire.images().map((frame) => guest.receive(channel, new Uint8Array(frame, 1)));
+  expect(receipts).toEqual([false, false, false, true]);
   expect(guest.getSnapshot()).toHaveLength(2);
   expect(() => guest.receive(channel, first)).toThrow();
   expect(() =>

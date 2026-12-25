@@ -268,7 +268,9 @@ export class DraftImages {
     if (transfer.offset === packet.length) {
       delete transfer.packet;
       this.publish(packet);
+      return true;
     }
+    return false;
   }
 
   disconnect(channel: DraftChannel) {

@@ -71,7 +71,9 @@ export function useDocumentSave({
       fileVersionRef.current === reviewed.version;
     if (!workspace || !session || !current()) return undefined;
     // Keep the host editor clean until the guarded write succeeds. A later peer edit belongs to the next review.
-    if (session.snapshot().source === reviewed.source) return writeDocument(context);
+    // A comments-only retry still verifies the original bytes. Let read errors
+    // reach the review dialog so it can distinguish them from stale versions.
+    if (session.snapshot().source === reviewed.source) return verifyCleanFile(context, session.snapshot());
     const stat = await workspace.writeFileGuarded(session.path, reviewed.source, reviewed.version);
     if (!current()) return undefined;
     fileVersionRef.current = stat.version;
@@ -82,31 +84,34 @@ export function useDocumentSave({
     return result;
   }
 
+  async function verifyCleanFile(context: number, current: DocumentSnapshot) {
+    if (!workspace || !session) return undefined;
+    const stat = await workspace.stat(current.path);
+    // Metadata misses same-size external edits. A byte read preserves the guarded-write baseline.
+    const source = await readTextForComparison(workspace, current.path);
+    if (
+      context !== documentRequest.current ||
+      session !== activeSession.current ||
+      session.snapshot().revision !== current.revision
+    )
+      return undefined;
+    if (
+      (fileVersionRef.current !== undefined && stat.version !== fileVersionRef.current) ||
+      source !== current.source
+    ) {
+      setNotice(`${current.path} changed outside Recto. Reload or compare before saving.`);
+      return undefined;
+    }
+    return current;
+  }
+
   async function writeDocument(context: number): Promise<DocumentSnapshot | undefined> {
     if (!workspace || !session || session !== activeSession.current) return undefined;
     const current = session.snapshot();
     const migration = commentState.legacy.current;
     let brokenNotice: string | undefined;
     try {
-      if (!current.dirty && !migration.length) {
-        const stat = await workspace.stat(current.path);
-        // Metadata misses same-size external edits. A byte read preserves the guarded-write baseline.
-        const source = await readTextForComparison(workspace, current.path);
-        if (
-          context !== documentRequest.current ||
-          session !== activeSession.current ||
-          session.snapshot().revision !== current.revision
-        )
-          return undefined;
-        if (
-          (fileVersionRef.current !== undefined && stat.version !== fileVersionRef.current) ||
-          source !== current.source
-        ) {
-          setNotice(`${current.path} changed outside Recto. Reload or compare before saving.`);
-          return undefined;
-        }
-        return current;
-      }
+      if (!current.dirty && !migration.length) return await verifyCleanFile(context, current);
       if (migration.length && commentState.store) {
         const commit = git ? ((await git.history(1).catch(() => []))[0]?.oid ?? null) : null;
         await commentState.store.importLegacy(current.path, migration, await commentRevision(current.source, commit));

@@ -38,18 +38,20 @@ export function trackPointer(
   draft: SharedDraft,
   surface: HTMLElement,
   scroll: HTMLElement,
-  locate: (point: Point) => PointerHit | undefined | null,
-): () => void {
+  locate: (point: Point) => PointerHit | 'pending' | undefined | null,
+) {
   const { awareness } = draft;
   const doc = surface.ownerDocument;
   let pending: number | undefined;
   let idle: number | undefined;
   let coords: Point;
   let published: Y.RelativePosition | undefined;
+  let deferred = false;
   function clear() {
     window.clearTimeout(pending);
     window.clearTimeout(idle);
     pending = idle = undefined;
+    deferred = false;
     // Scrolling or closing the other pane must not erase the active pointer.
     const state = awareness.getLocalState();
     if (published && state?.pointer === published)
@@ -62,6 +64,13 @@ export function trackPointer(
     const state = awareness.getLocalState();
     if (paused || finished || doc.hidden || !state) return clear();
     const hit = locate(coords);
+    // Rendered can still be showing the previous document. Keep the last
+    // valid anchor until the new layout can resolve the most recent motion.
+    if (hit === 'pending') {
+      deferred = true;
+      return;
+    }
+    deferred = false;
     if (!hit || !Number.isInteger(hit.pos) || hit.pos < 0 || hit.pos > draft.text.length) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
     const detail = hit.detail;
@@ -75,13 +84,13 @@ export function trackPointer(
       published = next;
       awareness.setLocalState({ ...state, pointer: next, pointerDetail: detail ?? null });
     }
-    window.clearTimeout(idle);
-    idle = window.setTimeout(clear, 3000);
   }
   function move(event: PointerEvent) {
     if (event.pointerType === 'touch') return;
     coords = { x: event.clientX, y: event.clientY };
     pending ??= window.setTimeout(publish, 50);
+    window.clearTimeout(idle);
+    idle = window.setTimeout(clear, 3000);
   }
   const controller = new AbortController();
   const options = { signal: controller.signal };
@@ -91,9 +100,14 @@ export function trackPointer(
   scroll.addEventListener('scroll', clear, options);
   doc.defaultView?.addEventListener('blur', clear, options);
   doc.addEventListener('visibilitychange', clear, options);
-  return () => {
-    controller.abort();
-    clear();
+  return {
+    resume() {
+      if (deferred && pending === undefined) publish();
+    },
+    stop() {
+      controller.abort();
+      clear();
+    },
   };
 }
 
@@ -217,7 +231,7 @@ export function pointerLayer(draft: SharedDraft) {
     above: true,
     class: 'cm-writerPointers',
     mount: (_, view) => {
-      stop = trackPointer(draft, view.contentDOM, view.scrollDOM, (point) => editorHit(view, draft, point));
+      stop = trackPointer(draft, view.contentDOM, view.scrollDOM, (point) => editorHit(view, draft, point)).stop;
     },
     destroy: () => stop(),
     // yCollab dispatches a transaction on remote awareness changes.

@@ -71,7 +71,9 @@ async function fromShell(key: string, request: Request): Promise<Response> {
 
 async function engine(event: FetchEvent): Promise<Response> {
   const cache = await caches.open(ENGINE_CACHE);
-  const cached = await cache.match(event.request, { ignoreSearch: true });
+  // Both downloads and exports cache by URL. An Origin header from a worker
+  // must not turn a stored font into a miss on a host serving Vary: Origin.
+  const cached = await cache.match(event.request.url, { ignoreSearch: true });
   if (cached) return cached;
   const response = await fetch(event.request);
   if (response.status === 200 && response.type === 'basic')

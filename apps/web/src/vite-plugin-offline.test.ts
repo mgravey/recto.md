@@ -18,10 +18,14 @@ async function dist(files: Record<string, string>) {
   return dir;
 }
 
-it('precaches the shell, defers WASM engines and skips its own outputs', async () => {
+it('precaches UI fonts, defers WASM engines and PDF fonts and skips its own outputs', async () => {
   const out = await dist({
     'index.html': '<html>build 1</html>',
     'assets/index-abc.js': 'js',
+    'assets/ui.woff2': 'interface',
+    'assets/SourceSerif4-Regular-abc.ttf': 'paper',
+    'assets/text.ttf': 'ttf',
+    'assets/math.otf': 'otf',
     'assets/pandoc-abc.wasm': 'wasm-bytes',
     'brand/icon.png': 'png',
     'sw.js': 'old worker',
@@ -30,9 +34,18 @@ it('precaches the shell, defers WASM engines and skips its own outputs', async (
     'assets/index-abc.js.map': '{}',
   });
   const manifest = await createOfflineManifest(out);
-  expect(manifest.shell).toEqual(['assets/index-abc.js', 'brand/icon.png', 'index.html', 'offline-manifest.json']);
+  expect(manifest.shell).toEqual([
+    'assets/SourceSerif4-Regular-abc.ttf',
+    'assets/index-abc.js',
+    'assets/ui.woff2',
+    'brand/icon.png',
+    'index.html',
+    'offline-manifest.json',
+  ]);
   expect(manifest.engines).toEqual([
+    { url: 'assets/math.otf', bytes: 3, label: expect.stringMatching(/Typst/) },
     { url: 'assets/pandoc-abc.wasm', bytes: 10, label: expect.stringMatching(/Pandoc/) },
+    { url: 'assets/text.ttf', bytes: 3, label: expect.stringMatching(/Typst/) },
   ]);
   expect(manifest.version).toMatch(/^[0-9a-f]{12}$/);
 });

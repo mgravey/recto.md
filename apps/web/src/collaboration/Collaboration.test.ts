@@ -2,17 +2,18 @@
 import { webcrypto } from 'node:crypto';
 import { IDBFactory } from 'fake-indexeddb';
 import { act, createElement } from 'react';
-import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { button, changeValue, click, element, field, mountUi } from '../../test/ui-test-utils.js';
 import Collaboration, { type HostDocument } from './Collaboration.js';
 import { CommentStore, commentRevision, locateComments } from '@recto/comments';
-import { workspacePath } from '@recto/core';
+import { RectoError, workspacePath } from '@recto/core';
 import { UndoTree } from '@recto/history';
 import { listTree, MemoryWorkspace } from '@recto/workspace';
 import { defaultSettings } from '@recto/settings';
+import * as resources from '../document-resources.js';
 import { persistReviewComments } from './review-comments.js';
 import type { PairState } from './transport.js';
-import type { SharedDraft } from './draft.js';
+import { SharedDraft } from './draft.js';
 import { listDrafts } from './journal.js';
 import { listDevices, newDeviceSecret, rememberDevice } from './trusted-devices.js';
 
@@ -56,6 +57,9 @@ vi.mock('./transport.js', () => ({
     }
     relay() {
       this.options.onState({ phase: 'connecting', manual: false, relayPending: true });
+    }
+    retry() {
+      this.host(false);
     }
     close() {}
   },
@@ -118,11 +122,16 @@ async function settle(condition: () => boolean) {
     });
   expect(condition()).toBe(true);
 }
-async function pair(options: Partial<HostDocument> = {}) {
+async function pair(options: Partial<HostDocument> = {}, recoverHost = false) {
   const save = vi.fn().mockResolvedValue(undefined);
   const onClose = vi.fn();
   const host = mountUi(createElement(Collaboration, { host: { ...project, save, ...options }, onClose })).host;
   const guest = mountUi(createElement(Collaboration, { invitation: '#invitation' })).host;
+  if (recoverHost) {
+    await settle(() => Boolean(host.querySelector('.share-recovery')));
+    click(element(host, '.share-recovery summary'));
+    click(element(host, '.share-recovery .together-actions input[type=radio]'));
+  }
   click(button(host, 'Create invitation'));
   expect(field(host, 'Invitation').value).not.toContain('secret');
   click(button(guest, 'Join'));
@@ -143,7 +152,7 @@ async function pair(options: Partial<HostDocument> = {}) {
       peers[index]!.onChannel(pipe as unknown as RTCDataChannel);
     }
   });
-  const synced = () => editors.size === 2 && [...editors.values()].every((d) => d.getSnapshot().synced);
+  const synced = () => Boolean(editors.get('Host')?.getSnapshot().synced && editors.get('Guest')?.getSnapshot().synced);
   await settle(synced);
   const remote = editors.get('Guest')!;
   const edit = async (text: string) => {
@@ -202,6 +211,40 @@ it('keeps source, privacy details and individual preview choices collapsed and l
   click(all);
   expect(all.indeterminate).toBe(false);
   expect(picker.querySelector(':checked')).toBeNull();
+});
+
+it('keeps a skipped preview in the private host viewer', async () => {
+  const source = '![Plot](plot.png)';
+  const workspace = new MemoryWorkspace({ [project.path]: source, 'secret/plot.png': 'image' });
+  vi.spyOn(workspace, 'stat').mockResolvedValueOnce({
+    path: workspacePath('secret/plot.png'),
+    kind: 'file',
+    size: 17 * 1024 * 1024,
+  });
+  const local = vi.spyOn(resources, 'loadPreviewResources').mockResolvedValue([]);
+  const { host } = mountUi(
+    createElement(Collaboration, {
+      host: {
+        ...project,
+        source,
+        save: vi.fn(),
+        project: {
+          name: 'Private project',
+          entries: [],
+          settings: defaultSettings(),
+          workspace,
+          citations: [],
+          branch: undefined,
+          gitStatus: [],
+        },
+      },
+    }),
+  );
+  click(field<HTMLInputElement>(host, 'All referenced images (1)'));
+  click(button(host, 'Create invitation'));
+  await settle(() => local.mock.calls.length === 1);
+  expect(local.mock.calls[0]![1]).toEqual([{ path: 'secret/plot.png', reference: 'plot.png' }]);
+  expect(workspace.stat).toHaveBeenCalledOnce();
 });
 
 it('labels icon actions for keyboard and screen-reader users and shows their names on hover', () => {
@@ -336,10 +379,36 @@ it('keeps the review immutable and saves the final acknowledged text after pausi
   expect(await listDrafts()).toHaveLength(0);
 });
 
-it('retains the local recovery copy when a guarded write fails, and refuses to resume over changed text', async () => {
+it('retries a transient save error using the frozen review and keeps later edits pending', async () => {
+  const { host, edit, save, guest } = await pair();
+  await edit(' reviewed');
+  save.mockRejectedValueOnce(new RectoError('PERMISSION_DENIED', 'Permission denied'));
+  click(button(host, 'Review & save'));
+  click(button(host, 'Save reviewed version'));
+  await settle(() => host.textContent.includes('Permission denied'));
+  expect(guest.textContent).toContain('Unsaved changes');
+  await edit(' later');
+  click(button(host, 'Retry save'));
+  await settle(() => !host.querySelector('dialog'));
+  expect(save.mock.calls).toEqual([[project.source + ' reviewed'], [project.source + ' reviewed']]);
+  expect(guest.textContent).toContain('Unsaved changes');
+  expect(button(host, 'Review & save').disabled).toBe(false);
+  expect((await listDrafts()).find((r) => r.host)).toMatchObject({
+    source: project.source + ' reviewed later',
+    savedSource: project.source + ' reviewed',
+  });
+});
+
+it('retains the local recovery copy when a guarded retry detects a conflict, and refuses to resume over changed text', async () => {
   const { host, edit, save, onClose } = await pair();
   await edit(' keep this');
-  save.mockRejectedValueOnce(new Error('Outside change'));
+  save.mockRejectedValueOnce(new Error('Temporary interruption'));
+  click(button(host, 'Review & save'));
+  click(button(host, 'Save reviewed version'));
+  await settle(() => host.textContent.includes('Temporary interruption'));
+  click(button(host, 'Cancel'));
+  expect(button(host, 'Review & save').disabled).toBe(false);
+  save.mockRejectedValueOnce(new RectoError('CONFLICT', 'Outside change'));
   click(button(host, 'Review & save'));
   click(button(host, 'Save reviewed version'));
   await act(async () => {});
@@ -448,6 +517,24 @@ it('provides manual copy and paste plus explicit relay consent on a failed autom
   expect(host.textContent).toContain('Waiting for both relay checks');
 });
 
+it('retries a failed second invitation in the same slot and does not retry failed verification', () => {
+  const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
+  click(button(host, 'Create invitation'));
+  click(button(host, 'Invite writer'));
+  const second = element(host, '[aria-label="Connection 2"]');
+  for (const [retry, label] of [
+    ['pair', 'Retry'],
+    ['replace', 'New invitation'],
+  ] as const) {
+    act(() => peers[1]!.onState({ phase: 'failed', manual: false, retry }));
+    click(button(second, label));
+    expect(field(second, 'Invitation').value).toContain('join.html');
+    expect(peers).toHaveLength(2);
+  }
+  act(() => peers[1]!.onState({ phase: 'failed', manual: false, error: 'Could not verify the connection.' }));
+  expect(second.textContent).not.toMatch(/Retry|New invitation/);
+});
+
 it('reserves one place per invitation, ignores stale connections and keeps other manual answers intact', () => {
   const host = mountUi(createElement(Collaboration, { host: { ...project, save: vi.fn() } })).host;
   click(button(host, 'Create invitation'));
@@ -521,7 +608,7 @@ it('shows live membership and per-guest routes and removes only the chosen write
       visitor.textContent.includes('The session ended') && guest.querySelectorAll('.together-writers li').length === 2,
   );
   expect(host.textContent).not.toContain('Relayed');
-  editors.delete('Kim');
+  expect(editors.get('Kim')?.getSnapshot().finished).toBe(true);
   await edit(' still working');
   expect(editors.get('Host')!.source()).toBe(project.source + ' still working');
 });
@@ -544,6 +631,47 @@ it('keeps the host journal when a guest disconnects while the final save is in f
   await settle(() => onClose.mock.calls.length === 1);
   const local = (await listDrafts()).find((r) => r.host);
   expect(local?.savedSource).toBe(project.source + ' final');
+});
+
+it('retains the recovered host history through a save and finish so a missing guest can rejoin later', async () => {
+  const connect = async (host: SharedDraft, guest: SharedDraft) => {
+    const a = new Pipe();
+    const b = new Pipe();
+    a.peer = b;
+    b.peer = a;
+    host.connect(a as unknown as RTCDataChannel);
+    guest.connect(b as unknown as RTCDataChannel);
+    await settle(() => host.getSnapshot().synced && guest.getSnapshot().synced);
+  };
+  const original = new SharedDraft({ host: project, alias: 'Host' });
+  const offline = new SharedDraft({ alias: 'Offline' });
+  onTestFinished(() => offline.dispose());
+  await connect(original, offline);
+  original.disconnect();
+  offline.disconnect();
+  offline.text.insert(0, 'offline ');
+  await Promise.all([original.flush(), offline.flush()]);
+  original.dispose();
+
+  // After reloading, the recovered host sees only the newly invited guest.
+  const { host, edit, synced, onClose } = await pair({}, true);
+  await edit(' online');
+  click(button(host, 'Finish'));
+  await settle(synced);
+  expect(host.textContent).toContain('Earlier guests may still be offline');
+  click(button(host, 'Save and finish'));
+  await settle(() => onClose.mock.calls.length === 1);
+  const record = (await listDrafts()).find((r) => r.host);
+  expect(record).toMatchObject({ id: offline.getSnapshot().id, savedSource: project.source + ' online' });
+  const resumed = new SharedDraft({
+    host: { ...project, source: project.source + ' online' },
+    recovered: record,
+    alias: 'Host',
+  });
+  onTestFinished(() => resumed.dispose());
+  await connect(resumed, offline);
+  expect(resumed.source()).toBe('offline ' + project.source + ' online');
+  expect(offline.source()).toBe(resumed.source());
 });
 
 it('keeps project data private and gives guests the same writing controls', async () => {
@@ -683,7 +811,7 @@ it('freezes the comment review, saves a reply separately and retries interrupted
   click(button(host, 'Save and finish'));
   await settle(() => host.textContent.includes('Comments are still pending'));
   expect(draft.getSnapshot().saved).toBe(false);
-  click(button(host, 'Save and finish'));
+  click(button(host, 'Retry save'));
   await settle(() => onClose.mock.calls.length === 1);
   const threads = await store.load(path);
   expect(threads).toHaveLength(2);

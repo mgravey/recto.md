@@ -34,6 +34,7 @@ import { addFiles, skippedDirectories } from '../add-files.js';
 import { isDocumentLink, isTextFile } from '../workspace-files.js';
 import { deleteProjectHistory } from './useDocumentHistory.js';
 import { projectDocument } from '../project-document.js';
+import { requestPersistentStorage } from '../browser-persistence.js';
 import { rememberTabProject, tabProject } from '../tab-project.js';
 import {
   AGENTS_PATH,
@@ -461,6 +462,7 @@ export function useWorkspaceDocuments({
     const tabFile = tab && tab.id === workspaceId ? tab.path : undefined;
     rememberTabProject(workspaceId, tabFile);
     setWorkspace(next);
+    if (link) requestPersistentStorage();
     setRemote(link ? { link, token } : undefined);
     setRootName(handle.name);
     setUnavailableProject(undefined);
@@ -569,9 +571,9 @@ export function useWorkspaceDocuments({
         ...legacy.threads.map((thread) => ({ ...thread, sourceRevision: legacyRevision! })),
         ...diskThreads.map((thread) => ({ ...thread, sourceRevision: diskRevision! })),
       ];
-      const { threads: sidecars, broken } = await comments().store!.loadWithIssues(path);
+      const { threads, broken } = await comments().store!.loadWithIssues(path, migrationThreads);
       if (context !== documentRequest.current || !comments().isCurrentLoad(request)) return;
-      const brokenNotice = comments().adopt(sidecars, migrationThreads, broken, path);
+      const brokenNotice = comments().adopt(threads, migrationThreads, broken, path);
       const next = new DocumentSession(path, source);
       sessionSubscription.current = next.subscribe(setSnapshot);
       activeSession.current = next;

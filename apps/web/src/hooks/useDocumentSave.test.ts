@@ -136,6 +136,38 @@ describe('document saves', () => {
     }
   });
 
+  it('rechecks the original bytes after a temporary reviewed write failure', async () => {
+    const { workspace, disk, session, options, hook } = await setupFile();
+    const before = session.snapshot();
+    const review = { session, revision: before.revision, version: options.fileVersionRef.current!, source: 'Shared' };
+    vi.spyOn(workspace, 'writeFileGuarded').mockRejectedValueOnce(new Error('Disk unavailable'));
+    try {
+      await expect(hook.current(review)).rejects.toThrow('Disk unavailable');
+      expect(session.snapshot()).toEqual(before);
+      disk.text = 'disk edits';
+      await expect(hook.current(review)).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(disk.text).toBe('disk edits');
+      expect(session.snapshot()).toEqual(before);
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('allows a read failure to be retried before a comments-only review without rewriting source', async () => {
+    const { workspace, session, options, hook } = await setupFile();
+    const { source, revision } = session.snapshot();
+    const review = { session, revision, version: options.fileVersionRef.current!, source };
+    const write = vi.spyOn(workspace, 'writeFileGuarded');
+    vi.spyOn(workspace, 'stat').mockRejectedValueOnce(new Error('Disk unavailable'));
+    try {
+      await expect(hook.current(review)).rejects.toThrow('Disk unavailable');
+      expect(await hook.current(review)).toMatchObject({ source, revision });
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it.each(['clean save', 'comment', 'agent comment'])(
     'preserves the guarded-write baseline after a failed %s with unchanged disk metadata',
     async (action) => {

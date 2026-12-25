@@ -85,19 +85,24 @@ describe('sidecar anchors', () => {
 });
 
 describe('legacy migration reader', () => {
-  it('extracts threads and clean ranges without keeping inline markers', () => {
-    const marked = `${source.slice(0, from)}<!-- recto:anchor:v1 id=abc-123 edge=start -->this<!-- recto:anchor:v1 id=abc-123 edge=end -->${source.slice(from + 4)}`;
-    const embedded = `${marked}\n<!-- recto:threads:v1\n${JSON.stringify({ version: 1, threads: [thread] })}\n-->\n`;
+  it.each(['recto', 'markroot'])('extracts %s threads and restores ranges from the inline markers', (prefix) => {
+    const marked = `${source.slice(0, from)}<!-- ${prefix}:anchor:v1 id=abc-123 edge=start -->this<!-- ${prefix}:anchor:v1 id=abc-123 edge=end -->${source.slice(from + 4)}`;
+    const stale = { ...thread, selector: createSelector('old', { from: 0, to: 3 }) };
+    const embedded = `${marked}\n<!-- ${prefix}:threads:v1\n${JSON.stringify({ version: 1, threads: [stale] })}\n-->\n`;
     const parsed = parseComments(embedded);
     expect(parsed.cleanSource).toBe(source);
     expect(parsed.ranges.get(thread.id)).toEqual({ from, to: from + 4 });
-    expect(parsed.threads[0]?.messages).toEqual(thread.messages);
+    expect(parsed.threads).toEqual([thread]);
     expect(stripCommentMarkup(embedded)).toBe(source);
+    expect(stripCommentMarkup(marked)).toBe(source);
+    expect(parseComments(embedded.replaceAll('\n', '\r\n')).cleanSource).toBe(source.replaceAll('\n', '\r\n'));
+    const malformed = `${marked}\n<!-- ${prefix}:threads:v1\n{broken}\n-->\n`;
+    expect(() => parseComments(malformed)).toThrow();
+    expect(stripCommentMarkup(malformed)).toBe(source);
   });
 
-  it('preserves ordinary Markdown byte-for-byte and refuses malformed legacy data', () => {
+  it('preserves ordinary Markdown byte-for-byte', () => {
     const plain = 'text  \n\n<!-- ordinary comment -->\n\n';
     expect(parseComments(plain).cleanSource).toBe(plain);
-    expect(() => parseComments('text\n<!-- recto:threads:v1\n{broken}\n-->\n')).toThrow();
   });
 });

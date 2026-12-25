@@ -27,6 +27,141 @@ async function files(workspace: MemoryWorkspace): Promise<Record<string, string>
   return Object.fromEntries(pairs);
 }
 
+describe('Markroot comment sidecars', () => {
+  async function markrootFixture() {
+    const { workspace, store, revision, id } = await fixture();
+    const first = (await store.load(path))[0]!.messages[0]!;
+    await store.edit(path, id, first.id, first.body, 'Revised', author);
+    await store.reply(path, id, 'Earlier reply', author);
+    await store.setStatus(path, id, 'resolved', {
+      revision,
+      selector: createSelector(source, range),
+      author,
+      at: '2026-01-01',
+    });
+    const [thread] = await store.load(path);
+    await workspace.move(workspacePath('.recto'), workspacePath('.markroot'));
+    const before = await files(workspace);
+    const paths = Object.keys(before)
+      .filter((file) => file.startsWith('.markroot/'))
+      .sort();
+    return { workspace, store: new CommentStore(workspace), revision, id, first, thread: thread!, before, paths };
+  }
+
+  it('reads legacy history without writing and copies it once when editing', async () => {
+    const { workspace, store, id, first, thread, before, paths } = await markrootFixture();
+    const write = vi.spyOn(workspace, 'writeFileGuarded');
+    expect(await store.loadWithIssues(path, [thread])).toEqual({ threads: [thread], broken: [] });
+    expect(await store.threadDocument(id)).toBe(path);
+    expect(await store.paths(path)).toEqual(paths);
+    const other = workspacePath('other.md');
+    expect(await store.paths(other)).toEqual([]);
+    await expect(store.reply(other, id, 'Wrong document', author)).rejects.toThrow('not found');
+    await expect(store.edit(path, id, first.id, first.body, 'Stale', author)).rejects.toThrow('changed elsewhere');
+    expect(write).not.toHaveBeenCalled();
+
+    await store.edit(path, id, first.id, 'Revised', 'Edited again', author);
+    const after = await files(workspace);
+    expect(after).toMatchObject(before);
+    for (const file of paths) expect(after[file.replace('.markroot/', '.recto/')]).toBe(before[file]);
+    expect(write.mock.calls.every(([file]) => file.startsWith('.recto/comments/'))).toBe(true);
+    expect(write.mock.calls).toHaveLength(paths.length + 1);
+    expect(write.mock.calls.at(-1)![1]).toContain('seq: 2');
+    const reopened = new CommentStore(workspace);
+    expect((await reopened.load(path))[0]).toMatchObject({ status: 'resolved', resolution: thread.resolution });
+    await reopened.setStatus(path, id, 'open');
+    expect(write.mock.calls).toHaveLength(paths.length + 2);
+    expect(write.mock.calls.at(-1)![1]).toContain('seq: 2');
+    const [edited] = await reopened.load(path);
+    expect(edited!.status).toBe('open');
+    expect(edited!.messages.map(({ body }) => body)).toEqual(expect.arrayContaining(['Edited again', 'Earlier reply']));
+    expect(await reopened.paths(path)).toEqual(write.mock.calls.map(([file]) => file).sort());
+  });
+
+  it('keeps the original visible on an interrupted reply and retries without duplicating history', async () => {
+    const { workspace, store, id, thread, before, paths } = await markrootFixture();
+    const write = workspace.writeFileGuarded.bind(workspace);
+    const spy = vi.spyOn(workspace, 'writeFileGuarded').mockImplementation(async (...args) => {
+      if (args[0].endsWith('thread.yaml')) throw new Error('Disk full');
+      return write(...args);
+    });
+    await expect(store.reply(path, id, 'New reply', author)).rejects.toThrow('Disk full');
+    expect(spy.mock.calls.at(-1)?.[0]).toBe(`.recto/comments/${id}/thread.yaml`);
+    expect(spy.mock.calls).toHaveLength(paths.length);
+    spy.mockRestore();
+    expect(await store.load(path)).toEqual([thread]);
+    expect(await store.paths(path)).toEqual(paths);
+    await new CommentStore(workspace).reply(path, id, 'New reply', author);
+    const [loaded] = await store.load(path);
+    expect(loaded!.messages).toHaveLength(3);
+    expect(loaded!.messages).toContainEqual(expect.objectContaining({ body: 'New reply' }));
+    expect(loaded!.resolution).toEqual(thread.resolution);
+    expect(await files(workspace)).toMatchObject(before);
+    expect(await store.paths(path)).toHaveLength(paths.length + 1);
+  });
+
+  it('lists distinct threads across both roots and deduplicates pending embedded copies', async () => {
+    const { workspace, store, revision, id, thread, paths } = await markrootFixture();
+    const modern = await store.create(path, source, range, 'New thread', author, revision);
+    const pending = { ...thread, id: 'embedded' };
+    const loaded = await store.load(path, [thread, pending, pending]);
+    expect(loaded.map((item) => item.id).sort()).toEqual([id, modern, pending.id].sort());
+    const tracked = await store.paths(path);
+    expect(tracked).toEqual(expect.arrayContaining(paths));
+    expect(tracked.filter((file) => file.startsWith(`.recto/comments/${modern}/`))).toHaveLength(2);
+    expect((await files(workspace))[`.recto/comments/${id}/thread.yaml`]).toBeUndefined();
+  });
+
+  it('never overwrites a conflicting partial copy or publishes broken history', async () => {
+    const { workspace, store, id, paths } = await markrootFixture();
+    const legacy = workspacePath(paths.find((file) => file.includes('/messages/'))!);
+    const partial = workspacePath(legacy.replace('.markroot/', '.recto/'));
+    await workspace.writeFile(partial, 'Different');
+    await expect(store.setStatus(path, id, 'open')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await workspace.readFile(partial)).toBe('Different');
+    await workspace.writeFile(legacy, 'body: [broken');
+    await expect(store.reply(path, id, 'Unsafe', author)).rejects.toThrow('YAML');
+    expect((await files(workspace))[`.recto/comments/${id}/thread.yaml`]).toBeUndefined();
+    expect((await store.loadWithIssues(path)).broken).toMatchObject([{ id, document: path }]);
+  });
+
+  it('prefers Recto tombstones and malformed metadata over stale copies', async () => {
+    const { workspace, store, id, thread, revision, before } = await markrootFixture();
+    await store.delete(path, id);
+    expect(await store.load(path, [thread])).toEqual([]);
+    await store.importLegacy(path, [thread], revision);
+    await expect(store.reply(path, id, 'Late reply', author)).rejects.toThrow('not found');
+    expect(await store.load(path)).toEqual([]);
+    const paths = await store.paths(path);
+    expect(paths.every((file) => file.startsWith('.recto/comments/'))).toBe(true);
+    expect(paths.filter((file) => file.includes('/events/'))).toHaveLength(2);
+    const metadata = workspacePath(`.recto/comments/${id}/thread.yaml`);
+    await workspace.writeFile(metadata, 'version: [broken');
+    expect(await store.loadWithIssues(path, [thread])).toMatchObject({ threads: [], broken: [{ id }] });
+    expect(await store.paths(path)).toEqual([]);
+    await expect(store.threadDocument(id)).rejects.toThrow('YAML');
+    expect(await files(workspace)).toMatchObject(before);
+  });
+
+  it('keeps the Markroot history when importing additional messages and respects a new document owner', async () => {
+    const { workspace, store, id, thread, revision } = await markrootFixture();
+    const reply = { id: 'embedded', body: 'From Markdown', author, createdAt: '2026-01-01' };
+    await store.importLegacy(path, [{ ...thread, status: 'open', messages: [reply] }], revision);
+    const [merged] = await store.load(path);
+    expect(merged!.messages).toHaveLength(3);
+    expect(merged!.messages).toContainEqual(reply);
+    expect(merged!.resolution).toEqual(thread.resolution);
+    const metadata = workspacePath(`.recto/comments/${id}/thread.yaml`);
+    const other = workspacePath('other.md');
+    await workspace.writeFile(metadata, (await workspace.readFile(metadata)).replace(path, other));
+    expect(await store.threadDocument(id)).toBe(other);
+    expect(await store.load(path, [thread])).toEqual([]);
+    expect(await store.paths(path)).toEqual([]);
+    expect(await store.load(other)).toEqual([merged]);
+    await expect(store.importLegacy(path, [thread], revision)).rejects.toThrow('another document');
+  });
+});
+
 describe('Git-friendly YAML comment storage', () => {
   it('keeps Markdown untouched and serializes readable multiline bodies', async () => {
     const { workspace, store, id } = await fixture();

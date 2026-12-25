@@ -6,6 +6,7 @@ import typstCompilerWasmUrl from '@myriaddreamin/typst-ts-web-compiler/wasm?url'
 import sourceSerifUrl from './assets/SourceSerif4-Regular.ttf?url';
 import justifiedReferenceDocxUrl from './assets/JustifiedReference.docx?url';
 import { CROSSREF_FILTER, CROSSREF_FILTER_FILE } from './crossref-filter.js';
+import { loadPdfFonts } from './pdf-fonts.js';
 
 // The paper preview uses the same font metrics as the PDF compiler.
 export { sourceSerifUrl };
@@ -201,15 +202,17 @@ function serializeTypst<T>(task: () => Promise<T>): Promise<T> {
 
 function loadTypstCompiler(): Promise<TypstSnippetInstance> {
   typstCompiler ??= (async () => {
-    const [{ MemoryAccessModel }, { TypstSnippet }] = await Promise.all([
+    const [{ MemoryAccessModel }, { TypstSnippet }, fonts] = await Promise.all([
       import('@myriaddreamin/typst.ts'),
       import('@myriaddreamin/typst.ts/contrib/snippet'),
+      loadPdfFonts(),
     ]);
-    const fontResponse = await fetch(sourceSerifUrl);
-    if (!fontResponse.ok) throw new Error(`Bundled PDF font could not be loaded (${fontResponse.status}).`);
-    const font = new Uint8Array(await fontResponse.arrayBuffer());
     const typst = new TypstSnippet();
-    typst.use(TypstSnippet.withAccessModel(new MemoryAccessModel()), TypstSnippet.preloadFontData(font));
+    typst.use(
+      TypstSnippet.withAccessModel(new MemoryAccessModel()),
+      TypstSnippet.disableDefaultFontAssets(),
+      TypstSnippet.preloadFonts(fonts),
+    );
     typst.setCompilerInitOptions({ getModule: () => typstCompilerWasmUrl });
     await typst.getCompiler();
     return typst;

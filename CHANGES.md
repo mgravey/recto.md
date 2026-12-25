@@ -1,5 +1,15 @@
 # Changes
 
+## Collaboration and offline reliability
+
+- Keep recovery copies for restored hosts so guests with offline edits can rejoin later. Retry temporary save failures after checking the current file.
+- Keep reconnecting after a long interruption. Retry a failed invitation or replace an expired one in the same slot.
+- Keep the current view when navigating the outline and retain named pointers while the preview redraws.
+- Keep skipped previews visible to the host. Reuse complete image transfers across reconnects and batch background sync checks during typing.
+- Load older Markroot discussions and preserve their original sidecar files when editing.
+- Bundle PDF text, code and math fonts with the on-demand export engines. Guests can prepare for offline export from Settings.
+- Ask the browser for persistent storage for shared drafts and browser copies.
+
 ## Write together
 
 - Simplify invitations with icon buttons, hover labels and expandable image and privacy details.

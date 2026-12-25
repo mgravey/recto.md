@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { diffLines } from 'diff';
 import { FileDown, FileDiff, MousePointer2, Save } from 'lucide-react';
+import { RectoError } from '@recto/core';
 import { BrandMark } from '../components/BrandMark.js';
 import { commentExcerpt } from './draft-comments.js';
 import { reviewComments } from './review-comments.js';
@@ -207,6 +208,7 @@ export function DraftSession({
     if (!host || busy || issue || source === undefined) return;
     if (review?.finish && (draft.source() !== source || waiting)) return;
     setBusy(true);
+    setError('');
     try {
       validateSource(source);
       await host.save(source);
@@ -230,7 +232,9 @@ export function DraftSession({
       } else if (!review?.finish) setReview(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save this version.');
-      setBlocked(true);
+      // Only a stale baseline retires the review. Retrying a temporary failure
+      // goes through the same file-version and content guards as the first save.
+      if (e instanceof RectoError && (e.code === 'CONFLICT' || e.code === 'STALE_REVISION')) setBlocked(true);
     } finally {
       setBusy(false);
     }
@@ -354,6 +358,9 @@ export function DraftSession({
           {review.finish && offlineGuest && (
             <p>A guest is offline. Keep the recovery copy to merge their edits later with a fresh invitation.</p>
           )}
+          {review.finish && draft.recoveredHost && !offlineGuest && !state.storageError && (
+            <p>Earlier guests may still be offline. Recto keeps this recovery copy until you delete it.</p>
+          )}
           {review.finish && !state.saved && (
             <p>
               Unsaved edits stay in this browser if recovery is available. Download a copy to keep them independently.
@@ -388,9 +395,7 @@ export function DraftSession({
           <div className="together-actions">
             {host && (source !== baseline || comments.length > 0) && !issue && !waiting && (
               <button className="primary" disabled={busy} onClick={() => void save()}>
-                {review.finish && (state.synced || state.finished || !state.connected)
-                  ? 'Save and finish'
-                  : 'Save reviewed version'}
+                {error ? 'Retry save' : review.finish ? 'Save and finish' : 'Save reviewed version'}
               </button>
             )}
             {review.finish && (

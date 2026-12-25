@@ -117,16 +117,16 @@ export function useComments({
   /** Starts loading another document's comments; earlier loads become stale. */
   const beginLoad = useEvent(() => ++loadRequest.current);
   const isCurrentLoad = useEvent((request: number) => request === loadRequest.current);
-  /** Shows loaded threads (plus pending legacy ones) and returns a notice for unreadable threads, if any. */
+  /** The store already merged embedded threads, taking deleted and unreadable sidecars into account. */
   const adopt = useEvent(
     (
-      sidecars: readonly CommentThread[],
+      visible: readonly CommentThread[],
       migration: readonly CommentThread[],
       broken: readonly BrokenCommentThread[],
       path: WorkspacePath,
     ) => {
       legacy.current = migration;
-      setThreads(withLegacy(sidecars, migration));
+      setThreads(visible);
       const notice = brokenCommentsNotice(broken, path);
       brokenShown.current = notice ?? '';
       return notice;
@@ -413,10 +413,6 @@ export function useComments({
   };
 }
 
-function withLegacy(sidecars: readonly CommentThread[], legacy: readonly CommentThread[]): readonly CommentThread[] {
-  return [...sidecars, ...legacy.filter((thread) => !sidecars.some((item) => item.id === thread.id))];
-}
-
 function isMissing(error: unknown): boolean {
   return errorName(error) === 'RectoError' && (error as { code?: string }).code === 'NOT_FOUND';
 }
@@ -428,5 +424,5 @@ export function brokenCommentsNotice(broken: readonly BrokenCommentThread[], pat
     .slice(0, 3)
     .map((item) => `${item.id} (${item.error})`)
     .join('; ');
-  return `${relevant.length} comment thread(s) could not be read and are hidden: ${listed}${relevant.length > 3 ? '; …' : ''}. Repair the files under .recto/comments.`;
+  return `${relevant.length} comment thread(s) could not be read and are hidden: ${listed}${relevant.length > 3 ? '; …' : ''}. Check .recto/comments or .markroot/comments in older projects.`;
 }

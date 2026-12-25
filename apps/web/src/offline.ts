@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { requestPersistentStorage } from './browser-persistence.js';
 import {
   ENGINE_CACHE,
   OFFLINE_MANIFEST_PATH,
@@ -90,6 +91,15 @@ export interface EngineStatus extends OfflineEngine {
   readonly cached: boolean;
 }
 
+/** Show a single entry per engine, counting only files still needed for offline use. */
+export function engineDownloads(files: readonly EngineStatus[]) {
+  const missing = new Map<string, number>();
+  for (const { label, bytes, cached } of files) {
+    missing.set(label, (missing.get(label) ?? 0) + (cached ? 0 : bytes));
+  }
+  return Array.from(missing, ([label, bytes]) => ({ label, bytes }));
+}
+
 export async function loadOfflineManifest(fetcher: typeof fetch = fetch): Promise<OfflineManifest | undefined> {
   try {
     const response = await fetcher(OFFLINE_MANIFEST_PATH);
@@ -117,8 +127,7 @@ export async function downloadEngines(
   const missing = engines.filter((engine) => !engine.cached);
   const total = missing.reduce((sum, engine) => sum + engine.bytes, 0);
   if (!total) return;
-  // Ask the browser not to evict ~80 MB of engines under storage pressure. Best effort; the answer does not matter.
-  void navigator.storage?.persist?.().catch(() => undefined);
+  requestPersistentStorage();
   const cache = await storage.open(ENGINE_CACHE);
   let done = 0;
   onProgress(0);

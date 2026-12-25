@@ -32,6 +32,7 @@ import { ExportPanel } from '../panels/ExportPanel.js';
 import { ReadOnlyGitPanel } from '../panels/GitPanel.js';
 import { ReadOnlyHistoryPanel } from '../panels/HistoryPanel.js';
 import { DisplaySettings } from '../panels/SettingsPanel.js';
+import { OfflineSettings } from '../components/OfflineSettings.js';
 import { StatisticsPanel } from '../panels/StatisticsPanel.js';
 import type { HostDocument } from './Collaboration.js';
 import { useSharedEditors } from './SharedEditor.js';
@@ -241,7 +242,8 @@ function LiveWorkspace({
       setSelection,
       setSourceCursorTarget,
       setSourceSelectionTarget,
-      setRightMode,
+      visual: rightMode === 'visual',
+      setVisualSelection,
       setPreviewAnchor,
     });
   const commenting = inspector === 'comments';
@@ -507,6 +509,7 @@ function LiveWorkspace({
           {inspector === 'settings' && (
             <div className="inspector-body">
               <DisplaySettings settings={settings} onChange={updateSettings} />
+              <OfflineSettings />
             </div>
           )}
           {inspector === 'export' && (

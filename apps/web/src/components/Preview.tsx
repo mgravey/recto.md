@@ -1,5 +1,5 @@
 import { observePaperLines, paperScale } from './paper-lines.js';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useImperativeHandle, useRef, type CSSProperties, type Ref } from 'react';
 import type { ParsedComments } from '@recto/comments';
 import type { SourceRange } from '@recto/core';
 import { documentBlockAt, type DocumentBlock } from '@recto/document';
@@ -56,7 +56,7 @@ interface Props {
   privateThreadIds?: ReadonlySet<string> | undefined;
   onNavigate(id: string, sourceOffset?: number): void;
   selectOnClick?: boolean;
-  bindPresence?: ((host: HTMLDivElement, blocks: readonly DocumentBlock[]) => () => void) | undefined;
+  ref?: Ref<HTMLDivElement>;
   onSelect(range: SourceRange): void;
   onCommentActivate(id: string): void;
   onScroll(id: string, progress: number): void;
@@ -99,7 +99,7 @@ export function Preview({
   activeCommentId,
   privateThreadIds,
   onNavigate,
-  bindPresence,
+  ref,
   selectOnClick = false,
   onSelect,
   onCommentActivate,
@@ -112,6 +112,7 @@ export function Preview({
   mapPreviewToSourceOffset,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => host.current!, []);
   const preservedSelection = useRef<Range | undefined>(undefined);
   const preservedSourceSelection = useRef<SourceRange | undefined>(undefined);
   const pointerSelectionStart = useRef<{ offset: number; x: number; y: number; blockId: string } | undefined>(
@@ -301,23 +302,6 @@ export function Preview({
     const shadow = host.current?.shadowRoot;
     if (paper && shadow) return drawPaperSheets(shadow);
   }, [paper]);
-  // The document surface owns its shadow tree. Keep live overlays out of the
-  // rendered article so they can never enter text selections or source mapping.
-  useEffect(() => {
-    if (bindPresence && host.current) return bindPresence(host.current, blocks);
-  }, [
-    bindPresence,
-    blocks,
-    html,
-    search,
-    regularExpression,
-    paper,
-    paperZoom,
-    fontFamily,
-    fontSize,
-    lineHeight,
-    justified,
-  ]);
   useEffect(() => {
     const layout = host.current?.shadowRoot?.querySelector<HTMLElement>('.preview-layout');
     if (layout && paper && lineNumbers) return observePaperLines(layout);

@@ -118,108 +118,135 @@ interface Peer {
 }
 
 export function bindRenderedPresence(
+  host: HTMLDivElement,
   draft: SharedDraft,
   pointers: boolean,
-  shared: ReadonlySet<string>,
   store?: PairedPointerStore,
 ) {
-  return (host: HTMLDivElement, blocks: readonly DocumentBlock[]) => {
-    const shadow = host.shadowRoot!;
-    const doc = host.ownerDocument;
-    const win = doc.defaultView!;
-    const style = doc.createElement('style');
-    style.textContent = overlayStyle;
-    // Keep the layer outside the scaled paper and the native selection tree.
-    // All coordinates below are viewport rectangles relative to this layer.
-    const root = doc.createElement('div');
-    root.className = 'writer-presence';
-    root.setAttribute('aria-hidden', 'true');
-    const arrows = root.appendChild(doc.createElement('div'));
-    arrows.className = 'cm-writerPointers';
-    shadow.append(style, root);
-    const stop = pointers
-      ? trackPointer(draft, host, host.parentElement ?? host, (point) => hitTest(shadow, blocks, shared, point))
-      : undefined;
-    const peers = new Map<number, Peer>();
-    const absolute = (position?: Y.RelativePosition) => {
-      const result = position && Y.createAbsolutePositionFromRelativePosition(position, draft.doc);
-      return result?.type === draft.text ? result.index : undefined;
-    };
-    let frame = 0;
-    let resized = true;
-    const draw = () => {
-      frame = 0;
-      const bounds = root.getBoundingClientRect();
-      const place = createPointerLayout(bounds.width, bounds.height);
-      const states = draft.awareness.getStates();
-      for (const [id, peer] of peers) {
-        if (states.has(id)) continue;
-        peer.selection.remove();
-        peer.pointer?.element.remove();
-        peers.delete(id);
-      }
-      for (const [id, { user, cursor, pointer, pointerDetail }] of states) {
-        if (id === draft.doc.clientID || !user) continue;
-        let peer = peers.get(id);
-        if (!peer) {
-          peer = { selection: root.insertBefore(doc.createElement('div'), arrows) };
-          peers.set(id, peer);
-        }
-        // Keep expensive range mapping off the mouse-move path.
-        const anchor = absolute(cursor?.anchor);
-        const head = absolute(cursor?.head);
-        const key = anchor + ':' + head;
-        if (resized || peer.range !== key) {
-          peer.range = key;
-          if (anchor === undefined || head === undefined) peer.selection.replaceChildren();
-          else paintSelection(shadow, blocks, peer.selection, bounds, user.color, anchor, head);
-        }
-        const index = pointers ? absolute(pointer) : undefined;
-        const point = index !== undefined && pointerPoint(shadow, blocks, shared, index, pointerDetail);
-        if (!point) {
+  let blocks: readonly DocumentBlock[] | undefined;
+  let shared: ReadonlySet<string> = new Set();
+  const shadow = host.shadowRoot!;
+  const doc = host.ownerDocument;
+  const win = doc.defaultView!;
+  const style = doc.createElement('style');
+  style.textContent = overlayStyle;
+  // Keep the layer outside the scaled paper and the native selection tree.
+  // All coordinates below are viewport rectangles relative to this layer.
+  const root = doc.createElement('div');
+  root.className = 'writer-presence';
+  root.setAttribute('aria-hidden', 'true');
+  const arrows = root.appendChild(doc.createElement('div'));
+  arrows.className = 'cm-writerPointers';
+  shadow.append(style, root);
+  const tracker = pointers
+    ? trackPointer(draft, host, host.parentElement ?? host, (point) =>
+        blocks ? hitTest(shadow, blocks, shared, point) : 'pending',
+      )
+    : undefined;
+  const peers = new Map<number, Peer>();
+  const absolute = (position?: Y.RelativePosition) => {
+    const result = position && Y.createAbsolutePositionFromRelativePosition(position, draft.doc);
+    return result?.type === draft.text ? result.index : undefined;
+  };
+  let frame = 0;
+  let resized = true;
+  const draw = () => {
+    frame = 0;
+    const states = draft.awareness.getStates();
+    for (const [id, peer] of peers) {
+      const state = states.get(id);
+      if (state) {
+        // A peer may leave the document surface or stop selecting while the
+        // next render is pending. These removals need no offset mapping.
+        if (!blocks && !state.pointer) {
           peer.pointer?.element.remove();
           peer.pointer = undefined;
-          continue;
         }
-        const marker = place(user.name, user.color, point.x - bounds.left, point.y - bounds.top);
-        if (peer.pointer && marker.update(peer.pointer.element, peer.pointer.marker)) {
-          peer.pointer.marker = marker;
-        } else {
-          peer.pointer?.element.remove();
-          peer.pointer = { marker, element: arrows.appendChild(marker.draw()) };
-        }
+        if (!blocks && !state.cursor) peer.selection.replaceChildren();
+        continue;
       }
-      resized = false;
-    };
-    const schedule = () => {
-      frame ||= win.requestAnimationFrame(draw);
-    };
-    const redraw = () => {
-      resized = true;
-      schedule();
-    };
-    const observer = win.ResizeObserver && new win.ResizeObserver(redraw);
-    observer?.observe(host);
-    observer?.observe(shadow.querySelector('article')!);
-    doc.fonts?.addEventListener('loadingdone', redraw);
-    shadow.addEventListener('load', redraw, true);
-    shadow.addEventListener('scroll', redraw, true);
-    draft.awareness.on('change', schedule);
+      peer.selection.remove();
+      peer.pointer?.element.remove();
+      peers.delete(id);
+    }
+    if (!blocks) return;
+    const bounds = root.getBoundingClientRect();
+    const place = createPointerLayout(bounds.width, bounds.height);
+    for (const [id, { user, cursor, pointer, pointerDetail }] of states) {
+      if (id === draft.doc.clientID || !user) continue;
+      let peer = peers.get(id);
+      if (!peer) {
+        peer = { selection: root.insertBefore(doc.createElement('div'), arrows) };
+        peers.set(id, peer);
+      }
+      // Keep expensive range mapping off the mouse-move path.
+      const anchor = absolute(cursor?.anchor);
+      const head = absolute(cursor?.head);
+      const key = anchor + ':' + head;
+      if (resized || peer.range !== key) {
+        peer.range = key;
+        if (anchor === undefined || head === undefined) peer.selection.replaceChildren();
+        else paintSelection(shadow, blocks, peer.selection, bounds, user.color, anchor, head);
+      }
+      const index = pointers ? absolute(pointer) : undefined;
+      const point = index !== undefined && pointerPoint(shadow, blocks, shared, index, pointerDetail);
+      if (!point) {
+        peer.pointer?.element.remove();
+        peer.pointer = undefined;
+        continue;
+      }
+      const marker = place(user.name, user.color, point.x - bounds.left, point.y - bounds.top);
+      if (peer.pointer && marker.update(peer.pointer.element, peer.pointer.marker)) {
+        peer.pointer.marker = marker;
+      } else {
+        peer.pointer?.element.remove();
+        peer.pointer = { marker, element: arrows.appendChild(marker.draw()) };
+      }
+    }
+    resized = false;
+  };
+  const schedule = () => {
+    frame ||= win.requestAnimationFrame(draw);
+  };
+  const redraw = () => {
+    resized = true;
     schedule();
+  };
+  const observer = win.ResizeObserver && new win.ResizeObserver(redraw);
+  observer?.observe(host);
+  let article: HTMLElement | null = null;
+  doc.fonts?.addEventListener('loadingdone', redraw);
+  shadow.addEventListener('load', redraw, true);
+  shadow.addEventListener('scroll', redraw, true);
+  draft.awareness.on('change', schedule);
 
-    // Mirror an in-progress drag as well as the final selection. The local
-    // paired-pointer preference is independent of sharing selections.
-    let previous = store?.get().selection;
-    const unsubscribe = store?.subscribe(() => {
-      const selection = store.get().selection;
-      if (selection === previous) return;
-      previous = selection;
-      if (selection?.origin === 'preview' && !selection.pulse) publishSelection(draft, selection.range);
-    });
-    return () => {
+  // Mirror an in-progress drag as well as the final selection. The local
+  // paired-pointer preference is independent of sharing selections.
+  let previous = store?.get().selection;
+  const unsubscribe = store?.subscribe(() => {
+    const selection = store.get().selection;
+    if (selection === previous) return;
+    previous = selection;
+    if (blocks && selection?.origin === 'preview' && !selection.pulse) publishSelection(draft, selection.range);
+  });
+  return {
+    update(next: readonly DocumentBlock[] | undefined, images: ReadonlySet<string>) {
+      blocks = next;
+      shared = images;
+      if (!blocks) return;
+      const current = shadow.querySelector('article');
+      if (current !== article) {
+        if (article) observer?.unobserve(article);
+        if (current) observer?.observe(current);
+        article = current;
+      }
+      tracker?.resume();
+      redraw();
+    },
+    destroy() {
       unsubscribe?.();
       draft.awareness.off('change', schedule);
-      stop?.();
+      tracker?.stop();
       win.cancelAnimationFrame(frame);
       observer?.disconnect();
       doc.fonts?.removeEventListener('loadingdone', redraw);
@@ -227,6 +254,6 @@ export function bindRenderedPresence(
       shadow.removeEventListener('scroll', redraw, true);
       root.remove();
       style.remove();
-    };
+    },
   };
 }

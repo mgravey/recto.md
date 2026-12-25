@@ -13,7 +13,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
-import { isAbortError, type SourceRange, type WorkspacePath } from '@recto/core';
+import { isAbortError, RectoError, type SourceRange, type WorkspacePath } from '@recto/core';
 import {
   documentBlockAt,
   searchDocument,
@@ -440,7 +440,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       setSelection,
       setSourceCursorTarget,
       setSourceSelectionTarget,
-      setRightMode,
+      visual: rightMode === 'visual' && !review && !historyPreview.active,
       setPreviewAnchor,
     });
   const commentsInteractive = inspector === 'comments' && Boolean(session) && !review && !historyPreview.active;
@@ -1351,10 +1351,10 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         },
         async save(source) {
           if (workspaceId !== workspaceIdRef.current || session !== activeSession.current)
-            throw new Error('The original project is no longer open.');
+            throw new RectoError('CONFLICT', 'The original project is no longer open.');
           const result = await saveDocument({ session, revision, version, source });
           if (!result || !fileVersionRef.current)
-            throw new Error('The project changed. Download this draft before comparing the versions.');
+            throw new RectoError('CONFLICT', 'The project changed. Download this draft before comparing the versions.');
           revision = result.revision;
           version = fileVersionRef.current;
         },
@@ -1794,7 +1794,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                           goToLine={goToLine}
                           selectionTarget={agentSelection}
                           previewSelectionTarget={sourceSelectionTarget}
-                          focusOnPreviewSelection={!sourceHidden && !commentsInteractive}
+                          focusOnPreviewSelection={!sourceHidden && !commentsInteractive && rightMode === 'preview'}
                           pointerStore={pointerStore}
                           pairedPointerEnabled={pairedPointerEnabled}
                           onChange={applySource}

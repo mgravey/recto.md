@@ -16,11 +16,12 @@ interface Options {
   setSelection(range: SourceRange): void;
   setSourceCursorTarget(offset: number | undefined): void;
   setSourceSelectionTarget?(range: SourceRange | undefined): void;
-  setRightMode(mode: 'preview'): void;
+  visual: boolean;
+  setVisualSelection?(range: SourceRange): void;
   setPreviewAnchor(
     update: (
       current: Readonly<{ id: string; request: number }> | undefined,
-    ) => Readonly<{ id: string; request: number }>,
+    ) => Readonly<{ id: string; request: number }> | undefined,
   ): void;
 }
 
@@ -34,7 +35,8 @@ export function usePaneNavigation({
   setSelection,
   setSourceCursorTarget,
   setSourceSelectionTarget,
-  setRightMode,
+  visual,
+  setVisualSelection,
   setPreviewAnchor,
 }: Options) {
   const selectSource = useEvent((range: SourceRange) => {
@@ -112,7 +114,21 @@ export function usePaneNavigation({
   });
 
   const navigateOutline = useEvent((item: DocumentOutlineItem) => {
-    setRightMode('preview');
+    if (visual) {
+      // Both panes follow a command. A right-origin jump is ignored by Visual
+      // and the usual cursorTarget would focus Source, even when it is hidden.
+      const block = snapshot?.blocks.find((candidate) => candidate.id === item.blockId);
+      if (!block) return;
+      const from = Math.max(block.from, Math.min(item.from, block.to));
+      const range = { from, to: from };
+      setPreviewAnchor(() => undefined);
+      setSourceCursorTarget(undefined);
+      setSourceSelectionTarget?.(range);
+      setSelection(range);
+      setVisualSelection?.(range);
+      scroll.set({ origin: 'command', alignment: 'reveal', target: block.id, progress: blockProgress(from, block) });
+      return;
+    }
     scroll.set({ origin: 'right', alignment: 'reveal', target: item.blockId, progress: 0 });
     setSourceCursorTarget(undefined);
     window.setTimeout(() => setSourceCursorTarget(item.from), 0);
