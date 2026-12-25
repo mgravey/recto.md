@@ -131,11 +131,14 @@ Commit `.recto/comments/` alongside your documents to share comments across bran
 
 ## Follow presenter demo
 
-Open [the demo](https://recto.md/follow.html) or visit `/follow.html` on the Vite server. This standalone experiment runs a host and two guests in one tab. It uses a disposable sample document. Reloading discards edits. Live **Write together** rooms keep their existing behavior.
+Open [the demo](https://recto.md/follow.html) or visit `/follow.html` on the Vite server. This standalone experiment runs a host and two guests in one tab. It uses a disposable sample document. Reloading discards edits. Live **Write together** rooms use opt-in following. Automatic following, the smoothing slider and scripted gestures are demo controls.
 
 1. Choose a **Presenter** and try **Jump to section**, scrolling, selecting text or typing. Turn on **Add third view** to see two followers at once.
 2. **Automatic** starts everyone following on each handoff. **Click to follow** lets each viewer opt in again when the presenter changes. Scrolling or editing a follower pauses that view. **Resume following** returns to the latest shared position.
 3. Compare Source, Visual and Rendered with different text sizes, pane widths and A4. Each view follows the same passage. Page breaks, tables and equations can shift the exact line. **Pointers** controls mouse sharing separately.
+4. Drag **Smoothing** from 0 to 500 ms to compare instant updates with a smoother remote pointer. The default is 150 ms. Uneven updates can temporarily increase the delay up to 500 ms. Your own mouse stays immediate. Reduced motion turns smoothing off. Over a gap between blocks, the remote arrow stays at its last known position. It disappears when you leave the document or stop moving for three seconds.
+5. Under **Layout**, choose [Table](https://recto.md/follow.html?table) or [Equation](https://recto.md/follow.html?equation) for two Rendered panes at 30% and 60% width. Small screens stack them. **Circle table** repeats a gesture. Use **Whole table** for its shape or **Cells** for pointing at a value when columns wrap differently.
+6. Point at the numerator or denominator of the equation. The demo tracks the same math symbol in Rendered, A4 and Visual wherever the equation is typeset. Source shows the start of the formula.
 
 ## Write together
 
@@ -146,9 +149,13 @@ Recto remembers your **Display name** in this browser for both hosting and joini
 1. Choose **Write together** in a folder or browser copy and inspect the source. Everyone receives the full file, including YAML, hidden text and code cells, and can keep a copy. Expand **Image previews** to choose individual figures or check **All**. Leave them unchecked for a private host preview. Other project files, existing comment sidecars and Git access stay private.
 2. Select **Create invitation**. Use the share icon to send the ten-minute link privately with AirDrop, Messages or another app your device offers, or choose **Copy invitation**. Your guest chooses a name and clicks **Join**. When pairing for the first time, compare codes by phone or in a separate trusted chat. Anyone with the link can choose a name. Both of you click **Codes match** before the document is shared.
 3. Use the person-plus icon (**Invite writer**) for each additional guest. Each invitation reserves one of seven places. Choose **Retry** if pairing is interrupted or **New invitation** if the link expires. Cancel an unused invitation to free its place. The host can remove a guest using the × next to their name.
-4. Type in Source or **Visual**. Undo works across both panes for your own edits. Write inline math as `$x^2$` or put display math between lines of `$$`. **Rendered** stays open when you click or select text. Choose **Visual** to edit at that spot. Everyone sees each other’s selections in all three views. The pointer button beside the writers toggles named mouse arrows on text and shared images. Turning it off keeps text cursors and selections visible.
+4. Type in Source or **Visual**. Undo works across both panes for your own edits. Write inline math as `$x^2$` or put display math between lines of `$$`. **Rendered** stays open when you click or select text. Choose **Visual** to edit at that spot. Everyone sees each other’s selections in all three views. The pointer button beside the writers toggles named mouse arrows on text, shared images, rendered table cells and equation symbols. Turning it off keeps text cursors and selections visible.
 5. Open **Comments** and select a passage in Source, Visual or Rendered, or place the cursor in an editor. Write a message and choose **Add comment**. A highlight and a margin note identify the passage in Rendered. Use **Reply** and **Send** in the same panel to continue the discussion.
 6. The host clicks the save icon (**Review & save**) or presses Ctrl/Cmd+S to review text and new comments together. Later changes wait for the next review. Anyone can **Download source**. **Finish** pauses all connected writers for a final check. A save never commits or publishes. Use **Retry save** after a temporary failure. If the file changed on disk, download the draft and compare versions.
+
+**Present or follow.** Select the broadcast icon (**Present my view**) beside your name. Any writer can present. Others can click the eye beside your name to follow the same passage as you scroll or type. Scroll or edit independently to pause, then click the eye to catch up. Click the broadcast icon again to stop presenting.
+
+Remote pointers move smoothly and hold their last position across gaps. They disappear on exit or after three idle seconds. Your own pointer stays immediate. Reduced motion disables smoothing.
 
 **After a reload**, the host and returning guests should choose the same recovery ID and use fresh invitations. Recto keeps a recovered host copy even after **Finish** in case someone still has offline edits. Delete it from **Write together** when everyone’s work is accounted for.
 

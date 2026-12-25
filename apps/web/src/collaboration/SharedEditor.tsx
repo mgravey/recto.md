@@ -16,7 +16,7 @@ import { alignEditorScroll, editorInteractions } from '../components/editor-inte
 import { ScrollIntentGate } from '../components/scroll-sync.js';
 import type { ScrollState } from '../hooks/scroll-store.js';
 import { MAX_SOURCE, type SharedDraft } from './draft.js';
-import { pointerLayer } from './pointers.js';
+import { pointerLayer, type MovePointer } from './pointers.js';
 import { commentMarks } from './comment-marks.js';
 import { changeMarks } from './change-marks.js';
 import { visualMarkdown } from './visual-markdown.js';
@@ -72,6 +72,7 @@ interface Options {
   draft: SharedDraft;
   locked: boolean;
   pointers?: boolean;
+  movePointer?: MovePointer;
   showChanges?: boolean;
   visual?: boolean;
   visualSelection?: SourceRange | undefined;
@@ -219,6 +220,7 @@ function createBinding(
       pointers: boolean,
       showChanges: boolean,
       hideSource: boolean,
+      movePointer?: MovePointer,
     ) {
       if (root && !visual) {
         visual = new EditorView({
@@ -251,7 +253,7 @@ function createBinding(
         pane?.dispatch({
           effects: editing.reconfigure([
             pane === visual ? access(locked) : [],
-            pointers && !locked ? pointerLayer(draft) : [],
+            pointers && !locked ? pointerLayer(draft, movePointer) : [],
             showChanges ? changeMarks(draft) : [],
           ]),
         });
@@ -284,6 +286,7 @@ export function useSharedEditors({
   draft,
   locked,
   pointers = true,
+  movePointer,
   showChanges = false,
   visual = false,
   visualSelection,
@@ -318,8 +321,8 @@ export function useSharedEditors({
     };
   });
   useEffect(() => {
-    editors.current?.configure(visualRoot.current, locked, pointers, showChanges, hideSource);
-  }, [draft, locked, pointers, visual, showChanges, hideSource]);
+    editors.current?.configure(visualRoot.current, locked, pointers, showChanges, hideSource, movePointer);
+  }, [draft, locked, pointers, visual, showChanges, hideSource, movePointer]);
   useEffect(() => {
     if (visual && dependencies) editors.current?.setImages(dependencies);
   }, [draft, dependencies, visual]);

@@ -429,3 +429,9 @@
     font-size: 11px;
   }
 }
+.together .together-writers li button.presentation-control[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.together-writers li button.presentation-control svg {
+  color: var(--accent);
+}

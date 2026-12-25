@@ -456,6 +456,59 @@ describe('host-mediated group editing', () => {
     expect(presence(late, 1)!.cursor).toBeTruthy();
   });
 
+  it('forwards only validated table, math and presentation anchors and coalesces slow peers by slot', async () => {
+    const [host, guest] = writers();
+    const observer = make({ alias: 'Observer' });
+    const [, fromGuest] = connect(host, guest);
+    const [out] = connect(host, observer, 2);
+    await synced(host, guest, observer);
+    const pointer = Y.createRelativePositionFromTypeIndex(guest.text, 3);
+    const viewport = { session: crypto.randomUUID(), anchor: pointer, alignment: 'center' };
+    const math = { kind: 'math', part: 3, x: 0.25, y: 0.5 };
+    const table = { kind: 'table', x: 0.2, y: -0.1 };
+    const send = (pointerDetail: object, view: object) =>
+      fromGuest.send(
+        JSON.stringify({
+          type: 'cursor',
+          id: 0,
+          pointer,
+          pointerDetail: { ...pointerDetail, private: 'omit' },
+          viewport: { ...view, private: 'omit' },
+        }),
+      );
+    send(math, viewport);
+    await vi.waitFor(() => expect(presence(observer, 1)?.viewport?.session).toBe(viewport.session));
+    const received = presence(observer, 1)!;
+    expect(received.pointerDetail).toEqual(math);
+    expect(received.viewport.private).toBeUndefined();
+    expect(Y.createAbsolutePositionFromRelativePosition(received.viewport.anchor, observer.doc)?.index).toBe(3);
+    send({ ...table, x: 1.16 }, { ...viewport, anchor: { tname: 'other', item: null } });
+    await vi.waitFor(() => expect(presence(observer, 1)?.viewport).toBeUndefined());
+    expect(presence(observer, 1)?.pointerDetail).toBeNull();
+    out.frames.length = 0;
+    out.bufferedAmount = 400000;
+    send(math, viewport);
+    send(table, viewport);
+    host.awareness.setLocalStateField('pointer', pointer);
+    host.awareness.setLocalStateField('pointer', null);
+    await Promise.resolve();
+    expect(out.frames).toHaveLength(0);
+    out.bufferedAmount = 0;
+    out.onbufferedamountlow!();
+    await Promise.resolve();
+    expect(out.frames).toHaveLength(2);
+    expect(presence(observer, 1)?.pointerDetail).toEqual(table);
+    expect(presence(observer, 0)?.pointer).toBeNull();
+    out.bufferedAmount = 400000;
+    send(math, viewport);
+    await Promise.resolve();
+    host.disconnect(1);
+    out.bufferedAmount = 0;
+    out.onbufferedamountlow!();
+    await synced(host, observer);
+    expect(presence(observer, 1)).toBeUndefined();
+  });
+
   it('attributes live changes to the sending writer on every other browser and keeps clearing local', async () => {
     const [host, guest] = writers();
     const third = make({ alias: 'Cam' });

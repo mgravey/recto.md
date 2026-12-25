@@ -41,6 +41,9 @@ import type { DraftSnapshot, SharedDraft } from './draft.js';
 import type { EditorTools } from './editor-tools.js';
 import { useSharedImages } from './shared-image-resources.js';
 import { useDraftComments } from './useDraftComments.js';
+import { DEFAULT_DELAY, PointerMotion } from './pointer-motion.js';
+import { byCell } from './table-mapping.js';
+import { PresentationProvider, usePresentation } from './Presentation.js';
 import './shared-workspace.css';
 
 const empty = [] as const;
@@ -108,20 +111,22 @@ export function SharedWorkspace({ starting, children, ...props }: Props) {
       className={className}
       style={{ '--files-width': (files ? settings.filesPaneWidth : 0) + 'px' } as CSSProperties}
     >
-      <div className="room-connections">{children}</div>
-      {!starting && (
-        <LiveWorkspace
-          {...props}
-          settings={settings}
-          updateSettings={updateSettings}
-          inspector={inspector}
-          setInspector={setInspector}
-          files={files}
-          setFiles={setFiles}
-          reportError={reportError}
-          setNotice={setNotice}
-        />
-      )}
+      <PresentationProvider>
+        <div className="room-connections">{children}</div>
+        {!starting && (
+          <LiveWorkspace
+            {...props}
+            settings={settings}
+            updateSettings={updateSettings}
+            inspector={inspector}
+            setInspector={setInspector}
+            files={files}
+            setFiles={setFiles}
+            reportError={reportError}
+            setNotice={setNotice}
+          />
+        )}
+      </PresentationProvider>
       {notice && (
         <div className="notice" role="status">
           <span>{notice}</span>
@@ -183,6 +188,17 @@ function LiveWorkspace({
   const scroll = useMemo(() => new ScrollStore(), []);
   const pointerStore = useMemo(() => new PairedPointerStore(), []);
   const position = useScrollState(scroll);
+  const motion = useMemo(() => new PointerMotion(), []);
+  useEffect(() => {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => motion.setDelay(pointers && !reduced.matches ? DEFAULT_DELAY : 0);
+    update();
+    reduced.addEventListener('change', update);
+    return () => {
+      reduced.removeEventListener('change', update);
+      motion.setDelay(0);
+    };
+  }, [motion, pointers]);
   const locked = state.paused || state.finished;
   const { sourceHidden } = settings;
   const systemDark = useSystemDark();
@@ -202,6 +218,13 @@ function LiveWorkspace({
         state.source.replaceAll('\r\n', '\n'),
       ).snapshot(),
     [state.extension, state.source],
+  );
+  const pauseFollowing = usePresentation(
+    draft,
+    snapshot,
+    scroll,
+    state.connected && !locked,
+    [rightMode, sourceHidden, settings.viewerA4].join('/'),
   );
   const path = host ? workspacePath(host.path) : snapshot.path;
   const currentLine = useMemo(() => lineAt(snapshot.source, selection.from), [snapshot.source, selection.from]);
@@ -302,7 +325,12 @@ function LiveWorkspace({
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [openFind]);
+  const handleSourceScroll = useEvent((target: string, progress: number) => {
+    pauseFollowing();
+    navigateFromSourceScroll(target, progress);
+  });
   const handleViewerScroll = useEvent((target: string, progress: number) => {
+    pauseFollowing();
     setSourceCursorTarget(undefined);
     scroll.set({ origin: 'right', target, progress, alignment: 'center' });
   });
@@ -312,6 +340,7 @@ function LiveWorkspace({
     draft,
     locked,
     pointers,
+    movePointer: motion.move,
     showChanges,
     dependencies: displayed,
     hideSource: sourceHidden,
@@ -342,7 +371,7 @@ function LiveWorkspace({
       focusOnPreviewSelection: false,
       pointerStore,
       pairedPointerEnabled,
-      onScroll: navigateFromSourceScroll,
+      onScroll: handleSourceScroll,
       onSave,
       onFind: openFind,
       onSelectionComplete(range) {
@@ -477,6 +506,8 @@ function LiveWorkspace({
                   current={renderedCurrent}
                   draft={locked ? undefined : draft}
                   pointers={pointers}
+                  movePointer={motion.move}
+                  tablePointers={byCell}
                   sharedImages={images}
                   images={displayed}
                   settings={settings}

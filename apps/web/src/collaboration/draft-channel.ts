@@ -11,6 +11,7 @@ export const IMAGE = 3;
 export class DraftChannel {
   private queue: (string | ArrayBuffer)[] = [];
   private queued = 0;
+  private pendingPresence = new Map<number, string>();
   private parts: Uint8Array[] = [];
   private partBytes = 0;
   private partKind = 0;
@@ -86,8 +87,19 @@ export class DraftChannel {
     this.binary(kind, combined);
   }
 
-  send(message: object, transient = false) {
-    if (transient && (this.queue.length || this.rtc.bufferedAmount > HIGH_WATER)) return;
+  // Keep the final sample (especially a clear) during backpressure. IDs
+  // are the bounded writer slots assigned by this room, never peer input.
+  sendPresence(id: number, message: object) {
+    if (this.closed) return;
+    this.pendingPresence.set(id, JSON.stringify(message));
+    this.drain(false);
+  }
+
+  forgetPresence(id: number) {
+    this.pendingPresence.delete(id);
+  }
+
+  send(message: object) {
     this.enqueue(JSON.stringify(message));
   }
 
@@ -132,6 +144,13 @@ export class DraftChannel {
         if (typeof frame === 'string') this.rtc.send(frame);
         else this.rtc.send(frame);
       }
+      if (!this.queue.length) {
+        for (const [id, frame] of this.pendingPresence) {
+          if (this.rtc.bufferedAmount > HIGH_WATER) break;
+          this.pendingPresence.delete(id);
+          this.rtc.send(frame);
+        }
+      }
       // Never interrupt a multipart update, or an author + update pair.
       while (includeImages && this.images?.length && this.rtc.bufferedAmount <= HIGH_WATER) {
         const part = this.images.subarray(0, CHUNK - 1);
@@ -153,6 +172,7 @@ export class DraftChannel {
     this.rtc.removeEventListener('error', this.onClose);
     this.rtc.close();
     this.queue = [];
+    this.pendingPresence.clear();
     this.parts = [];
     this.images = undefined;
   }

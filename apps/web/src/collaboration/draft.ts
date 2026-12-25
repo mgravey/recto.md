@@ -587,7 +587,7 @@ export class SharedDraft {
       if (this.host) {
         const message = cursor(member.id, state);
         for (const other of this.links.values()) {
-          if (other !== link && other.sent) other.channel.send(message, true);
+          if (other !== link && other.sent) other.channel.sendPresence(member.id, message);
         }
       }
     } else if (!this.host && m.type === 'roster') {
@@ -736,7 +736,7 @@ export class SharedDraft {
   private presence = (_event: unknown, origin: unknown) => {
     if (origin !== 'local') return;
     const message = cursor(this.self.id, this.awareness.getLocalState());
-    for (const link of this.links.values()) if (link.sent) link.channel.send(message, true);
+    for (const link of this.links.values()) if (link.sent) link.channel.sendPresence(this.self.id, message);
   };
 
   private setWriters(writers: Writer[]) {
@@ -776,6 +776,7 @@ export class SharedDraft {
     for (const [id, link] of this.links) {
       if (slot !== undefined && id !== slot) continue;
       this.links.delete(id);
+      for (const other of this.links.values()) other.channel.forgetPresence(id);
       this.images.disconnect(link.channel);
       link.posting?.reject(new Error('Connection lost. Check the discussion before posting again.'));
       link.channel.close();

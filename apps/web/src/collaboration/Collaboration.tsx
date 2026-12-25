@@ -19,6 +19,7 @@ import { DraftSession, downloadSource } from './DraftSession.js';
 import { TrustedDevices } from './TrustedDevices.js';
 import { RelayCheck } from './RelayCheck.js';
 import { WritingRoom, type WriterLink } from './writing-room.js';
+import { PresentationButton } from './Presentation.js';
 import './collaboration.css';
 
 export interface HostDocument {
@@ -589,6 +590,9 @@ function Writers({ room, state, links }: { room: WritingRoom; state: DraftSnapsh
                     {link.pair.route ?? 'Checking connection'}
                   </span>
                 )
+              )}
+              {state.connected && !state.paused && !state.finished && (
+                <PresentationButton draft={room.draft} writer={writer} />
               )}
               {hosting && link && !state.finished && (
                 <button

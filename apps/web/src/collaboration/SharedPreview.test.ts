@@ -455,3 +455,77 @@ it('keeps only approved image URLs in Rendered, including after images arrive or
   update({ images: [] });
   expect(shadow.querySelector('img')).toBeNull();
 });
+
+it('points at each fraction token independently of the local equation size', async () => {
+  const source = '$$\\frac{7}{7}$$';
+  const draft = liveDraft(source);
+  const { preview, shadow } = await mount(source, { draft });
+  const [top, bottom] = shadow.querySelectorAll('mn');
+  const hit = vi.fn(() => top);
+  Object.defineProperty(shadow, 'elementFromPoint', { value: hit });
+  vi.spyOn(top!, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 20, 20));
+  const rect = vi.spyOn(bottom!, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 20, 20));
+  function point(y: number) {
+    preview.dispatchEvent(new PointerEvent('pointermove', { clientX: 20, clientY: y }));
+    vi.advanceTimersByTime(60);
+    return cursor(0, draft.awareness.getLocalState());
+  }
+  expect(point(20).pointerDetail).toEqual({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  hit.mockReturnValue(bottom);
+  const message = point(50);
+  expect(message.pointerDetail).toEqual({ kind: 'math', part: 2, x: 0.5, y: 0.5 });
+  rect.mockReturnValue(new DOMRect(80, 60, 30, 40));
+  updatePresence(draft.awareness, writer(1, 'B'), message);
+  vi.advanceTimersByTime(50);
+  expect(element(shadow, '.cm-writerPointers > div').style.transform).toBe('translate(95px, 80px)');
+  for (const part of [-1, 0.5, 4097, Infinity, '2']) {
+    expect(
+      updatePresence(draft.awareness, writer(1, 'B'), { ...message, pointerDetail: { ...message.pointerDetail, part } })
+        .pointerDetail,
+    ).toBeNull();
+  }
+});
+
+it('holds the last arrow on layout misses, but clears over a private image or on departure', async () => {
+  const source = 'One paragraph.\n\n![Private](note.png)';
+  const draft = liveDraft(source);
+  const { preview, shadow, article } = await mount(source, {
+    draft,
+    images: [{ path: 'note.png', content: '', objectUrl: 'blob:private' }],
+    sharedImages: [],
+  });
+  const paragraph = element(shadow, 'p');
+  const hit = vi.fn(() => paragraph);
+  Object.defineProperty(shadow, 'elementFromPoint', { value: hit });
+  Object.defineProperty(document, 'caretPositionFromPoint', {
+    configurable: true,
+    value: () => ({ offsetNode: paragraph.firstChild, offset: 2 }),
+  });
+  const sample = () => {
+    preview.dispatchEvent(new PointerEvent('pointermove', { clientX: 5, clientY: 18 }));
+    vi.advanceTimersByTime(60);
+    return draft.awareness.getLocalState()?.pointer;
+  };
+  const last = sample();
+  expect(last).toBeTruthy();
+  hit.mockReturnValue(article());
+  expect(sample()).toBe(last);
+  hit.mockReturnValue(element(shadow, 'img'));
+  expect(sample()).toBeNull();
+  const remote = (pointerDetail: unknown) => {
+    updatePresence(draft.awareness, writer(1, 'B'), { pointer: last, pointerDetail });
+    vi.advanceTimersByTime(50);
+  };
+  remote({ kind: 'text', x: 0, y: 0 });
+  const marker = element(shadow, '.cm-writerPointers > div');
+  const initial = marker.style.transform;
+  remote({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  expect(element(shadow, '.cm-writerPointers > div')).toBe(marker);
+  expect(marker.style.transform).toBe(initial);
+  remote({ kind: 'text', x: 1, y: 0 });
+  expect(marker.style.transform).not.toBe(initial);
+  remote({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  updateRoster(draft.awareness, 0, [writer(0, 'A')]);
+  vi.advanceTimersByTime(50);
+  expect(shadow.querySelector('.cm-writerPointers > div')).toBeNull();
+});

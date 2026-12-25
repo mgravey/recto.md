@@ -3,6 +3,7 @@ import { layer, RectangleMarker, type EditorView, type LayerMarker } from '@code
 import * as Y from 'yjs';
 import { MAX_WRITERS, type SharedDraft } from './draft.js';
 import type { PointerDetail } from './draft-presence.js';
+import { equationDetail, equationPoint } from './equation-pointer.js';
 import { approvedImages } from './visual-images.js';
 import './pointers.css';
 
@@ -71,6 +72,9 @@ export function trackPointer(
       return;
     }
     deferred = false;
+    // An unmapped gap keeps the existing anchor until the next sample or
+    // idle timeout. Null is an explicit exit or private target and must clear.
+    if (hit === undefined) return;
     if (!hit || !Number.isInteger(hit.pos) || hit.pos < 0 || hit.pos > draft.text.length) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
     const detail = hit.detail;
@@ -78,6 +82,7 @@ export function trackPointer(
       state.pointer !== published ||
       !Y.compareRelativePositions(state.pointer ?? null, next) ||
       detail?.kind !== state.pointerDetail?.kind ||
+      (detail?.kind === 'math' && detail.part !== state.pointerDetail?.part) ||
       detail?.x !== state.pointerDetail?.x ||
       detail?.y !== state.pointerDetail?.y
     ) {
@@ -115,6 +120,10 @@ export function trackPointer(
 // multiple writers point at the same text, without shifting any arrow tips.
 const rows = Array.from({ length: MAX_WRITERS - 1 }, (_, i) => [13 + i * 22, -32 - i * 22]).flat();
 
+type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+export type PointerBox = Bounds & { anchor?: number; measure?: () => Bounds | undefined };
+export type MovePointer = (element: HTMLElement, x: number, y: number, box?: PointerBox) => void;
+
 export class Pointer implements LayerMarker {
   constructor(
     readonly name: string,
@@ -123,6 +132,8 @@ export class Pointer implements LayerMarker {
     readonly top: number,
     readonly flip: boolean,
     readonly offset: number,
+    readonly move?: MovePointer,
+    readonly box?: PointerBox,
   ) {}
 
   eq(other: Pointer) {
@@ -150,14 +161,15 @@ export class Pointer implements LayerMarker {
     if (previous.name !== this.name || previous.color !== this.color) return false;
     marker.classList.toggle('flip', this.flip);
     marker.style.setProperty('--label-offset', this.offset + 'px');
-    marker.style.transform = `translate(${this.left}px, ${this.top}px)`;
+    if (this.move) this.move(marker, this.left, this.top, this.box);
+    else marker.style.transform = `translate(${this.left}px, ${this.top}px)`;
     return true;
   }
 }
 
-export function createPointerLayout(width: number, height: number) {
+export function createPointerLayout(width: number, height: number, move?: MovePointer) {
   const labels: Point[] = [];
-  return (name: string, color: string, left: number, top: number) => {
+  return (name: string, color: string, left: number, top: number, box?: PointerBox) => {
     if (width > 0) left = clamp(left, 0, width - 1);
     if (height > 0) top = clamp(top, 0, height - 1);
     const flip = left > width / 2 && left + 132 > width;
@@ -168,7 +180,7 @@ export function createPointerLayout(width: number, height: number) {
         return y >= 0 && y + 20 <= height && labels.every((p) => Math.abs(x - p.x) >= 118 || Math.abs(y - p.y) >= 22);
       }) ?? 13;
     labels.push({ x, y: top + offset });
-    return new Pointer(name, color, left, top, flip, offset);
+    return new Pointer(name, color, left, top, flip, offset, move, box);
   };
 }
 
@@ -178,11 +190,16 @@ function isSharedImage(view: EditorView, draft: SharedDraft, image: HTMLImageEle
   return draft.images.getSnapshot().some(({ path }) => urls?.get(path) === image.src);
 }
 
-function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerHit | null {
+function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerHit | null | undefined {
   const doc = view.dom.ownerDocument;
   const target = doc.elementFromPoint?.(point.x, point.y);
   // Pointer capture can deliver motion even after leaving the document.
   if (typeof doc.elementFromPoint === 'function' && !view.contentDOM.contains(target)) return null;
+  if (target) {
+    const widget = target.closest('.visual-equation');
+    const detail = widget && equationDetail(target, point);
+    if (widget && detail) return { pos: view.posAtDOM(widget), assoc: 1, detail };
+  }
   if (target?.matches('img.cm-writerImage')) {
     if (!isSharedImage(view, draft, target as HTMLImageElement)) return null;
     const box = target.getBoundingClientRect();
@@ -198,7 +215,7 @@ function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerH
     };
   }
   const hit = view.posAndSideAtCoords(point);
-  if (!hit) return null;
+  if (!hit) return;
   const caret = view.coordsAtPos(hit.pos, hit.assoc);
   return { pos: hit.pos, assoc: hit.assoc, detail: caret ? textPointerDetail(point, caret) : undefined };
 }
@@ -206,6 +223,15 @@ function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerH
 function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePosition, detail: PointerDetail | null) {
   const [caret] = RectangleMarker.forRange(view, '', EditorSelection.cursor(pos.index, pos.assoc));
   if (!caret) return;
+  if (detail?.kind === 'math') {
+    for (const widget of view.contentDOM.querySelectorAll('.visual-equation')) {
+      if (view.posAtDOM(widget) !== pos.index) continue;
+      const point = equationPoint(widget, detail);
+      const origin = view.coordsAtPos(pos.index, 1);
+      if (!point || !origin) return;
+      return { x: caret.left + point.x - origin.left, y: caret.top + point.y - origin.top };
+    }
+  }
   if (detail?.kind === 'image') {
     for (const image of view.contentDOM.querySelectorAll<HTMLImageElement>('img.cm-writerImage')) {
       if (view.posAtDOM(image) !== pos.index || !isSharedImage(view, draft, image)) continue;
@@ -225,8 +251,9 @@ function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePositi
   };
 }
 
-export function pointerLayer(draft: SharedDraft) {
+export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
   let stop: () => void;
+  let previous = new Map<number, Pointer>();
   return layer({
     above: true,
     class: 'cm-writerPointers',
@@ -238,21 +265,28 @@ export function pointerLayer(draft: SharedDraft) {
     update: (update) => update.viewportChanged || update.transactions.length > 0,
     markers(view) {
       const result: Pointer[] = [];
+      const current = new Map<number, Pointer>();
       const width = view.scrollDOM.clientWidth * view.scaleX;
       const height = view.scrollDOM.scrollHeight * view.scaleY;
-      const layout = createPointerLayout(width, height);
+      const layout = createPointerLayout(width, height, move);
       for (const [id, { user, pointer, pointerDetail }] of draft.awareness.getStates()) {
         if (id === draft.doc.clientID || !user || !pointer) continue;
         const pos = Y.createAbsolutePositionFromRelativePosition(pointer, draft.doc);
         if (
-          !pos ||
-          pos.type !== draft.text ||
-          !view.visibleRanges.some((r) => r.from <= pos.index && r.to >= pos.index)
+          pos &&
+          (pos.type !== draft.text || !view.visibleRanges.some((r) => r.from <= pos.index && r.to >= pos.index))
         )
           continue;
-        const point = editorPoint(view, draft, pos, pointerDetail);
-        if (point) result.push(layout(user.name, user.color, point.x, point.y));
+        const point = pos && editorPoint(view, draft, pos, pointerDetail);
+        // A visible anchor can temporarily have no measurable caret.
+        // Rebuild the cache each pass so clears and departures discard it.
+        const last = pointerDetail?.kind !== 'image' ? previous.get(id) : undefined;
+        const marker = point ? layout(user.name, user.color, point.x, point.y) : last;
+        if (!marker || marker.name !== user.name || marker.color !== user.color) continue;
+        result.push(marker);
+        current.set(id, marker);
       }
+      previous = current;
       return result;
     },
   });

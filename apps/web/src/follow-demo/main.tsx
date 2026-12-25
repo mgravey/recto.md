@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, Minus, MousePointer2, Pause, Play, Plus, Radio, RotateCcw, UserPlus } from 'lucide-react';
 import { workspacePath } from '@recto/core';
@@ -11,6 +11,9 @@ import type { SharedDraft } from '../collaboration/draft.js';
 import { usePreviewRender } from '../hooks/usePreviewRender.js';
 import { useEvent } from '../hooks/useEvent.js';
 import { Presentation, useFollow } from './useFollow.js';
+import { DEFAULT_DELAY, MAX_DELAY, PointerMotion } from '../collaboration/pointer-motion.js';
+import { byCell, wholeTable } from '../collaboration/table-mapping.js';
+import { circleTable } from './table-circle.js';
 import { demoRoom } from './room.js';
 import source from './field-notes.md?raw';
 import '../editor-styles.js';
@@ -19,6 +22,8 @@ import './style.css';
 const empty = [] as const;
 const modes = ['Source', 'Visual', 'Rendered'] as const;
 const room = demoRoom(source);
+const motion = new PointerMotion();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const path = workspacePath('field-notes.md');
 const noop = () => {};
 
@@ -27,15 +32,24 @@ function Participant({
   stage,
   pointers,
   layout,
+  cells,
+  playing,
+  stopCircle,
 }: {
   draft: SharedDraft;
   stage: Presentation;
   pointers: boolean;
   layout: string;
+  cells: boolean;
+  playing: boolean;
+  stopCircle: () => void;
 }) {
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot);
   const self = state.writers.find((w) => w.id === state.self)!;
-  const [mode, setMode] = useState<(typeof modes)[number]>(modes[state.self] ?? 'Rendered');
+  const [chosenMode, setMode] = useState<(typeof modes)[number]>(modes[state.self] ?? 'Rendered');
+  const compare = layout === 'table' || layout === 'equation';
+  const mode = compare ? 'Rendered' : chosenMode;
+  const container = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const [paper, setPaper] = useState(false);
   const [error, setError] = useState('');
@@ -62,11 +76,43 @@ function Participant({
     reportError: useEvent((reason: unknown) => setError(String(reason))),
   });
 
+  const mapping = cells ? byCell : wholeTable;
+  const targetSelector = layout === 'equation' ? '.math-display, .math-inline' : '.mr-table table';
+  const focusTarget = useEvent((element: Element) => {
+    const source = element.closest('[data-source-offset]') ?? element.closest('[data-block-id]');
+    const offset = Number(source?.getAttribute('data-source-offset') ?? source?.getAttribute('data-source-from'));
+    const block = snapshot.blocks.find((b) => b.from <= offset && offset < b.to);
+    if (block) follow.jump(Math.round((block.from + block.to) / 2));
+  });
+  useEffect(() => {
+    if (!compare || !renderedCurrent) return;
+    const pane = container.current?.querySelector<HTMLElement>('.right-scroll');
+    const target = pane?.querySelector('.preview')?.shadowRoot?.querySelector(targetSelector);
+    if (!pane || !target) return;
+    const frame = requestAnimationFrame(() => focusTarget(target));
+    const resize = new ResizeObserver(() => {
+      const rect = target.getBoundingClientRect();
+      const bounds = pane.getBoundingClientRect();
+      pane.scrollTop += rect.top + rect.height / 2 - bounds.top - bounds.height / 2;
+    });
+    resize.observe(pane);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+    };
+  }, [compare, targetSelector, focusTarget, rendered, renderedCurrent, playing, paper, scale]);
+  useEffect(() => {
+    if (!leading || !playing || !renderedCurrent || !container.current) return;
+    const table = snapshot.blocks.find((block) => block.kind === 'table');
+    if (table) return circleTable(container.current, draft, table.from, mapping);
+  }, [draft, snapshot, leading, playing, paper, rendered, renderedCurrent, mapping]);
+
   const editors = useSharedEditors({
     draft,
     settings,
     locked: false,
     pointers,
+    movePointer: motion.move,
     visual: mode === 'Visual',
     hideSource: mode !== 'Source',
     visualPosition: position,
@@ -121,13 +167,19 @@ function Participant({
         )}
       </header>
       <div className="view-tools">
-        <div className="segmented" role="group" aria-label="View">
-          {modes.map((m) => (
-            <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {m}
-            </button>
-          ))}
-        </div>
+        {compare ? (
+          <strong>
+            Rendered<span className="width-label"> · {state.self === 0 ? '30%' : '60%'}</span>
+          </strong>
+        ) : (
+          <div className="segmented" role="group" aria-label="View">
+            {modes.map((m) => (
+              <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
         {mode === 'Rendered' && (
           <button aria-pressed={paper} onClick={() => setPaper(!paper)}>
             A4
@@ -150,7 +202,7 @@ function Participant({
         </div>
       </div>
       {(state.error || error) && <p role="alert">{state.error || error}</p>}
-      <div className="document">
+      <div className="document" ref={container} onPointerMove={leading && playing ? stopCircle : undefined}>
         <div hidden={mode !== 'Source'} className="source-slot">
           {editors.source}
         </div>
@@ -160,6 +212,8 @@ function Participant({
             <SharedPreview
               draft={draft}
               pointers={pointers}
+              movePointer={motion.move}
+              tablePointers={compare ? mapping : byCell}
               settings={settings}
               images={empty}
               position={position}
@@ -203,12 +257,53 @@ function Participant({
   );
 }
 
+function SmoothingControl({ enabled }: { enabled: boolean }) {
+  const [delay, setDelay] = useState(DEFAULT_DELAY);
+  const [reduced, setReduced] = useState(reducedMotion.matches);
+  useEffect(() => {
+    const update = () => setReduced(reducedMotion.matches);
+    reducedMotion.addEventListener('change', update);
+    return () => reducedMotion.removeEventListener('change', update);
+  }, []);
+  const ms = reduced ? 0 : delay;
+  useEffect(() => motion.setDelay(enabled ? ms : 0), [enabled, ms]);
+  return (
+    <label
+      className="smoothing"
+      title={reduced ? 'Reduced motion is enabled' : 'Base delay for remote pointers. Set to zero for instant updates.'}
+    >
+      Smoothing
+      <input
+        type="range"
+        aria-label="Pointer smoothing"
+        aria-valuetext={ms + ' milliseconds'}
+        min="0"
+        max={MAX_DELAY}
+        step="10"
+        value={ms}
+        disabled={!enabled || reduced}
+        onChange={(event) => setDelay(event.target.valueAsNumber)}
+      />
+      <span>{ms} ms</span>
+    </label>
+  );
+}
+
 function Demo() {
   const state = useSyncExternalStore(room[0].subscribe, room[0].getSnapshot);
   const [presenter, setPresenter] = useState(0);
   const [automatic, setAutomatic] = useState(true);
   const stage = useMemo(() => new Presentation(presenter, automatic), [presenter, automatic]);
   const [third, setThird] = useState(false);
+  const [preset, setPreset] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    return query.has('equation') ? 'equation' : query.has('table') ? 'table' : 'free';
+  });
+  const compare = preset !== 'free';
+  const [cells, setCells] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const stopCircle = () => setPlaying(false);
+  const hasTable = /^\s*\|.+\|/m.test(state.source);
   const [pointers, setPointers] = useState(true);
   const [split, setSplit] = useState(50);
   const people = state.writers.slice(0, third ? 3 : 2);
@@ -241,30 +336,79 @@ function Demo() {
             <option value="opt-in">Click to follow</option>
           </select>
         </label>
+        <label>
+          Layout{' '}
+          <select
+            value={preset}
+            onChange={(event) => {
+              if (presenter === 2) setPresenter(0);
+              setThird(false);
+              setPreset(event.target.value);
+              stopCircle();
+            }}
+          >
+            <option value="free">Custom</option>
+            <option value="table" disabled={!hasTable}>
+              Table · 30% / 60%
+            </option>
+            <option value="equation" disabled={!state.source.includes('$')}>
+              Equation · 30% / 60%
+            </option>
+          </select>
+        </label>
+        {preset === 'table' && (
+          <button aria-pressed={playing} disabled={!pointers} onClick={() => setPlaying(!playing)}>
+            {playing ? <Pause size={15} /> : <Play size={15} />} {playing ? 'Stop circle' : 'Circle table'}
+          </button>
+        )}
+        {!compare && (
+          <button
+            aria-pressed={third}
+            onClick={() => {
+              if (presenter === 2) setPresenter(0);
+              setThird(!third);
+            }}
+          >
+            <UserPlus size={16} />
+            {third ? 'Hide third view' : 'Add third view'}
+          </button>
+        )}
         <button
-          aria-pressed={third}
+          aria-pressed={pointers}
           onClick={() => {
-            if (presenter === 2) setPresenter(0);
-            setThird(!third);
+            stopCircle();
+            setPointers(!pointers);
           }}
         >
-          <UserPlus size={16} />
-          {third ? 'Hide third view' : 'Add third view'}
-        </button>
-        <button aria-pressed={pointers} onClick={() => setPointers(!pointers)}>
           <MousePointer2 size={16} />
           Pointers
         </button>
-        {!third && (
+        {preset === 'table' && (
+          <label>
+            Anchor{' '}
+            <select value={cells ? 'cells' : 'table'} onChange={(event) => setCells(event.target.value === 'cells')}>
+              <option value="table">Whole table</option>
+              <option value="cells">Cells</option>
+            </select>
+          </label>
+        )}
+        <SmoothingControl enabled={pointers} />
+        {!third && !compare && (
           <label className="split">
             Pane width
-            <input type="range" min="32" max="68" value={split} onChange={(e) => setSplit(Number(e.target.value))} />
+            <input type="range" min="30" max="70" value={split} onChange={(e) => setSplit(Number(e.target.value))} />
           </label>
         )}
       </div>
       <div
-        className="participants"
-        style={{ gridTemplateColumns: third ? 'repeat(3, minmax(0,1fr))' : split + 'fr ' + (100 - split) + 'fr' }}
+        className={compare ? 'participants compare' : 'participants'}
+        style={{
+          gridTemplateColumns: compare
+            ? '30% 60%'
+            : third
+              ? 'repeat(3, minmax(0,1fr))'
+              : split + 'fr ' + (100 - split) + 'fr',
+        }}
       >
         {people.map((w) => (
           <Participant
@@ -272,13 +416,19 @@ function Demo() {
             draft={room[w.id]!}
             stage={stage}
             pointers={pointers}
-            layout={third ? 'thirds' : String(split)}
+            layout={compare ? preset : third ? 'thirds' : String(split)}
+            cells={cells}
+            playing={playing}
+            stopCircle={stopCircle}
           />
         ))}
       </div>
       <p className="hint">
-        Scroll, point or type in the presenting pane. Scrolling or editing a follower pauses its view. Edits stay in
-        this tab.
+        {preset === 'equation'
+          ? 'Point at a symbol or a fraction. Change the text size in either pane to compare.'
+          : compare
+            ? 'Choose Whole table for gestures or Cells to point at individual values.'
+            : 'Scroll, point or type in the presenting pane. Scrolling or editing a follower pauses its view. Edits stay in this tab.'}
       </p>
     </main>
   );
