@@ -2,6 +2,7 @@
   pointer-events: none;
 }
 .cm-writerPointers > div {
+  position: absolute;
   left: 0;
   top: 0;
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 20%));
@@ -12,12 +13,12 @@
   width: 14px;
   height: 17px;
   background: currentColor;
-  clip-path: polygon(0 0, 100% 65%, 54% 66%, 26% 100%);
+  clip-path: polygon(0 0, 100% 57%, 57% 59%, 77% 91%, 57% 100%, 36% 67%, 8% 89%);
 }
 .cm-writerPointers bdi {
   position: absolute;
   top: var(--label-offset);
-  left: 10px;
+  left: 12px;
   box-sizing: border-box;
   border-radius: 2px 6px 6px;
   padding: 2px 6px;
@@ -36,7 +37,7 @@
 }
 .cm-writerPointers .flip bdi {
   left: auto;
-  right: 10px;
+  right: 12px;
   border-radius: 6px 2px 6px 6px;
 }
 @media (prefers-reduced-motion: no-preference) {

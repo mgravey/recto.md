@@ -14,7 +14,10 @@
     grid-template-columns: 0 minmax(0, 1fr) 320px;
   }
 }
-.together .together-writers .together-invites button,
+.together .together-writers .together-invites button.icon-action {
+  width: 28px;
+  min-height: 28px;
+}
 .together .together-writers .end-session {
   min-height: 28px;
   padding: 4px 8px;
@@ -54,19 +57,6 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.shared-image-picker > div {
-  max-height: 170px;
-  overflow: auto;
-  margin-block: 6px;
-}
-.shared-image-picker > div label {
-  font-size: 13px;
-  font-weight: 400;
-}
-.shared-image-picker input {
-  accent-color: var(--accent);
-}
-
 @media (max-width: 680px) {
   .live-workspace.files-open .files-panel {
     transform: none;

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { element, mountUi } from '../../test/ui-test-utils.js';
 import { SharedDraft } from './draft.js';
+import { cursor, updatePresence, writer } from './draft-presence.js';
 import { SharedEditor } from './editor-test-utils.js';
 
 let draft: SharedDraft;
@@ -22,11 +23,98 @@ beforeEach(() => {
 
 afterEach(() => {
   draft.dispose();
+  Reflect.deleteProperty(document, 'elementFromPoint');
   Reflect.deleteProperty(Range.prototype, 'getClientRects');
   Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('sends motion within a single character in one awareness update and projects it at the reader’s scale', () => {
+  const { view } = editor();
+  vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 2, assoc: 1 });
+  const caret = vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect(30, 10, 0, 20));
+  const update = vi.fn();
+  const { awareness } = draft;
+  awareness.on('update', update);
+  const point = (x: number, y: number) => {
+    view.contentDOM.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y }));
+    vi.advanceTimersByTime(50);
+  };
+  point(30, 20);
+  expect(awareness.getLocalState()?.pointerDetail).toEqual({ kind: 'text', x: 0, y: 0 });
+  point(32, 25);
+  point(32, 25);
+  expect(update).toHaveBeenCalledTimes(2);
+  const message = cursor(1, awareness.getLocalState());
+  expect(message.pointerDetail).toEqual({ kind: 'text', x: 0.1, y: 0.25 });
+  caret.mockReturnValue(new DOMRect(60, 30, 0, 40));
+  updatePresence(awareness, writer(1, 'Anna'), message);
+  vi.advanceTimersByTime(50);
+  expect(element(view.dom, '.cm-writerPointers > div').style.transform).toBe('translate(64px, 60px)');
+  view.contentDOM.dispatchEvent(new PointerEvent('pointerleave'));
+  expect(awareness.getLocalState()).toMatchObject({ pointer: null, pointerDetail: null });
+});
+
+it('retains the document anchor when detail is malformed and only forwards accepted fields', () => {
+  const pointer = Y.createRelativePositionFromTypeIndex(draft.text, 2);
+  const send = (pointerDetail: unknown) =>
+    updatePresence(draft.awareness, writer(1, 'Anna'), { pointer, pointerDetail });
+  for (const invalid of [
+    { kind: 'text', x: 129, y: 0 },
+    { kind: 'text', x: 1, y: -0.51 },
+    { kind: 'image', x: -0.1, y: 0 },
+    { kind: 'image', x: 0, y: 1.1 },
+    { kind: 'image', x: NaN, y: 0 },
+    { kind: 'screen', x: 1, y: 0 },
+    { kind: 'text', x: '1', y: 0 },
+    null,
+    undefined,
+  ]) {
+    expect(send(invalid)).toMatchObject({ pointer, pointerDetail: null });
+  }
+  const detail = { kind: 'image', x: 0.2, y: 0.8 };
+  const accepted = send({ ...detail, extra: 'unexpected' });
+  expect(cursor(1, accepted).pointerDetail).toEqual(detail);
+  expect(updatePresence(draft.awareness, writer(1, 'Anna'), { pointerDetail: detail }).pointerDetail).toBeNull();
+});
+
+it('projects approved image positions relative to the local widget and ignores private images and overlays', () => {
+  draft.text.insert(draft.text.length, '\n\n![Plot](plot.png)\n\n![Private](note.png)');
+  vi.spyOn(draft.images, 'getSnapshot').mockReturnValue([{ path: 'plot.png', content: '' }]);
+  const dependencies = [
+    { path: 'plot.png', content: '', objectUrl: 'blob:approved' },
+    { path: 'note.png', content: '', objectUrl: 'blob:private' },
+  ];
+  const { host } = mountUi(createElement(SharedEditor, { draft, locked: false, visual: true, dependencies }));
+  const view = EditorView.findFromDOM(element(host, '.shared-visual .cm-editor'))!;
+  const image = element(view.dom, 'img[alt=Plot]');
+  const privateImage = element(view.dom, 'img[alt=Private]');
+  const hit = vi.fn(() => image);
+  Object.defineProperty(document, 'elementFromPoint', { value: hit, configurable: true });
+  const rect = vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 200, 80));
+  vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect(10, 20, 0, 80));
+  const move = () => {
+    view.contentDOM.dispatchEvent(new PointerEvent('pointermove', { clientX: 60, clientY: 80 }));
+    vi.advanceTimersByTime(50);
+  };
+  move();
+  const message = cursor(1, draft.awareness.getLocalState());
+  expect(message.pointerDetail).toEqual({ kind: 'image', x: 0.25, y: 0.75 });
+  expect(Y.createAbsolutePositionFromRelativePosition(message.pointer, draft.doc)?.index).toBe(
+    draft.text.toString().indexOf('![Plot]'),
+  );
+  rect.mockReturnValue(new DOMRect(15, 25, 100, 40));
+  updatePresence(draft.awareness, writer(1, 'Anna'), message);
+  vi.advanceTimersByTime(50);
+  expect(element(view.dom, '.cm-writerPointers > div').style.transform).toBe('translate(40px, 55px)');
+  hit.mockReturnValue(privateImage);
+  move();
+  expect(draft.awareness.getLocalState()).toMatchObject({ pointer: null, pointerDetail: null });
+  hit.mockReturnValue(document.body);
+  move();
+  expect(draft.awareness.getLocalState()?.pointer).toBeNull();
 });
 
 function editor() {

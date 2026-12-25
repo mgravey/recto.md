@@ -4,7 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { EditorView } from '@codemirror/view';
 import { getSearchQuery } from '@codemirror/search';
-import { workspacePath } from '@recto/core';
+import { workspacePath, type SourceRange } from '@recto/core';
 import { DocumentSession } from '@recto/document';
 import type { ScrollState } from '../hooks/scroll-store.js';
 import { defaultSettings } from '@recto/settings';
@@ -42,8 +42,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function editor(locked = false, visual = false, visualAnchor?: number) {
-  act(() => root.render(createElement(SharedEditor, { draft, locked, visual, visualAnchor })));
+function editor(locked = false, visual = false, visualSelection?: SourceRange) {
+  act(() => root.render(createElement(SharedEditor, { draft, locked, visual, visualSelection })));
   return EditorView.findFromDOM(container.querySelector<HTMLElement>('.cm-editor')!)!;
 }
 
@@ -104,10 +104,10 @@ describe('SharedEditor', () => {
     expect(visualEditor().state.doc.eq(source.state.doc)).toBe(true);
   });
 
-  it('starts editing at a preview offset and applies pause, history and size guards to Visual', () => {
-    const source = editor(false, true, 5);
+  it('carries a rendered selection into Visual and applies pause, history and size guards', () => {
+    const source = editor(false, true, { from: 4, to: 5 });
     const visual = visualEditor();
-    expect(visual.state.selection.main.head).toBe(5);
+    expect(visual.state.selection.main).toMatchObject({ anchor: 4, head: 5 });
     expect(document.activeElement).toBe(visual.contentDOM);
     const paste = 'x'.repeat(MAX_SOURCE - visual.state.doc.length);
     visual.dispatch({ changes: { from: 0, insert: paste }, userEvent: 'input.paste' });

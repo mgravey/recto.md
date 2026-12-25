@@ -2,34 +2,78 @@ import { EditorSelection } from '@codemirror/state';
 import { layer, RectangleMarker, type EditorView, type LayerMarker } from '@codemirror/view';
 import * as Y from 'yjs';
 import { MAX_WRITERS, type SharedDraft } from './draft.js';
+import type { PointerDetail } from './draft-presence.js';
+import { approvedImages } from './visual-images.js';
 import './pointers.css';
 
-// Only a document anchor leaves the browser. The receiving editor resolves it
-// against its own text, line wrapping and scroll position.
-function trackPointer(view: EditorView, draft: SharedDraft) {
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface PointerHit {
+  pos: number;
+  assoc: number;
+  detail?: PointerDetail | undefined;
+}
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+export function textPointerDetail(
+  point: Point,
+  box: { left: number; top: number; bottom: number },
+): PointerDetail | undefined {
+  const height = box.bottom - box.top;
+  if (height <= 0) return;
+  return {
+    kind: 'text',
+    x: clamp((point.x - box.left) / height, -128, 128),
+    y: clamp((point.y - box.top) / height - 0.5, -0.5, 0.5),
+  };
+}
+
+// Each pane owns its last published anchor. The other writers receive only
+// document-relative geometry, independent of window position and zoom.
+export function trackPointer(
+  draft: SharedDraft,
+  surface: HTMLElement,
+  scroll: HTMLElement,
+  locate: (point: Point) => PointerHit | undefined | null,
+): () => void {
   const { awareness } = draft;
+  const doc = surface.ownerDocument;
   let pending: number | undefined;
   let idle: number | undefined;
-  let coords: { x: number; y: number };
+  let coords: Point;
   let published: Y.RelativePosition | undefined;
   function clear() {
     window.clearTimeout(pending);
     window.clearTimeout(idle);
     pending = idle = undefined;
     // Scrolling or closing the other pane must not erase the active pointer.
-    if (published && awareness.getLocalState()?.pointer === published) awareness.setLocalStateField('pointer', null);
+    const state = awareness.getLocalState();
+    if (published && state?.pointer === published)
+      awareness.setLocalState({ ...state, pointer: null, pointerDetail: null });
     published = undefined;
   }
   function publish() {
     pending = undefined;
     const { paused, finished } = draft.getSnapshot();
-    if (paused || finished || document.hidden) return clear();
-    const hit = view.posAndSideAtCoords(coords);
-    if (!hit) return clear();
+    const state = awareness.getLocalState();
+    if (paused || finished || doc.hidden || !state) return clear();
+    const hit = locate(coords);
+    if (!hit || !Number.isInteger(hit.pos) || hit.pos < 0 || hit.pos > draft.text.length) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
-    if (!published || !Y.compareRelativePositions(awareness.getLocalState()?.pointer ?? null, next)) {
+    const detail = hit.detail;
+    if (
+      state.pointer !== published ||
+      !Y.compareRelativePositions(state.pointer ?? null, next) ||
+      detail?.kind !== state.pointerDetail?.kind ||
+      detail?.x !== state.pointerDetail?.x ||
+      detail?.y !== state.pointerDetail?.y
+    ) {
       published = next;
-      awareness.setLocalStateField('pointer', next);
+      awareness.setLocalState({ ...state, pointer: next, pointerDetail: detail ?? null });
     }
     window.clearTimeout(idle);
     idle = window.setTimeout(clear, 3000);
@@ -41,12 +85,12 @@ function trackPointer(view: EditorView, draft: SharedDraft) {
   }
   const controller = new AbortController();
   const options = { signal: controller.signal };
-  view.contentDOM.addEventListener('pointermove', move, options);
-  view.contentDOM.addEventListener('pointerleave', clear, options);
-  view.contentDOM.addEventListener('pointercancel', clear, options);
-  view.scrollDOM.addEventListener('scroll', clear, options);
-  window.addEventListener('blur', clear, options);
-  document.addEventListener('visibilitychange', clear, options);
+  surface.addEventListener('pointermove', move, options);
+  surface.addEventListener('pointerleave', clear, options);
+  surface.addEventListener('pointercancel', clear, options);
+  scroll.addEventListener('scroll', clear, options);
+  doc.defaultView?.addEventListener('blur', clear, options);
+  doc.addEventListener('visibilitychange', clear, options);
   return () => {
     controller.abort();
     clear();
@@ -57,7 +101,7 @@ function trackPointer(view: EditorView, draft: SharedDraft) {
 // multiple writers point at the same text, without shifting any arrow tips.
 const rows = Array.from({ length: MAX_WRITERS - 1 }, (_, i) => [13 + i * 22, -32 - i * 22]).flat();
 
-class Pointer implements LayerMarker {
+export class Pointer implements LayerMarker {
   constructor(
     readonly name: string,
     readonly color: string,
@@ -97,23 +141,93 @@ class Pointer implements LayerMarker {
   }
 }
 
+export function createPointerLayout(width: number, height: number) {
+  const labels: Point[] = [];
+  return (name: string, color: string, left: number, top: number) => {
+    if (width > 0) left = clamp(left, 0, width - 1);
+    if (height > 0) top = clamp(top, 0, height - 1);
+    const flip = left > width / 2 && left + 132 > width;
+    const x = left + (flip ? -128 : 12);
+    const offset =
+      rows.find((dy) => {
+        const y = top + dy;
+        return y >= 0 && y + 20 <= height && labels.every((p) => Math.abs(x - p.x) >= 118 || Math.abs(y - p.y) >= 22);
+      }) ?? 13;
+    labels.push({ x, y: top + offset });
+    return new Pointer(name, color, left, top, flip, offset);
+  };
+}
+
+function isSharedImage(view: EditorView, draft: SharedDraft, image: HTMLImageElement) {
+  // The host can see additional private figures in the same editor.
+  const urls = view.state.facet(approvedImages)[0];
+  return draft.images.getSnapshot().some(({ path }) => urls?.get(path) === image.src);
+}
+
+function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerHit | null {
+  const doc = view.dom.ownerDocument;
+  const target = doc.elementFromPoint?.(point.x, point.y);
+  // Pointer capture can deliver motion even after leaving the document.
+  if (typeof doc.elementFromPoint === 'function' && !view.contentDOM.contains(target)) return null;
+  if (target?.matches('img.cm-writerImage')) {
+    if (!isSharedImage(view, draft, target as HTMLImageElement)) return null;
+    const box = target.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    return {
+      pos: view.posAtDOM(target),
+      assoc: 1,
+      detail: {
+        kind: 'image',
+        x: clamp((point.x - box.left) / box.width, 0, 1),
+        y: clamp((point.y - box.top) / box.height, 0, 1),
+      },
+    };
+  }
+  const hit = view.posAndSideAtCoords(point);
+  if (!hit) return null;
+  const caret = view.coordsAtPos(hit.pos, hit.assoc);
+  return { pos: hit.pos, assoc: hit.assoc, detail: caret ? textPointerDetail(point, caret) : undefined };
+}
+
+function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePosition, detail: PointerDetail | null) {
+  const [caret] = RectangleMarker.forRange(view, '', EditorSelection.cursor(pos.index, pos.assoc));
+  if (!caret) return;
+  if (detail?.kind === 'image') {
+    for (const image of view.contentDOM.querySelectorAll<HTMLImageElement>('img.cm-writerImage')) {
+      if (view.posAtDOM(image) !== pos.index || !isSharedImage(view, draft, image)) continue;
+      const rect = image.getBoundingClientRect();
+      const origin = view.coordsAtPos(pos.index, pos.assoc < 0 ? -1 : 1);
+      if (!origin || !rect.width || !rect.height) break;
+      return {
+        x: caret.left + rect.left - origin.left + rect.width * detail.x,
+        y: caret.top + rect.top - origin.top + rect.height * detail.y,
+      };
+    }
+  }
+  const offset = detail?.kind === 'text' ? detail : undefined;
+  return {
+    x: caret.left + (offset?.x ?? 0) * caret.height,
+    y: caret.top + (0.5 + (offset?.y ?? 0)) * caret.height,
+  };
+}
+
 export function pointerLayer(draft: SharedDraft) {
   let stop: () => void;
   return layer({
     above: true,
     class: 'cm-writerPointers',
     mount: (_, view) => {
-      stop = trackPointer(view, draft);
+      stop = trackPointer(draft, view.contentDOM, view.scrollDOM, (point) => editorHit(view, draft, point));
     },
     destroy: () => stop(),
     // yCollab dispatches a transaction on remote awareness changes.
     update: (update) => update.viewportChanged || update.transactions.length > 0,
     markers(view) {
       const result: Pointer[] = [];
-      const labels: { x: number; y: number }[] = [];
       const width = view.scrollDOM.clientWidth * view.scaleX;
       const height = view.scrollDOM.scrollHeight * view.scaleY;
-      for (const [id, { user, pointer }] of draft.awareness.getStates()) {
+      const layout = createPointerLayout(width, height);
+      for (const [id, { user, pointer, pointerDetail }] of draft.awareness.getStates()) {
         if (id === draft.doc.clientID || !user || !pointer) continue;
         const pos = Y.createAbsolutePositionFromRelativePosition(pointer, draft.doc);
         if (
@@ -122,20 +236,8 @@ export function pointerLayer(draft: SharedDraft) {
           !view.visibleRanges.some((r) => r.from <= pos.index && r.to >= pos.index)
         )
           continue;
-        const [box] = RectangleMarker.forRange(view, '', EditorSelection.cursor(pos.index, pos.assoc));
-        if (!box) continue;
-        const flip = box.left > width / 2 && box.left + 132 > width;
-        const top = box.top + box.height / 2;
-        const x = box.left + (flip ? -126 : 10);
-        const offset =
-          rows.find((dy) => {
-            const y = top + dy;
-            return (
-              y >= 0 && y + 20 <= height && labels.every((p) => Math.abs(x - p.x) >= 118 || Math.abs(y - p.y) >= 22)
-            );
-          }) ?? 13;
-        labels.push({ x, y: top + offset });
-        result.push(new Pointer(user.name, user.color, box.left, top, flip, offset));
+        const point = editorPoint(view, draft, pos, pointerDetail);
+        if (point) result.push(layout(user.name, user.color, point.x, point.y));
       }
       return result;
     },

@@ -9,6 +9,7 @@
 .together-landing {
   height: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   overflow: auto;
   padding: clamp(12px, 4vw, 48px);
@@ -18,7 +19,7 @@
   width: min(100%, 560px);
   background: var(--surface-strong);
   border: 1px solid var(--line);
-  padding: clamp(20px, 4vw, 38px);
+  padding: clamp(16px, 4vw, 28px);
   border-radius: 14px;
   box-shadow: var(--shadow);
   color: var(--ink);
@@ -30,10 +31,13 @@
   gap: 10px;
   font-weight: 600;
   color: var(--accent);
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
-.together-card > header span {
+.together-card > header > span {
   color: var(--line-strong);
+}
+.together-card > header > .device-manager {
+  margin-left: auto;
 }
 .together-card :is(h1, h2),
 .together-alerts :is(h1, h2) {
@@ -43,23 +47,76 @@
   margin: 0 0 12px;
   letter-spacing: -0.03em;
 }
-.together-card h1 {
-  font-size: 28px;
-}
 .together-card p {
   margin: 12px 0;
 }
-.together-card .together-note {
+.together-note,
+.together-card summary span,
+.shared-image-picker small {
   color: var(--muted);
   font-size: 13px;
+  font-weight: 400;
 }
-.together-card details {
-  margin: 12px 0 18px;
+.together-card summary span {
+  margin-left: 6px;
 }
 .together-card summary {
+  padding: 8px 0;
   cursor: pointer;
   color: var(--accent);
   font-weight: 600;
+}
+.together-card summary:hover {
+  color: var(--accent-strong);
+}
+.together-card details[open] {
+  padding-bottom: 10px;
+}
+.together-card details p {
+  margin: 4px 0 8px;
+}
+.share-source,
+.shared-image-picker {
+  border-bottom: 1px solid var(--line);
+}
+.share-source {
+  border-top: 1px solid var(--line);
+}
+.shared-image-picker {
+  position: relative;
+}
+.shared-image-picker summary {
+  margin-right: 60px;
+}
+.shared-image-picker summary span {
+  white-space: nowrap;
+}
+.shared-image-picker details > div {
+  max-height: min(185px, 25vh);
+  overflow: auto;
+  margin-bottom: 6px;
+}
+.together-card .shared-image-picker label {
+  display: flex;
+  align-items: baseline;
+  padding: 3px 0;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.shared-image-picker details label {
+  font-weight: 400;
+}
+.together-card .shared-image-picker .all-images {
+  position: absolute;
+  top: 0;
+  right: 0;
+  align-items: center;
+  min-height: 38px;
+  padding-inline: 5px;
+}
+.together-card .writer-name {
+  margin-top: 16px;
 }
 .together-card pre {
   font:
@@ -98,13 +155,6 @@
   resize: vertical;
   min-height: 64px;
 }
-.together-card fieldset {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px;
-  margin: 18px 0;
-  min-width: 0;
-}
 .together-trust {
   margin: 14px 0;
 }
@@ -129,21 +179,40 @@
   margin-left: auto;
 }
 .together-card input[type='radio'],
+.together-card input[type='checkbox'],
 .together-trust input[type='checkbox'] {
   accent-color: var(--accent);
 }
-.together-card fieldset .together-actions {
+.together-card .share-recovery .together-actions {
   font-size: 12px;
   margin-top: 8px;
 }
+.share-recovery .together-actions label {
+  flex: 1;
+}
 .together-card .together-actions {
-  margin-top: 20px;
+  margin-top: 16px;
+}
+.share-actions {
+  justify-content: flex-end;
+}
+.share-actions > button:first-child:not(.primary, .icon-action) {
+  margin-right: auto;
 }
 .together-field {
-  margin: 18px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
 }
-.together-field .together-actions {
-  margin-top: 0;
+.together-pair .together-field textarea {
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  resize: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .together .together-actions {
   display: flex;
@@ -166,6 +235,14 @@
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
+}
+.together :is(.together-card, .together-alerts, .together-invites) button.icon-action {
+  padding: 0;
+  width: 36px;
+  min-height: 36px;
+  justify-content: center;
+  flex: none;
+  margin-right: 0;
 }
 .together
   :is(.together-card, .together-alerts, .together-invites)
@@ -304,10 +381,6 @@
   font-size: 17px;
   margin-bottom: 4px;
 }
-.together-alerts .together-field {
-  margin: 8px 0;
-}
-
 .together-alerts {
   background: var(--surface-strong);
   padding: 10px 18px;

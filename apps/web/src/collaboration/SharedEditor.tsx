@@ -74,7 +74,7 @@ interface Options {
   pointers?: boolean;
   showChanges?: boolean;
   visual?: boolean;
-  visualAnchor?: number | undefined;
+  visualSelection?: SourceRange | undefined;
   sourceProps: SourceProps;
   visualPosition?: ScrollState;
   onVisualScroll?(id: string, progress: number): void;
@@ -126,8 +126,16 @@ function createBinding(
       EditorView.domEventHandlers({
         // yCollab's own native history handler writes straight into Yjs.
         beforeinput: (_, editor) => readOnly(editor.state, draft),
-        blur: () => {
+        blur: (event, view) => {
           undoManager.stopCapturing();
+          // A completed selection can focus the comment composer immediately.
+          // Keep the passage visible to the other writers while typing the note.
+          if (
+            !view.state.selection.main.empty &&
+            event.relatedTarget instanceof Element &&
+            event.relatedTarget.closest('.comments-panel')
+          )
+            return;
           draft.awareness.setLocalStateField('cursor', null);
         },
         keyup: (event, view) => {
@@ -254,11 +262,12 @@ function createBinding(
       const block = getProps().blocks.find((block) => block.id === position.target);
       if (block) alignEditorScroll(visual, visualScroll, block, position.progress, position.alignment);
     },
-    editAt(offset: number) {
+    editAt(range: SourceRange) {
       if (!visual || readOnly(visual.state, draft)) return;
-      const anchor = Math.max(0, Math.min(offset, visual.state.doc.length));
+      const anchor = Math.max(0, Math.min(range.from, visual.state.doc.length));
+      const head = Math.max(anchor, Math.min(range.to, visual.state.doc.length));
       visual.focus();
-      visual.dispatch({ selection: { anchor }, scrollIntoView: true });
+      visual.dispatch({ selection: { anchor, head }, scrollIntoView: true });
     },
     destroy() {
       window.removeEventListener('keydown', historyKey);
@@ -274,7 +283,7 @@ export function useSharedEditors({
   pointers = true,
   showChanges = false,
   visual = false,
-  visualAnchor,
+  visualSelection,
   tools,
   onSelection,
   dependencies,
@@ -318,8 +327,8 @@ export function useSharedEditors({
     if (visual && visualPosition) editors.current?.follow(visualPosition);
   }, [draft, visual, visualPosition, sourceProps.blocks]);
   useEffect(() => {
-    if (visual && visualAnchor !== undefined) editors.current?.editAt(visualAnchor);
-  }, [draft, visual, visualAnchor]);
+    if (visual && visualSelection !== undefined) editors.current?.editAt(visualSelection);
+  }, [draft, visual, visualSelection]);
   return {
     source: (
       <SourceEditor

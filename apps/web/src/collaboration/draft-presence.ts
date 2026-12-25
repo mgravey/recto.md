@@ -10,6 +10,20 @@ export interface Writer {
   color: string;
 }
 
+// Text offsets are in local line heights from the caret's midpoint. Image
+// offsets are fractions of the approved preview, measured from its top left.
+export type PointerDetail = { kind: 'text' | 'image'; x: number; y: number };
+
+function readPointerDetail(value: unknown): PointerDetail | null {
+  if (!value || typeof value !== 'object' || !('kind' in value && 'x' in value && 'y' in value)) return null;
+  const { kind, x, y } = value;
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  // Rebuild these untrusted fields before the host forwards them to other writers.
+  if (kind === 'image' && x >= 0 && x <= 1 && y >= 0 && y <= 1) return { kind, x, y };
+  if (kind === 'text' && Math.abs(x) <= 128 && Math.abs(y) <= 0.5) return { kind, x, y };
+  return null;
+}
+
 export function writerName(input: string, fallback = 'Writer'): string {
   return (
     Array.from(input.replace(/[\p{Cc}\p{Cf}]/gu, '').trim())
@@ -93,10 +107,12 @@ export function updatePresence(awareness: Awareness, member: Writer, message: Re
   const added = !awareness.states.has(id);
   const anchor = position(message.anchor);
   const head = position(message.head);
+  const pointer = position(message.pointer) ?? null;
   const state = {
     user: user(member),
     cursor: anchor && head ? { anchor, head } : null,
-    pointer: position(message.pointer) ?? null,
+    pointer,
+    pointerDetail: pointer && readPointerDetail(message.pointerDetail),
   };
   awareness.states.set(id, state);
   awareness.meta.set(id, { clock: 0, lastUpdated: Date.now() });
@@ -106,5 +122,12 @@ export function updatePresence(awareness: Awareness, member: Writer, message: Re
 
 // Send only document-relative positions. The host derives identity from the link itself.
 export function cursor(id: number, state: ReturnType<Awareness['getLocalState']> | undefined) {
-  return { type: 'cursor', id, anchor: state?.cursor?.anchor, head: state?.cursor?.head, pointer: state?.pointer };
+  return {
+    type: 'cursor',
+    id,
+    anchor: state?.cursor?.anchor,
+    head: state?.cursor?.head,
+    pointer: state?.pointer,
+    pointerDetail: state?.pointer ? (readPointerDetail(state.pointerDetail) ?? undefined) : undefined,
+  };
 }

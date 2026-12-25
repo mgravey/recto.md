@@ -2,6 +2,9 @@
 
 ## Write together
 
+- Simplify invitations with icon buttons, hover labels and expandable image and privacy details.
+- Keep Rendered open when clicking or selecting text. Show each writer’s selection and named mouse pointer across all three views, including positions on shared figures.
+
 - Use the same editor layout, viewer controls and Settings panel for solo and shared writing. Live discussions now appear in the usual Comments panel and in the rendered margin. Earlier project threads stay private and read-only for the host.
 - Keep the workspace layout, editor controls, equation rendering, search, statistics and export while writing together. The host can privately consult project files, previous versions, earlier discussions, citations and Git status.
 - Comment on a passage or cursor position and reply together. Review new discussions with the draft and save them in the usual comment files.
@@ -14,7 +17,7 @@
 - Write together in one Markdown or Quarto file with up to eight people. The host approves a separate WebRTC connection for each guest, can remove individual guests and reviews each save.
 - Show a color-coded roster, selections, cursors and optional live mouse pointers to everyone. Reconnect one guest while the others continue editing.
 - Remember the last display name used to host or join a draft in this browser.
-- Edit the same shared draft from Source or Visual, with local undo, selections and pointers in both panes. Click rendered preview text to continue editing in Visual.
+- Edit the same shared draft from Source or Visual, with local undo, selections and pointers in both panes.
 - Send a private invitation or manual response through the device’s share sheet where supported. Copy stays available.
 - Recover local drafts from IndexedDB with a new invitation. External changes block project writes.
 - Pair manually on a static site, or deploy the optional Cloudflare Worker for one-link pairing and consent-based TURN over TLS.
