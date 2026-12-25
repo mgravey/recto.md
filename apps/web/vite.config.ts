@@ -69,7 +69,7 @@ export default defineConfig(({ command }) => {
       target: 'es2022',
       assetsInlineLimit: 0,
       rollupOptions: {
-        input: { index: 'index.html', join: 'join.html' },
+        input: { index: 'index.html', join: 'join.html', follow: 'follow.html' },
         output: {
           manualChunks(id: string) {
             if (/\/node_modules\/(?:react|react-dom|scheduler)\//.test(id)) return 'react';

@@ -190,6 +190,9 @@ function createBinding(
       (event.target as Element | null)?.closest?.('input, textarea, select, dialog')
     )
       return;
+    // A window can contain several independent writers in the follow demo.
+    const editor = (event.target as Element | null)?.closest?.('.cm-editor');
+    if (editor && editor !== source.dom && editor !== visual?.dom) return;
     const key = event.key.toLowerCase();
     if (key === 'z' || key === 'y') {
       event.preventDefault();

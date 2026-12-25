@@ -104,6 +104,30 @@ describe('SharedEditor', () => {
     expect(visualEditor().state.doc.eq(source.state.doc)).toBe(true);
   });
 
+  it('keeps undo local when two writers share a window', () => {
+    const other = new SharedDraft({
+      alias: 'B',
+      host: { source: 'two', path: 'doc.md', workspaceId: 'demo' },
+      memoryOnly: true,
+    });
+    const second = document.body.appendChild(document.createElement('div'));
+    const secondRoot = createRoot(second);
+    try {
+      const first = editor();
+      act(() => secondRoot.render(createElement(SharedEditor, { draft: other, locked: false })));
+      const guest = EditorView.findFromDOM(second.querySelector<HTMLElement>('.cm-editor')!)!;
+      first.dispatch({ changes: { from: 0, insert: 'Ada ' } });
+      guest.dispatch({ changes: { from: 0, insert: 'Ben ' } });
+      expect(shortcut(guest.contentDOM, 'z')).toBe(true);
+      expect(other.source()).toBe('two');
+      expect(draft.source()).toBe('Ada one\r\ntwo');
+    } finally {
+      act(() => secondRoot.unmount());
+      other.dispose();
+      second.remove();
+    }
+  });
+
   it('carries a rendered selection into Visual and applies pause, history and size guards', () => {
     const source = editor(false, true, { from: 4, to: 5 });
     const visual = visualEditor();

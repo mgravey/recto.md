@@ -166,3 +166,6 @@ webrtc_internals_dump*.gz
 .lighthouseci/
 /lighthouse-report*.html
 /lighthouse-report*.json
+
+# Local Playwright CLI sessions and follow demo captures
+/.playwright-cli/
