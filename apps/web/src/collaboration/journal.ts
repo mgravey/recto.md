@@ -1,3 +1,5 @@
+import type { CommentEntry } from './draft-comments.js';
+
 /** A single atomic Yjs checkpoint per writer, independent of ordinary workspace recovery.
  * The key contains no invitation, and only the host's record names a project. */
 export interface DraftRecord {
@@ -10,6 +12,7 @@ export interface DraftRecord {
   seed: string;
   state: Uint8Array;
   source: string;
+  comments?: readonly CommentEntry[];
   savedSource: string;
   savedDigest: string;
   updatedAt: number;

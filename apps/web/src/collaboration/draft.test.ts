@@ -567,3 +567,199 @@ describe('host-mediated group editing', () => {
     });
   });
 });
+
+describe('shared discussion', () => {
+  it('orders posts through the host, follows passages and points, and replays to new writers without changing source', async () => {
+    const [host, guest] = writers();
+    const third = make({ alias: 'Ben' });
+    connect(host, guest);
+    connect(host, third, 2);
+    await synced(host, guest, third);
+    const before = Y.encodeStateVector(host.doc);
+    await guest.addComment({ from: 6, to: 12 }, '  Scope?  ');
+    const thread = host.getSnapshot().comments[0]!;
+    expect(thread).toMatchObject({ exact: 'second', messages: [{ author: 'Ben', body: 'Scope?', saved: false }] });
+    await Promise.all([third.reply(thread.id, 'Agreed'), host.reply(thread.id, 'Good point')]);
+    await host.addComment({ from: 5, to: 5 }, 'Paragraph end');
+    const point = host.getSnapshot().comments[1]!;
+    expect(thread.messages).toHaveLength(1); // Frozen reviews never grow when replies arrive.
+    expect(Y.encodeStateVector(host.doc)).toEqual(before);
+    expect(host.source()).toBe(project.source);
+    const late = make({ alias: 'Dan' });
+    connect(host, late, 3);
+    const group = [host, guest, third, late];
+    await synced(...group);
+    const comments = host.getSnapshot().comments;
+    expect(comments[0]!.messages.map((m) => m.author)).toEqual(['Ben', 'Ada', 'Ben 2']);
+    const times = comments.flatMap((t) => t.messages.map((m) => m.createdAt));
+    expect(times).toEqual([...new Set(times)].sort());
+    for (const d of group) {
+      expect(d.getSnapshot()).toMatchObject({ comments, pendingComments: 4, saved: false, sourceSaved: true });
+      expect(d.commentRange(thread.id)).toEqual({ from: 6, to: 12 });
+      expect(d.commentRange(point.id)).toEqual({ from: 5, to: 5 });
+    }
+    third.text.insert(5, '!!');
+    third.text.insert(8, 'new ');
+    await synced(...group);
+    for (const d of group) {
+      expect(d.commentRange(point.id)).toEqual({ from: 5, to: 5 });
+      expect(d.commentRange(thread.id)).toEqual({ from: 12, to: 18 });
+    }
+    late.text.delete(12, 6);
+    await synced(...group);
+    for (const d of group) {
+      expect(d.commentRange(thread.id)).toBeUndefined();
+      expect(d.getSnapshot().comments[0]!.exact).toBe('second');
+    }
+  });
+
+  it('persists pending discussion separately from source checkpoints and acknowledges only reviewed messages', async () => {
+    const [host, guest] = writers();
+    connect(host, guest);
+    await synced(host, guest);
+    await host.addComment({ from: 0, to: 5 }, 'Review');
+    const thread = host.getSnapshot().comments[0]!;
+    await guest.reply(thread.id, 'Later');
+    await host.saved(host.source());
+    expect(host.getSnapshot().saved).toBe(false);
+    const first = thread.messages[0]!.id;
+    await guest.commentsSaved([first]);
+    expect(guest.getSnapshot().pendingComments).toBe(2);
+    await host.commentsSaved([first]);
+    for (const draft of [host, guest]) {
+      expect(draft.getSnapshot()).toMatchObject({ pendingComments: 1, saved: false });
+      expect(draft.getSnapshot().comments[0]!.messages.map((m) => m.saved)).toEqual([true, false]);
+      await draft.flush();
+    }
+    const records = await listDrafts();
+    host.dispose();
+    guest.dispose();
+    const resumed = make({ alias: 'Ada', host: project, recovered: records.find((r) => r.host) });
+    const rejoined = make({ alias: 'Ben', recovered: records.find((r) => !r.host) });
+    expect(resumed.getSnapshot()).toMatchObject({ saved: false, sourceSaved: true, pendingComments: 1 });
+    expect(rejoined.getSnapshot().comments).toEqual(resumed.getSnapshot().comments);
+    expect(resumed.commentRange(thread.id)).toEqual({ from: 0, to: 5 });
+    expect(rejoined.getSnapshot().canComment).toBe(false);
+    await resumed.reply(thread.id, 'Offline host');
+    connect(resumed, rejoined);
+    await synced(resumed, rejoined);
+    expect(rejoined.getSnapshot().comments).toEqual(resumed.getSnapshot().comments);
+    expect(rejoined.getSnapshot().comments[0]!.messages).toHaveLength(3);
+    const ids = resumed.getSnapshot().comments[0]!.messages.map((m) => m.id);
+    await resumed.commentsSaved(ids);
+    for (const draft of [resumed, rejoined]) {
+      expect(draft.getSnapshot()).toMatchObject({ saved: true, pendingComments: 0 });
+    }
+  });
+
+  it('includes in-flight posts at pause and rejects late, disconnected and finished submissions', async () => {
+    const [host, guest] = writers();
+    await expect(guest.addComment({ from: 0, to: 0 }, 'Offline')).rejects.toThrow('unavailable');
+    const [, fromGuest] = connect(host, guest);
+    const observer = make({ alias: 'Cam' });
+    const [, fromObserver] = connect(host, observer, 2);
+    await synced(host, guest, observer);
+    fromGuest.bufferedAmount = 400000;
+    const pending = guest.addComment({ from: 1, to: 3 }, 'In flight');
+    expect(guest.getSnapshot()).toMatchObject({ synced: false, saved: false, canComment: false });
+    host.pause(true);
+    await vi.waitFor(() => expect(guest.getSnapshot().paused).toBe(true));
+    await synced(observer);
+    fromObserver.bufferedAmount = 400000;
+    fromGuest.bufferedAmount = 0;
+    fromGuest.onbufferedamountlow?.();
+    await pending;
+    await synced(guest);
+    expect(observer.getSnapshot().pendingComments).toBe(1);
+    expect(host.getSnapshot().synced).toBe(false); // The observer has only acknowledged the pause.
+    fromObserver.bufferedAmount = 0;
+    fromObserver.onbufferedamountlow?.();
+    await synced(host, guest, observer);
+    expect(host.getSnapshot().pendingComments).toBe(1);
+    const thread = host.getSnapshot().comments[0]!;
+    await expect(host.reply(thread.id, 'Paused')).rejects.toThrow('unavailable');
+    await expect(guest.reply(thread.id, 'Paused')).rejects.toThrow('unavailable');
+    host.pause(false);
+    await synced(host, guest);
+    fromGuest.bufferedAmount = 400000;
+    const lost = guest.reply(thread.id, 'Network outage');
+    guest.disconnect();
+    await expect(lost).rejects.toThrow('Connection lost');
+    host.end();
+    await expect(host.reply(thread.id, 'Ended')).rejects.toThrow('unavailable');
+    expect(host.getSnapshot().pendingComments).toBe(1);
+  });
+
+  it('limits requests and ignores all guest claims of author, thread identity, time and save status', async () => {
+    const [host, guest] = writers();
+    const [, fromGuest] = connect(host, guest);
+    await synced(host, guest);
+    await expect(guest.reply(crypto.randomUUID(), 'Other thread')).rejects.toThrow('not in this draft');
+    await expect(guest.addComment({ from: 2, to: 1 }, 'Reversed')).rejects.toThrow('range');
+    await expect(guest.addComment({ from: 0, to: 0 }, ' ')).rejects.toThrow('1,000');
+    await expect(guest.addComment({ from: 0, to: 0 }, 'a'.repeat(1001))).rejects.toThrow('1,000');
+    const spoof = { id: crypto.randomUUID(), author: 'Ada', createdAt: '2021-01-01T00:00:00.000Z', saved: true };
+    const send = fromGuest.send.bind(fromGuest);
+    for (const target of ['../../paper.qmd', spoof.id, { start: { client: -1, clock: 1 } }]) {
+      fromGuest.send = (data) =>
+        send(typeof data === 'string' ? JSON.stringify({ ...JSON.parse(data), target }) : data);
+      await expect(guest.addComment({ from: 0, to: 1 }, 'Spoofed')).rejects.toThrow('not accepted');
+      expect(host.getSnapshot().comments).toHaveLength(0);
+    }
+    fromGuest.send = (data) =>
+      send(typeof data === 'string' ? JSON.stringify({ ...JSON.parse(data), ...spoof }) : data);
+    await guest.addComment({ from: 0, to: 0 }, 'New comment');
+    fromGuest.send = send;
+    const thread = host.getSnapshot().comments[0]!;
+    expect(thread.id).not.toBe(spoof.id);
+    expect(thread.createdAt).not.toBe(spoof.createdAt);
+    expect(thread.messages[0]).toMatchObject({ author: 'Ben', saved: false });
+    expect(thread.messages[0]!.id).not.toBe(spoof.id);
+    expect(host.commentRange(thread.id)).toEqual({ from: 0, to: 0 });
+    fromGuest.send(JSON.stringify({ type: 'commentsSaved', ids: [thread.messages[0]!.id] }));
+    await vi.waitFor(() => expect(host.getSnapshot().connected).toBe(false));
+    expect(host.getSnapshot().pendingComments).toBe(1);
+  });
+
+  it('bounds excerpts, selectors and discussion size, and keeps Unicode valid across replay and save receipts', async () => {
+    const source = 'X'.repeat(119) + '🌊' + 'y'.repeat(4050);
+    const host = make({ alias: 'A\uDC00', host: { ...project, source } });
+    await expect(host.addComment({ from: 0, to: 4097 }, 'Too long')).rejects.toThrow('4,096');
+    await expect(host.addComment({ from: 0, to: 120 }, 'Split pair')).rejects.toThrow('between characters');
+    await host.addComment({ from: 0, to: 4096 }, 'Broken \uD800 and intact 🌊');
+    const thread = host.getSnapshot().comments[0]!;
+    expect(thread.exact).toBe('X'.repeat(119));
+    expect(thread.messages[0]).toMatchObject({ author: 'A�', body: 'Broken � and intact 🌊' });
+    host.text.insert(1, 'x');
+    expect(host.commentRange(thread.id)).toBeUndefined();
+    for (let i = 1; i < 256; i++) await host.reply(thread.id, 'Reply ' + i);
+    await expect(host.reply(thread.id, 'Extra')).rejects.toThrow('unavailable');
+    const guest = make({ alias: 'Ben' });
+    const [wire] = connect(host, guest);
+    await synced(host, guest);
+    expect(guest.getSnapshot()).toMatchObject({ pendingComments: 256, canComment: false });
+    expect(guest.getSnapshot().comments).toEqual(host.getSnapshot().comments);
+    await host.commentsSaved(host.getSnapshot().comments[0]!.messages.map((m) => m.id));
+    expect(guest.getSnapshot().pendingComments).toBe(0);
+    expect(wire.frames.every((frame) => typeof frame !== 'string' || frame.length <= 8192)).toBe(true);
+  });
+
+  it('does not send comment frames to a writer without negotiated support', async () => {
+    const [host, guest] = writers();
+    await host.addComment({ from: 0, to: 0 }, 'New client only');
+    const links = connect(host, guest);
+    for (const link of links) {
+      const send = link.send.bind(link);
+      link.send = (data) => send(typeof data === 'string' ? data.replace('"comments":1', '"comments":0') : data);
+    }
+    await synced(host, guest);
+    expect(host.getSnapshot().canComment).toBe(true);
+    await host.addComment({ from: 0, to: 0 }, 'Still private');
+    expect(guest.getSnapshot()).toMatchObject({ comments: [], canComment: false });
+    expect(links[0].frames.join('')).not.toContain('New client only');
+    expect(links[0].frames.join('')).not.toContain('Still private');
+    guest.text.insert(0, 'Legacy ');
+    await synced(host, guest);
+    expect(host.source()).toBe('Legacy ' + project.source);
+  });
+});

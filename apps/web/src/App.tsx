@@ -104,6 +104,7 @@ import { useReview } from './hooks/useReview.js';
 import { useDocumentHistory, isHistoryShortcut } from './hooks/useDocumentHistory.js';
 import { useHistoryPreview } from './hooks/useHistoryPreview.js';
 import type { HostDocument } from './collaboration/Collaboration.js';
+import { persistReviewComments } from './collaboration/review-comments.js';
 
 const Collaboration = lazy(() => import('./collaboration/Collaboration.js'));
 
@@ -1427,7 +1428,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
 
   const startSharing = async () => {
     const workspaceId = workspaceIdRef.current;
-    if (!workspaceId || !session) {
+    if (!workspaceId || !session || !workspace || !commentStore) {
       setNotice('Reopen the project with browser storage available to write together.');
       return;
     }
@@ -1458,6 +1459,30 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
         path: saved.path,
         workspaceId,
         source: saved.source,
+        project: {
+          name: rootName,
+          entries,
+          gitStatus,
+          branch: repo.currentBranch,
+          history: documentHistory.tree,
+          threads: comments?.threads ?? [],
+          citations,
+          workspace,
+          settings,
+        },
+        async saveComments(source, threads) {
+          if (
+            workspaceId !== workspaceIdRef.current ||
+            session !== activeSession.current ||
+            session.snapshot().source !== source ||
+            session.snapshot().revision !== revision
+          )
+            throw new Error('The saved document changed. Review the project before saving comments.');
+          const commit = git ? ((await git.history(1).catch(() => []))[0]?.oid ?? null) : null;
+          const loaded = await persistReviewComments(commentStore, saved.path, source, threads, commit);
+          commentState.adopt(loaded.threads, [], loaded.broken, saved.path);
+          repo.refreshStatus();
+        },
         async save(source) {
           if (workspaceId !== workspaceIdRef.current || session !== activeSession.current)
             throw new Error('The original project is no longer open.');

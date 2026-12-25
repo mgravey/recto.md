@@ -1,12 +1,12 @@
-/** Ordered RTC data channel. Only the application protocol's vector and update
- * packets are split. A slow or interrupted peer resyncs from Yjs, never an
- * unlimited outgoing queue. */
+/** Ordered RTC data channel. A slow or interrupted peer resyncs from Yjs,
+ * never an unlimited outgoing queue. Images have lower priority than edits. */
 const CHUNK = 8192;
 const HIGH_WATER = 256 * 1024;
 const MAX_UPDATE = 8 * 1024 * 1024;
 const MORE = 128;
 export const VECTOR = 1;
 export const UPDATE = 2;
+export const IMAGE = 3;
 
 export class DraftChannel {
   private queue: (string | ArrayBuffer)[] = [];
@@ -15,6 +15,7 @@ export class DraftChannel {
   private partBytes = 0;
   private partKind = 0;
   private closed = false;
+  private images: Uint8Array | undefined;
 
   constructor(
     private readonly rtc: RTCDataChannel,
@@ -25,7 +26,7 @@ export class DraftChannel {
   ) {
     rtc.binaryType = 'arraybuffer';
     rtc.bufferedAmountLowThreshold = HIGH_WATER / 2;
-    rtc.onbufferedamountlow = this.drain;
+    rtc.onbufferedamountlow = () => this.drain();
     rtc.onmessage = ({ data }) => {
       try {
         this.receive(data);
@@ -51,6 +52,10 @@ export class DraftChannel {
     const header = new Uint8Array(data)[0]!;
     const kind = header & ~MORE;
     const body = new Uint8Array(data, 1);
+    if (header === IMAGE && !this.parts.length) {
+      this.binary(IMAGE, body);
+      return;
+    }
     if (
       (kind !== VECTOR && kind !== UPDATE) ||
       (this.parts.length && this.partKind !== kind) ||
@@ -100,6 +105,14 @@ export class DraftChannel {
     }
   }
 
+  /** All guests borrow slices of the same bundle. Keep it out of the editor
+   * queue, including when a slow guest is still receiving the initial text. */
+  sendImages(bytes: Uint8Array) {
+    if (this.closed) return;
+    this.images = bytes;
+    queueMicrotask(this.drain);
+  }
+
   private enqueue(frame: string | ArrayBuffer) {
     if (this.closed) return;
     this.queued += size(frame);
@@ -108,16 +121,25 @@ export class DraftChannel {
       return;
     }
     this.queue.push(frame);
-    this.drain();
+    this.drain(false);
   }
 
-  private drain = () => {
+  private drain = (includeImages = true) => {
     try {
       while (this.queue.length && this.rtc.bufferedAmount <= HIGH_WATER) {
         const frame = this.queue.shift()!;
         this.queued -= size(frame);
         if (typeof frame === 'string') this.rtc.send(frame);
         else this.rtc.send(frame);
+      }
+      // Never interrupt a multipart update, or an author + update pair.
+      while (includeImages && this.images?.length && this.rtc.bufferedAmount <= HIGH_WATER) {
+        const part = this.images.subarray(0, CHUNK - 1);
+        const frame = new Uint8Array(1 + part.length);
+        frame[0] = IMAGE;
+        frame.set(part, 1);
+        this.images = part.length === this.images.length ? undefined : this.images.subarray(part.length);
+        this.rtc.send(frame.buffer);
       }
     } catch {
       this.onClose();
@@ -132,6 +154,7 @@ export class DraftChannel {
     this.rtc.close();
     this.queue = [];
     this.parts = [];
+    this.images = undefined;
   }
 }
 

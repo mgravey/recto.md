@@ -28,7 +28,9 @@ Finish with the [checklist](#10-checklist-before-you-finish).
   history. Only an explicit push publishes the committed changes as one provider commit. The folder agent channel
   is unavailable for browser copies. To work on disk, download the working files as a ZIP or use a native clone.
 - **Write together** shares one source document with up to seven guests. The host forwards edits to each guest,
-  reviews changes and saves to the project. The folder channel and
+  reviews changes and saves to the project. Shared drafts can include static previews of local Markdown images
+  selected before inviting guests. New image paths cannot request other files. Exports during sharing use approved
+  previews. Export from the normal project for original figures, bibliographies and templates. The folder channel and
   browser tools are suspended during sharing. Avoid external writes until the session ends, since a changed file blocks saving.
 - While a solo document is open, Recto checks it about once a second. If you change it and the person has no unsaved
   edits, the new text appears immediately and they can undo your change. **Show changes** on the reload notice
@@ -395,6 +397,10 @@ knitr::include_graphics("figures/trend.png")
 Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated. Write important numbers as text.
 
 ## 8. Review comments
+
+During **Write together**, participants see discussions created in the shared draft. Existing project threads stay
+private. The host saves new messages to the usual sidecars through **Review & save**. While sharing is active,
+leave those files alone. Comments and replies never need markers in the source.
 
 Unsent comments, edits and replies stay in the person's tab, separate for each workspace and file. They do not appear in
 sidecars or the `threads` tool. If Recto reports that the saved document changed while adding a comment, check

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { stripCommentMarkup } from '@recto/comments';
 import { isAbortError, workspacePath } from '@recto/core';
 import { DocumentSession, type DocumentSnapshot } from '@recto/document';
-import type { ExportFormat } from '@recto/export';
+import type { ExportFormat, ExportResource } from '@recto/export';
 import { quartoExportSource } from '@recto/rendering';
 import type { WorkspacePath } from '@recto/core';
 import type { GuardedWorkspace } from '@recto/workspace';
 import { collectDocumentResources } from '../document-resources.js';
+import { sharedExportImages } from '../collaboration/shared-image-resources.js';
 import { exportDownloadName } from '../export-filename.js';
 import type { WorkerExporter } from '../workers/export-client.js';
 import {
@@ -24,6 +25,7 @@ interface Options {
   /** Every path in the folder, used to find the saved images of QMD figure chunks. */
   readonly workspacePaths?: readonly string[];
   readonly justified: boolean;
+  readonly sharedImages?: readonly ExportResource[];
   /** BibTeX for looked-up doi:/arxiv: citations, exported as an extra bibliography. */
   readonly extraBibliography?: string | undefined;
   readonly setNotice: (notice: string | undefined) => void;
@@ -41,6 +43,7 @@ export function useExport({
   workspace,
   workspacePaths,
   justified,
+  sharedImages,
   extraBibliography,
   setNotice,
   onWorkspaceChanged,
@@ -120,7 +123,7 @@ export function useExport({
               signal: controller.signal,
               onProgress: (update) => setProgress(appExportProgress(format, update)),
             })
-          : [];
+          : await sharedExportImages(exportSnapshot.source, sharedImages ?? [], controller.signal);
         const result = await exporter.export(
           {
             format,

@@ -72,3 +72,31 @@
     border-top: 1px solid var(--line);
   }
 }
+
+.shared-paper .math-display {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding-block: 0.6em;
+  overflow-x: auto;
+}
+.shared-paper .math-display > :first-child {
+  margin-inline: auto;
+}
+.shared-visual .visual-equation {
+  cursor: text;
+  border-radius: 0.2em;
+}
+.shared-visual .visual-equation:hover {
+  background: var(--accent-soft);
+}
+.shared-visual .visual-equation.display {
+  display: inline-block;
+  vertical-align: middle;
+  width: 100%;
+  overflow-x: auto;
+  padding-block: 0.4em;
+}
+.shared-visual .cm-line.visual-equation-gap {
+  line-height: 0.35;
+}

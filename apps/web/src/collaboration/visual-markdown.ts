@@ -1,10 +1,73 @@
 import { defaultKeymap } from '@codemirror/commands';
+import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import type { Extension, Range } from '@codemirror/state';
 import { Decoration, dropCursor, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 import { findFrontmatter } from '@recto/metadata';
+import { mathLengthAt, renderMath } from '@recto/rendering';
+import DOMPurify from 'dompurify';
+import { mathAttributes, mathTags } from './shared-math.js';
+import { approvedImages, imageDecoration } from './visual-images.js';
 import { refreshChanges, trackedChanges } from './change-marks.js';
 import type { DraftMark } from './draft-changes.js';
+
+// Let the Markdown parser skip code spans, fences, escapes and link destinations.
+// TeX punctuation inside a formula must never become Markdown emphasis or links.
+const language = markdown({
+  extensions: {
+    defineNodes: ['Equation'],
+    parseInline: [
+      {
+        name: 'Equation',
+        parse(context, char, from) {
+          if (char !== 36) return -1;
+          const length = mathLengthAt(context.text, from - context.offset);
+          return length ? context.addElement(context.elt('Equation', from, from + length)) : -1;
+        },
+      },
+    ],
+  },
+});
+
+class Equation extends WidgetType {
+  constructor(
+    readonly tex: string,
+    readonly display: boolean,
+  ) {
+    super();
+  }
+
+  override eq(other: Equation) {
+    return this.tex === other.tex && this.display === other.display;
+  }
+
+  toDOM(view: EditorView) {
+    const span = view.dom.ownerDocument.createElement('span');
+    span.className = this.display ? 'visual-equation display' : 'visual-equation';
+    span.title = 'Edit equation';
+    try {
+      const fragment = DOMPurify.sanitize(renderMath(this.tex, this.display), {
+        RETURN_DOM_FRAGMENT: true,
+        ALLOWED_TAGS: mathTags,
+        ALLOWED_ATTR: mathAttributes,
+        ADD_FORBID_CONTENTS: ['annotation'],
+        ALLOW_ARIA_ATTR: false,
+        ALLOW_DATA_ATTR: false,
+      });
+      span.append(fragment);
+    } catch {
+      // Malformed input from a peer must never disable the rest of Visual.
+      span.textContent = this.tex;
+    }
+    span.addEventListener('click', () => {
+      if (view.state.readOnly) return;
+      const anchor = view.posAtDOM(span) + (this.display ? 2 : 1);
+      view.focus();
+      view.dispatch({ selection: { anchor }, scrollIntoView: true });
+    });
+    return span;
+  }
+}
 
 const bullet = new (class extends WidgetType {
   toDOM() {
@@ -38,7 +101,7 @@ function intersectsChange(marks: readonly DraftMark[], from: number, to: number)
 }
 
 // Decoration offsets stay in the shared Markdown, including for peer selections.
-// Never interpret HTML or create resources from another writer's text.
+// Only host-approved images can supply URLs. Never interpret document HTML.
 function format(view: EditorView) {
   const { state, hasFocus } = view;
   const { doc, selection } = state;
@@ -78,7 +141,33 @@ function format(view: EditorView) {
       enter(ref) {
         const { name, from, to } = ref;
         if (from < yamlEnd || from === to) return;
-        if (name === 'StrongEmphasis' || name === 'Emphasis' || name === 'InlineCode') {
+        if (name === 'Image') {
+          const url = ref.node.getChild('URL');
+          if (url && to <= doc.lineAt(from).to && to - from < 4096 && !touches(from, to)) {
+            const image = imageDecoration(state, from, url.from, url.to);
+            if (image) collapsed.push(image.range(from, to));
+          }
+          return false;
+        }
+        if (name === 'Equation') {
+          // A ViewPlugin cannot replace line breaks. Render once and hide the
+          // continuation text one line at a time, keeping source positions intact.
+          if (to - from > 4096 || touches(from, to)) return;
+          const display = doc.sliceString(from, from + 2) === '$$';
+          const edge = display ? 2 : 1;
+          const tex = doc.sliceString(from + edge, to - edge).trim();
+          if (!tex) return;
+          const widget = new Equation(tex, display);
+          for (let pos = from; pos < to;) {
+            const line = doc.lineAt(pos);
+            const end = Math.min(line.to, to);
+            if (end > pos) collapsed.push((pos === from ? Decoration.replace({ widget }) : hidden).range(pos, end));
+            if (pos > from && pos === line.from && end === line.to) {
+              decorations.push(Decoration.line({ class: 'visual-equation-gap' }).range(pos));
+            }
+            pos = line.to + 1;
+          }
+        } else if (name === 'StrongEmphasis' || name === 'Emphasis' || name === 'InlineCode') {
           decorations.push(inline[name].range(from, to));
         } else if (name === 'EmphasisMark' || (name === 'CodeMark' && ref.node.parent?.name === 'InlineCode')) {
           delimiter(from, to);
@@ -122,6 +211,7 @@ const renderedMarkdown = ViewPlugin.define(
         update.viewportChanged ||
         update.selectionSet ||
         update.focusChanged ||
+        update.state.facet(approvedImages) !== update.startState.facet(approvedImages) ||
         update.state.facet(trackedChanges) !== update.startState.facet(trackedChanges) ||
         update.transactions.some((tr) => tr.annotation(refreshChanges)) ||
         syntaxTree(update.state) !== syntaxTree(update.startState)
@@ -135,4 +225,4 @@ const renderedMarkdown = ViewPlugin.define(
   },
 );
 
-export const visualMarkdown: Extension = [keymap.of(defaultKeymap), dropCursor(), renderedMarkdown];
+export const visualMarkdown: Extension = [keymap.of(defaultKeymap), dropCursor(), language, renderedMarkdown];

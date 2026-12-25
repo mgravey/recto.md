@@ -345,9 +345,18 @@ function resolveCrossReferences(html: string, labels: ReadonlyMap<string, string
 const CODE_OR_LINK = String.raw`(?<!\x60)(?<ticks>\x60+)(?!\x60)[\s\S]*?(?<!\x60)\k<ticks>(?!\x60)|<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*>|\]\((?:<[^>\n]*>|[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S+|\b(?:https?|ftp):\/\/[^\s<>]+`;
 const CITATION_KEY = String.raw`[\p{L}\p{N}_](?:[\p{L}\p{N}_:.#%&+?~\/\-]*[\p{L}\p{N}_])?`;
 const IMAGE = String.raw`!\[(?<alt>(?:[^\[\]]|\[[^\]]*\])*)\]\((?<src><[^>]+>|[^\s)>]+)(?:\s+["'](?<title>[^"']*)["'])?\)\s*(?:\{(?<attrs>[^}]*)\})?`;
-const DISPLAY_MATH = String.raw`\$\$(?<display>[\s\S]+?)\$\$(?:\s*\{#(?<eqid>[\p{L}\p{N}_:.\-]+)\})?`;
+const DISPLAY_EXPRESSION = String.raw`\$\$(?<display>[\s\S]+?)\$\$`;
+const DISPLAY_MATH = String.raw`${DISPLAY_EXPRESSION}(?:\s*\{#(?<eqid>[\p{L}\p{N}_:.\-]+)\})?`;
 /** Pandoc tex_math_dollars: no space after the opening or before the closing `$`, and no digit right after it. */
 const INLINE_MATH = String.raw`(?<![\\$])\$(?![\s$])(?<math>[^$\n]*?[^\s\\$])\$(?!\d)`;
+const MATH_AT = new RegExp(`${DISPLAY_EXPRESSION}|${INLINE_MATH}`, 'uy');
+
+/** Match a dollar-delimited equation without consuming its optional Quarto label. */
+export function mathLengthAt(text: string, offset: number): number {
+  MATH_AT.lastIndex = offset;
+  return MATH_AT.exec(text)?.[0].length ?? 0;
+}
+
 /** A bracketed citation needs a word-initial `@key`; `[..](url)` and `[..][ref]` are links, not citations. */
 const BRACKET_CITATION = String.raw`\[(?<cites>[^\[\]]*?(?<![\p{L}\p{N}_])@${CITATION_KEY}[^\[\]]*)\](?![(\[])`;
 const TEXT_CITATION = String.raw`(?<![\p{L}\p{N}_\\@])@(?<key>${CITATION_KEY})`;
@@ -737,7 +746,7 @@ function renderTitleBlock(
   return { html: `<header class="mr-title-block">${parts.join('')}</header>`, citations: state.citations };
 }
 
-function renderMath(expression: string, displayMode: boolean): string {
+export function renderMath(expression: string, displayMode: boolean): string {
   return katex.renderToString(expression, { displayMode, output: 'mathml', throwOnError: false, strict: 'ignore' });
 }
 

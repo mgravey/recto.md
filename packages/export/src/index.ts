@@ -444,16 +444,10 @@ function yamlScalar(value: string): string {
 function resourceExtension(resource: ExportResource): string {
   const path = resource.path.split(/[?#]/, 1)[0] ?? '';
   const pathExtension = /\.[a-z0-9]{1,10}$/i.exec(path)?.[0]?.toLowerCase() ?? '';
-  if (
-    pathExtension &&
-    !(
-      (pathExtension === '.pdf' || pathExtension === '.svg') &&
-      resource.content instanceof Blob &&
-      resource.content.type.toLowerCase() === 'image/png'
-    )
-  ) {
-    return pathExtension;
-  }
+  // Rasterized figures and shared previews keep the original reference in
+  // Markdown. Pandoc's temporary filename must describe the actual bytes.
+  if (resource.content instanceof Blob && resource.content.type.toLowerCase() === 'image/png') return '.png';
+  if (pathExtension) return pathExtension;
   if (resource.content instanceof Blob) {
     const byType = (
       {
