@@ -5,7 +5,8 @@ import { fastHoverSourceAtPoint, renderedDomRanges, renderedPointGeometry } from
 import type { PairedPointerStore } from '../hooks/pointer-store.js';
 import type { SharedDraft } from './draft.js';
 import type { PointerDetail } from './draft-presence.js';
-import { createPointerLayout, textPointerDetail, trackPointer, type Pointer } from './pointers.js';
+import { createPointerLayout, textPointerDetail, trackPointer, type MovePointer, type Pointer } from './pointers.js';
+import { equationDetail, equationPoint } from './equation-pointer.js';
 import pointerStyle from './pointers.css?inline';
 
 const overlayStyle = `
@@ -36,14 +37,44 @@ export function publishSelection(draft: SharedDraft, { from, to }: SourceRange) 
   draft.awareness.setLocalStateField('cursor', { anchor, head });
 }
 
+export interface TableMapping {
+  encode(table: HTMLTableElement, x: number, y: number): { x: number; y: number };
+  decode(table: HTMLTableElement, x: number, y: number): { x: number; y: number };
+}
+
 function hitTest(
   shadow: ShadowRoot,
   blocks: readonly DocumentBlock[],
   shared: ReadonlySet<string>,
   point: { x: number; y: number },
+  tablePointers: TableMapping | undefined,
+  precisePointers: boolean,
 ) {
   const { x, y } = point;
   const target = shadow.elementFromPoint?.(x, y);
+  if (precisePointers && target) {
+    const formula = target.closest('.math-display[data-source-offset], .math-inline[data-source-offset]');
+    const detail = formula && equationDetail(target, point);
+    if (formula && detail) return { pos: Number(formula.getAttribute('data-source-offset')), assoc: 1, detail };
+  }
+  // The comparison demo also tracks a small margin around its sample
+  // table. In a wide pane the gesture can pass outside the article.
+  if (tablePointers && target && target.localName !== 'img') {
+    const section =
+      target === shadow.host || target.localName === 'article'
+        ? shadow.querySelector<HTMLElement>('.mr-table[data-block-id]')
+        : target.closest<HTMLElement>('.mr-table[data-block-id]');
+    const table = section?.querySelector('table');
+    const rect = table?.getBoundingClientRect();
+    if (section && table && rect?.width && rect.height) {
+      const dx = (x - rect.left) / rect.width;
+      const dy = (y - rect.top) / rect.height;
+      if (dx >= -0.15 && dx <= 1.15 && dy >= -0.15 && dy <= 1.15) {
+        const detail: PointerDetail = { kind: 'table', ...tablePointers.encode(table, dx, dy) };
+        return { pos: Number(section.dataset.sourceFrom), assoc: 1, detail };
+      }
+    }
+  }
   // Only document content can originate presence. Comment cards, private
   // figures, inspector panels and generated warnings are never targets.
   if (!target?.closest('[data-block-id]')) return;
@@ -66,8 +97,20 @@ function pointerPoint(
   blocks: readonly DocumentBlock[],
   shared: ReadonlySet<string>,
   index: number,
+  tablePointers: TableMapping | undefined,
   detail?: PointerDetail,
-) {
+): { x: number; y: number; box?: DOMRect; table?: HTMLTableElement } | undefined | null {
+  if (detail?.kind === 'math') {
+    const formula = shadow.querySelector(`:is(.math-display, .math-inline)[data-source-offset="${index}"]`);
+    return formula && equationPoint(formula, detail);
+  }
+  if (tablePointers && detail?.kind === 'table') {
+    const table = shadow.querySelector<HTMLTableElement>(`.mr-table[data-source-from="${index}"] table`);
+    const box = table?.getBoundingClientRect();
+    if (!table || !box?.width || !box.height) return;
+    const point = tablePointers.decode(table, detail.x, detail.y);
+    return { x: box.left + point.x * box.width, y: box.top + point.y * box.height, box, table };
+  }
   if (detail?.kind === 'image') {
     const image = shadow.querySelector<HTMLImageElement>(`img[data-source-offset="${index}"]`);
     if (!image || !shared.has(image.src)) return;
@@ -78,6 +121,10 @@ function pointerPoint(
   const box = renderedPointGeometry(shadow, blocks, index, null)?.caretRect;
   if (!box) return;
   return { x: box.left + (detail?.x ?? 0) * box.height, y: box.top + (0.5 + (detail?.y ?? 0)) * box.height };
+}
+
+function relativeBox(rect: DOMRect, bounds: DOMRect) {
+  return { left: rect.left - bounds.left, top: rect.top - bounds.top, width: rect.width, height: rect.height };
 }
 
 function paintSelection(
@@ -122,6 +169,8 @@ export function bindRenderedPresence(
   draft: SharedDraft,
   pointers: boolean,
   store?: PairedPointerStore,
+  movePointer?: MovePointer,
+  tablePointers?: TableMapping,
 ) {
   let blocks: readonly DocumentBlock[] | undefined;
   let shared: ReadonlySet<string> = new Set();
@@ -140,7 +189,7 @@ export function bindRenderedPresence(
   shadow.append(style, root);
   const tracker = pointers
     ? trackPointer(draft, host, host.parentElement ?? host, (point) =>
-        blocks ? hitTest(shadow, blocks, shared, point) : 'pending',
+        blocks ? hitTest(shadow, blocks, shared, point, tablePointers, draft.precisePointers) : 'pending',
       )
     : undefined;
   const peers = new Map<number, Peer>();
@@ -171,7 +220,7 @@ export function bindRenderedPresence(
     }
     if (!blocks) return;
     const bounds = root.getBoundingClientRect();
-    const place = createPointerLayout(bounds.width, bounds.height);
+    const place = createPointerLayout(bounds.width, bounds.height, movePointer);
     for (const [id, { user, cursor, pointer, pointerDetail }] of states) {
       if (id === draft.doc.clientID || !user) continue;
       let peer = peers.get(id);
@@ -189,13 +238,30 @@ export function bindRenderedPresence(
         else paintSelection(shadow, blocks, peer.selection, bounds, user.color, anchor, head);
       }
       const index = pointers ? absolute(pointer) : undefined;
-      const point = index !== undefined && pointerPoint(shadow, blocks, shared, index, pointerDetail);
+      const point = index !== undefined && pointerPoint(shadow, blocks, shared, index, tablePointers, pointerDetail);
       if (!point) {
         peer.pointer?.element.remove();
         peer.pointer = undefined;
         continue;
       }
-      const marker = place(user.name, user.color, point.x - bounds.left, point.y - bounds.top);
+      const box = point.box && {
+        ...relativeBox(point.box, bounds),
+        // A4 can replace the article between two input samples.
+        measure: () => {
+          const table = point.table?.isConnected
+            ? point.table
+            : shadow.querySelector(`.mr-table[data-source-from="${index}"] table`);
+          const rect = table?.getBoundingClientRect();
+          if (rect?.width && rect.height) return relativeBox(rect, root.getBoundingClientRect());
+        },
+      };
+      // A reflow invalidates old pixel positions. Table samples can be
+      // reprojected, while text and symbols need a fresh local measurement.
+      if (movePointer && resized && !box) {
+        peer.pointer?.element.remove();
+        peer.pointer = undefined;
+      }
+      const marker = place(user.name, user.color, point.x - bounds.left, point.y - bounds.top, box);
       if (peer.pointer && marker.update(peer.pointer.element, peer.pointer.marker)) {
         peer.pointer.marker = marker;
       } else {

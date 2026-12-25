@@ -455,3 +455,45 @@ it('keeps only approved image URLs in Rendered, including after images arrive or
   update({ images: [] });
   expect(shadow.querySelector('img')).toBeNull();
 });
+
+it('points at each fraction token independently of the local equation size', async () => {
+  const source = '$$\\frac{7}{7}$$';
+  vi.stubGlobal('crypto', webcrypto);
+  const draft = new SharedDraft({
+    alias: 'A',
+    host: { source, path: 'doc.md', workspaceId: 'demo' },
+    precisePointers: true,
+    memoryOnly: true,
+  });
+  onTestFinished(() => draft.dispose());
+  const { preview, shadow } = await mount(source, { draft });
+  const [top, bottom] = shadow.querySelectorAll('mn');
+  const hit = vi.fn(() => top);
+  Object.defineProperty(shadow, 'elementFromPoint', { value: hit });
+  vi.spyOn(top!, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 20, 20));
+  const rect = vi.spyOn(bottom!, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 40, 20, 20));
+  function point(y: number) {
+    preview.dispatchEvent(new PointerEvent('pointermove', { clientX: 20, clientY: y }));
+    vi.advanceTimersByTime(60);
+    return cursor(0, draft.awareness.getLocalState());
+  }
+  expect(point(20).pointerDetail).toEqual({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  hit.mockReturnValue(bottom);
+  const message = point(50);
+  expect(message.pointerDetail).toEqual({ kind: 'math', part: 2, x: 0.5, y: 0.5 });
+  rect.mockReturnValue(new DOMRect(80, 60, 30, 40));
+  updatePresence(draft.awareness, writer(1, 'B'), message, true);
+  vi.advanceTimersByTime(50);
+  expect(element(shadow, '.cm-writerPointers > div').style.transform).toBe('translate(95px, 80px)');
+  expect(updatePresence(draft.awareness, writer(1, 'B'), message).pointerDetail).toBeNull();
+  for (const part of [-1, 0.5, 4097, Infinity, '2']) {
+    expect(
+      updatePresence(
+        draft.awareness,
+        writer(1, 'B'),
+        { ...message, pointerDetail: { ...message.pointerDetail, part } },
+        true,
+      ).pointerDetail,
+    ).toBeNull();
+  }
+});

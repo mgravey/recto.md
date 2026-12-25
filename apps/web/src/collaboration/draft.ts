@@ -25,6 +25,8 @@ export { writerName, MAX_WRITERS, type Writer } from './draft-presence.js';
 interface Options {
   /** Disposable local demos must never enter the recovery journal. */
   memoryOnly?: boolean;
+  /** Both ends of the local demonstration support table and equation geometry. */
+  precisePointers?: boolean;
   onDeparture?: (slot: number, error?: string, name?: string) => void;
   alias: string;
   host?: { source: string; workspaceId: string; path: string } | undefined;
@@ -125,6 +127,7 @@ interface Link {
 export class SharedDraft {
   readonly doc = new Y.Doc();
   readonly recoveredHost: boolean;
+  readonly precisePointers: boolean;
   readonly text = this.doc.getText('source');
   readonly awareness: Awareness;
   readonly changes: DraftChanges;
@@ -156,8 +159,9 @@ export class SharedDraft {
   private writing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor({ host, alias, recovered, onDeparture, memoryOnly = false }: Options) {
+  constructor({ host, alias, recovered, onDeparture, memoryOnly = false, precisePointers = false }: Options) {
     this.memoryOnly = memoryOnly;
+    this.precisePointers = precisePointers;
     this.host = host && { workspaceId: host.workspaceId, path: host.path };
     if (host) this.imageBundle = crypto.randomUUID();
     this.recoveredHost = Boolean(host && recovered);
@@ -583,7 +587,7 @@ export class SharedDraft {
     } else if (m.type === 'cursor') {
       const member = this.host ? link.writer : this.snapshot.writers.find((w) => w.id === m.id);
       if (!member || member.id === this.self.id) throw new Error(INVALID);
-      const state = updatePresence(this.awareness, member, m);
+      const state = updatePresence(this.awareness, member, m, this.precisePointers);
       if (this.host) {
         const message = cursor(member.id, state);
         for (const other of this.links.values()) {

@@ -15,9 +15,10 @@ export function demoRoom(source: string) {
     alias: 'Ada',
     host: { source, workspaceId: 'demo', path: 'field-notes.md' },
     memoryOnly: true,
+    precisePointers: true,
   });
   const guest = (alias: string, slot: number) => {
-    const draft = new SharedDraft({ alias, memoryOnly: true });
+    const draft = new SharedDraft({ alias, memoryOnly: true, precisePointers: true });
     const { port1, port2 } = new MessageChannel();
     host.connect(localChannel(port1), slot);
     draft.connect(localChannel(port2));

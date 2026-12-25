@@ -8,7 +8,8 @@ import { previewLayout } from '../components/preview-utils.js';
 import type { ScrollState } from '../hooks/scroll-store.js';
 import { mathAttributes, mathTags } from './shared-math.js';
 import type { SharedDraft } from './draft.js';
-import { bindRenderedPresence, publishSelection } from './rendered-presence.js';
+import type { MovePointer } from './pointers.js';
+import { bindRenderedPresence, publishSelection, type TableMapping } from './rendered-presence.js';
 
 const empty = [] as const;
 // Fenced divs can specify CSS classes. They must not impersonate viewer controls or comment cards.
@@ -163,6 +164,8 @@ type Props = Pick<
   current: boolean;
   draft?: SharedDraft | undefined;
   pointers?: boolean;
+  movePointer?: MovePointer;
+  tablePointers?: TableMapping | undefined;
   sharedImages?: readonly RenderDependency[];
   images: readonly RenderDependency[];
   settings: RectoSettings;
@@ -178,6 +181,8 @@ export function SharedPreview({
   position,
   draft,
   pointers = true,
+  movePointer,
+  tablePointers,
   sharedImages = empty,
   onSelect,
   comments,
@@ -203,18 +208,20 @@ export function SharedPreview({
   );
   useEffect(() => {
     if (!draft || !surface.current) return;
-    const binding = bindRenderedPresence(surface.current, draft, pointers, pointerStore);
+    const binding = bindRenderedPresence(surface.current, draft, pointers, pointerStore, movePointer, tablePointers);
     presence.current = binding;
     return () => {
       binding.destroy();
       presence.current = undefined;
     };
-  }, [draft, pointers, pointerStore]);
+  }, [draft, pointers, pointerStore, movePointer, tablePointers]);
   useEffect(() => {
     presence.current?.update(current ? renderedSnapshot?.blocks : undefined, shared);
   }, [
     draft,
     pointers,
+    movePointer,
+    tablePointers,
     pointerStore,
     current,
     renderedSnapshot,

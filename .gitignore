@@ -169,3 +169,4 @@ webrtc_internals_dump*.gz
 
 # Local Playwright CLI sessions and follow demo captures
 /.playwright-cli/
+/output/pointer-motion/

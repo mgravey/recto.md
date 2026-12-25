@@ -70,6 +70,11 @@
   background: var(--accent);
   color: white;
 }
+.smoothing span {
+  width: 7ch;
+  font-variant-numeric: tabular-nums;
+}
+.smoothing input,
 .split input {
   accent-color: var(--accent);
   width: 116px;
@@ -79,6 +84,23 @@
   min-height: 0;
   display: grid;
   gap: 14px;
+}
+.participants.compare {
+  justify-content: center;
+}
+.compare .document {
+  position: relative;
+}
+.circle-tip {
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 17px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 57%, 57% 59%, 77% 91%, 57% 100%, 36% 67%, 8% 89%);
 }
 .person {
   min-width: 0;
@@ -190,6 +212,7 @@
     padding: 9px;
     flex-wrap: wrap;
   }
+  .width-label,
   .demo-title span,
   .demo .split {
     display: none;
@@ -219,6 +242,9 @@
   .controls button,
   .controls select {
     padding: 5px 6px;
+  }
+  .participants.compare {
+    grid-auto-rows: max(410px, 46dvh);
   }
   .person header {
     padding: 6px 8px 0;

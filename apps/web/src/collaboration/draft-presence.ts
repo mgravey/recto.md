@@ -12,13 +12,27 @@ export interface Writer {
 
 // Text offsets are in local line heights from the caret's midpoint. Image
 // offsets are fractions of the approved preview, measured from its top left.
-export type PointerDetail = { kind: 'text' | 'image'; x: number; y: number };
+export type PointerDetail =
+  { kind: 'text' | 'image' | 'table'; x: number; y: number } | { kind: 'math'; part: number; x: number; y: number };
 
 function readPointerDetail(value: unknown): PointerDetail | null {
   if (!value || typeof value !== 'object' || !('kind' in value && 'x' in value && 'y' in value)) return null;
   const { kind, x, y } = value;
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   // Rebuild these untrusted fields before the host forwards them to other writers.
+  if (
+    kind === 'math' &&
+    'part' in value &&
+    count(value.part) &&
+    value.part <= 4096 &&
+    x >= 0 &&
+    x <= 1 &&
+    y >= 0 &&
+    y <= 1
+  )
+    return { kind, part: value.part, x, y };
+  // The comparison demo allows a narrow margin for circling the table.
+  if (kind === 'table' && x >= -0.15 && x <= 1.15 && y >= -0.15 && y <= 1.15) return { kind, x, y };
   if (kind === 'image' && x >= 0 && x <= 1 && y >= 0 && y <= 1) return { kind, x, y };
   if (kind === 'text' && Math.abs(x) <= 128 && Math.abs(y) <= 0.5) return { kind, x, y };
   return null;
@@ -102,17 +116,23 @@ function position(value: unknown) {
   return new Y.RelativePosition(null, 'source', Y.createID(item.client, item.clock), assoc);
 }
 
-export function updatePresence(awareness: Awareness, member: Writer, message: Record<string, unknown>) {
+export function updatePresence(
+  awareness: Awareness,
+  member: Writer,
+  message: Record<string, unknown>,
+  precisePointers = false,
+) {
   const id = remoteId(member.id);
   const added = !awareness.states.has(id);
   const anchor = position(message.anchor);
   const head = position(message.head);
   const pointer = position(message.pointer) ?? null;
+  const detail = pointer && readPointerDetail(message.pointerDetail);
   const state = {
     user: user(member),
     cursor: anchor && head ? { anchor, head } : null,
     pointer,
-    pointerDetail: pointer && readPointerDetail(message.pointerDetail),
+    pointerDetail: precisePointers || detail?.kind === 'image' || detail?.kind === 'text' ? detail : null,
   };
   awareness.states.set(id, state);
   awareness.meta.set(id, { clock: 0, lastUpdated: Date.now() });
