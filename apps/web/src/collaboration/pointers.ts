@@ -72,6 +72,9 @@ export function trackPointer(
       return;
     }
     deferred = false;
+    // An unmapped gap keeps the existing anchor until the next sample or
+    // idle timeout. Null is an explicit exit or private target and must clear.
+    if (hit === undefined && draft.precisePointers) return;
     if (!hit || !Number.isInteger(hit.pos) || hit.pos < 0 || hit.pos > draft.text.length) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
     const detail = hit.detail;
@@ -187,7 +190,7 @@ function isSharedImage(view: EditorView, draft: SharedDraft, image: HTMLImageEle
   return draft.images.getSnapshot().some(({ path }) => urls?.get(path) === image.src);
 }
 
-function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerHit | null {
+function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerHit | null | undefined {
   const doc = view.dom.ownerDocument;
   const target = doc.elementFromPoint?.(point.x, point.y);
   // Pointer capture can deliver motion even after leaving the document.
@@ -212,7 +215,7 @@ function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerH
     };
   }
   const hit = view.posAndSideAtCoords(point);
-  if (!hit) return null;
+  if (!hit) return;
   const caret = view.coordsAtPos(hit.pos, hit.assoc);
   return { pos: hit.pos, assoc: hit.assoc, detail: caret ? textPointerDetail(point, caret) : undefined };
 }
@@ -225,7 +228,8 @@ function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePositi
       if (view.posAtDOM(widget) !== pos.index) continue;
       const point = equationPoint(widget, detail);
       const origin = view.coordsAtPos(pos.index, 1);
-      if (point && origin) return { x: caret.left + point.x - origin.left, y: caret.top + point.y - origin.top };
+      if (!point || !origin) return;
+      return { x: caret.left + point.x - origin.left, y: caret.top + point.y - origin.top };
     }
   }
   if (detail?.kind === 'image') {
@@ -249,6 +253,7 @@ function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePositi
 
 export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
   let stop: () => void;
+  let previous: Map<number, Pointer> | undefined;
   return layer({
     above: true,
     class: 'cm-writerPointers',
@@ -260,6 +265,7 @@ export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
     update: (update) => update.viewportChanged || update.transactions.length > 0,
     markers(view) {
       const result: Pointer[] = [];
+      const current = draft.precisePointers ? new Map<number, Pointer>() : undefined;
       const width = view.scrollDOM.clientWidth * view.scaleX;
       const height = view.scrollDOM.scrollHeight * view.scaleY;
       const layout = createPointerLayout(width, height, move);
@@ -267,14 +273,20 @@ export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
         if (id === draft.doc.clientID || !user || !pointer) continue;
         const pos = Y.createAbsolutePositionFromRelativePosition(pointer, draft.doc);
         if (
-          !pos ||
-          pos.type !== draft.text ||
-          !view.visibleRanges.some((r) => r.from <= pos.index && r.to >= pos.index)
+          pos &&
+          (pos.type !== draft.text || !view.visibleRanges.some((r) => r.from <= pos.index && r.to >= pos.index))
         )
           continue;
-        const point = editorPoint(view, draft, pos, pointerDetail);
-        if (point) result.push(layout(user.name, user.color, point.x, point.y));
+        const point = pos && editorPoint(view, draft, pos, pointerDetail);
+        // A visible anchor can temporarily have no measurable caret.
+        // Rebuild the cache each pass so clears and departures discard it.
+        const last = pointerDetail?.kind !== 'image' ? previous?.get(id) : undefined;
+        const marker = point ? layout(user.name, user.color, point.x, point.y) : last;
+        if (!marker || marker.name !== user.name || marker.color !== user.color) continue;
+        result.push(marker);
+        current?.set(id, marker);
       }
+      previous = current;
       return result;
     },
   });

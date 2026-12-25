@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
 import { createElement } from 'react';
-import { EditorView } from '@codemirror/view';
+import { EditorView, RectangleMarker } from '@codemirror/view';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { element, mountUi } from '../../test/ui-test-utils.js';
@@ -232,4 +232,58 @@ it('keeps all seven guest labels distinct when pointing at the same text', () =>
   vi.advanceTimersByTime(50);
   const markers = view.dom.querySelectorAll<HTMLElement>('.cm-writerPointers > div');
   expect(new Set(Array.from(markers, (el) => el.style.getPropertyValue('--label-offset'))).size).toBe(7);
+});
+
+function demoEditor() {
+  draft.dispose();
+  draft = new SharedDraft({
+    alias: 'A',
+    host: { source: 'abcdef', path: 'doc.md', workspaceId: 'demo' },
+    precisePointers: true,
+    memoryOnly: true,
+  });
+  return editor();
+}
+
+it('holds the demo pointer across unmapped editor positions without sending a clear', () => {
+  const { view, move } = demoEditor();
+  const locate = vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
+  const sample = () => {
+    move(10);
+    vi.advanceTimersByTime(50);
+    return draft.awareness.getLocalState()?.pointer;
+  };
+  const last = sample();
+  expect(last).toBeTruthy();
+  const update = vi.fn();
+  draft.awareness.on('update', update);
+  locate.mockReturnValue(null);
+  expect(sample()).toBe(last);
+  expect(update).not.toHaveBeenCalled();
+  locate.mockReturnValue({ pos: 4, assoc: 1 });
+  expect(sample()).toEqual(Y.createRelativePositionFromTypeIndex(draft.text, 4, 1));
+  locate.mockReturnValue(null);
+  sample();
+  vi.advanceTimersByTime(3000);
+  expect(draft.awareness.getLocalState()?.pointer).toBeNull();
+});
+
+it('keeps a remote demo arrow during a missing caret measurement and forgets it on clear', () => {
+  const { view } = demoEditor();
+  vi.spyOn(view, 'coordsAtPos').mockImplementation((pos) => new DOMRect(pos * 20, 10, 0, 20));
+  const remote = (index?: number) => {
+    const pointer = index === undefined ? null : Y.createRelativePositionFromTypeIndex(draft.text, index);
+    updatePresence(draft.awareness, writer(1, 'Anna'), { pointer });
+    vi.advanceTimersByTime(50);
+    return view.dom.querySelector<HTMLElement>('.cm-writerPointers > div')?.style.transform;
+  };
+  const initial = remote(1);
+  expect(initial).toBe('translate(20px, 20px)');
+  const measure = vi.spyOn(RectangleMarker, 'forRange').mockReturnValue([]);
+  expect(remote(2)).toBe(initial);
+  measure.mockRestore();
+  expect(remote(3)).toBe('translate(60px, 20px)');
+  vi.spyOn(RectangleMarker, 'forRange').mockReturnValue([]);
+  expect(remote()).toBeUndefined();
+  expect(remote(4)).toBeUndefined();
 });

@@ -497,3 +497,54 @@ it('points at each fraction token independently of the local equation size', asy
     ).toBeNull();
   }
 });
+
+it('holds the last demo arrow on layout misses, but clears over a private image or on departure', async () => {
+  const source = 'One paragraph.\n\n![Private](note.png)';
+  vi.stubGlobal('crypto', webcrypto);
+  const draft = new SharedDraft({
+    alias: 'A',
+    host: { source, path: 'doc.md', workspaceId: 'demo' },
+    precisePointers: true,
+    memoryOnly: true,
+  });
+  onTestFinished(() => draft.dispose());
+  const { preview, shadow, article } = await mount(source, {
+    draft,
+    images: [{ path: 'note.png', content: '', objectUrl: 'blob:private' }],
+    sharedImages: [],
+  });
+  const paragraph = element(shadow, 'p');
+  const hit = vi.fn(() => paragraph);
+  Object.defineProperty(shadow, 'elementFromPoint', { value: hit });
+  Object.defineProperty(document, 'caretPositionFromPoint', {
+    configurable: true,
+    value: () => ({ offsetNode: paragraph.firstChild, offset: 2 }),
+  });
+  const sample = () => {
+    preview.dispatchEvent(new PointerEvent('pointermove', { clientX: 5, clientY: 18 }));
+    vi.advanceTimersByTime(60);
+    return draft.awareness.getLocalState()?.pointer;
+  };
+  const last = sample();
+  expect(last).toBeTruthy();
+  hit.mockReturnValue(article());
+  expect(sample()).toBe(last);
+  hit.mockReturnValue(element(shadow, 'img'));
+  expect(sample()).toBeNull();
+  const remote = (pointerDetail: unknown) => {
+    updatePresence(draft.awareness, writer(1, 'B'), { pointer: last, pointerDetail }, true);
+    vi.advanceTimersByTime(50);
+  };
+  remote({ kind: 'text', x: 0, y: 0 });
+  const marker = element(shadow, '.cm-writerPointers > div');
+  const initial = marker.style.transform;
+  remote({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  expect(element(shadow, '.cm-writerPointers > div')).toBe(marker);
+  expect(marker.style.transform).toBe(initial);
+  remote({ kind: 'text', x: 1, y: 0 });
+  expect(marker.style.transform).not.toBe(initial);
+  remote({ kind: 'math', part: 1, x: 0.5, y: 0.5 });
+  updateRoster(draft.awareness, 0, [writer(0, 'A')]);
+  vi.advanceTimersByTime(50);
+  expect(shadow.querySelector('.cm-writerPointers > div')).toBeNull();
+});

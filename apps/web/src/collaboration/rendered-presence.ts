@@ -77,10 +77,14 @@ function hitTest(
   }
   // Only document content can originate presence. Comment cards, private
   // figures, inspector panels and generated warnings are never targets.
-  if (!target?.closest('[data-block-id]')) return;
+  if (!target?.closest('[data-block-id]')) {
+    if (target === shadow.host || target?.matches('article, .preview-layout, .paper-sheets, .paper-sheets > div'))
+      return;
+    return null;
+  }
   if (target.localName === 'img') {
     const source = target.getAttribute('data-source-offset');
-    if (!source || !shared.has(target.getAttribute('src') ?? '')) return;
+    if (!source || !shared.has(target.getAttribute('src') ?? '')) return null;
     const rect = target.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const detail: PointerDetail = { kind: 'image', x: (x - rect.left) / rect.width, y: (y - rect.top) / rect.height };
@@ -240,6 +244,17 @@ export function bindRenderedPresence(
       const index = pointers ? absolute(pointer) : undefined;
       const point = index !== undefined && pointerPoint(shadow, blocks, shared, index, tablePointers, pointerDetail);
       if (!point) {
+        // Keep this writer's last placement during a transient layout miss.
+        // An explicit clear, a hidden image or a new identity must win.
+        if (
+          draft.precisePointers &&
+          pointers &&
+          pointer &&
+          pointerDetail?.kind !== 'image' &&
+          peer.pointer?.marker.name === user.name &&
+          peer.pointer?.marker.color === user.color
+        )
+          continue;
         peer.pointer?.element.remove();
         peer.pointer = undefined;
         continue;
