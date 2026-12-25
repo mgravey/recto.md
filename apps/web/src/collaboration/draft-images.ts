@@ -1,7 +1,8 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { resolveWorkspaceReference, throwIfAborted, workspacePath } from '@recto/core';
 import { findFrontmatter } from '@recto/metadata';
-import type { DocumentResourceReference } from '@recto/rendering';
+import { DocumentSession } from '@recto/document';
+import { documentResourceReferences, type DocumentResourceReference } from '@recto/rendering';
 import type { GuardedWorkspace } from '@recto/workspace';
 import type { ExportResource } from '@recto/export';
 import { mediaTypeForPath } from '../document-resources.js';
@@ -10,15 +11,29 @@ import { svgBlobFromBytes } from '../svg-figure.js';
 import type { DraftChannel } from './draft-channel.js';
 import { MAX_EDGE, rasterizePreview } from './shared-image-resources.js';
 
-const MAX_IMAGES = 32;
-const MAX_INPUT = 16 * 1024 * 1024;
-const MAX_BYTES = 4 * 1024 * 1024;
+// Memory limits apply to both routes. The relay approval threshold is separate.
+export const MAX_IMAGES = 256;
+const MAX_INPUT = 128 * 1024 * 1024;
+const MAX_BYTES = 128 * 1024 * 1024;
+export const RELAY_APPROVAL_BYTES = 20_000_000;
+const LEGACY_BYTES = 4 * 1024 * 1024;
 const MAX_PATH = 1024;
 const INVALID = 'Invalid shared image preview.';
+
+export function formatBytes(bytes: number) {
+  return bytes >= 1_000_000 ? (bytes / 1_000_000).toFixed(2) + ' MB' : Math.ceil(bytes / 1000) + ' kB';
+}
 
 export interface SharedImage {
   readonly reference: string;
   readonly bytes: Uint8Array;
+  readonly sourceBytes?: number;
+}
+
+export interface ImageOffer {
+  readonly bytes: number;
+  readonly largestSource: number;
+  readonly send: (() => void) | undefined;
 }
 
 function allowed({ path, reference }: DocumentResourceReference) {
@@ -31,8 +46,13 @@ function allowed({ path, reference }: DocumentResourceReference) {
 
 /** Only the host's starting file can supply the approval list. Do not look up
  * new references in the live draft, accept peer requests or enumerate files. */
-export function sharedImageReferences(path: string, source: string): readonly DocumentResourceReference[] {
-  if (!source.includes('![')) return [];
+export function sharedImageReferences(
+  path: string,
+  source: string,
+  workspacePaths: readonly string[] = [],
+): readonly DocumentResourceReference[] {
+  const chunks = workspacePaths.length > 0 && source.includes('fig-');
+  if (!chunks && !source.includes('![')) return [];
   const document = workspacePath(path);
   const refs = new Map<string, DocumentResourceReference>();
   const body = source.slice(findFrontmatter(source)?.to ?? 0);
@@ -57,6 +77,15 @@ export function sharedImageReferences(path: string, source: string): readonly Do
         return false;
       },
     });
+  // The solo renderer also knows about saved, visible Quarto figure
+  // outputs. Keep Markdown selection syntax-aware and never execute code.
+  if (chunks) {
+    const snapshot = new DocumentSession(document, source).snapshot();
+    for (const item of documentResourceReferences(snapshot, workspacePaths, { chunksOnly: true })) {
+      if (refs.size >= MAX_IMAGES) break;
+      if (allowed(item)) refs.set(item.reference, item);
+    }
+  }
   return [...refs.values()];
 }
 
@@ -80,7 +109,7 @@ async function prepareImage(
   if (preview.size > MAX_BYTES) return;
   const data = new Uint8Array(await preview.arrayBuffer());
   rasterType(data);
-  return data;
+  return { bytes: data, sourceBytes: bytes.length };
 }
 
 export async function prepareSharedImages(
@@ -89,22 +118,22 @@ export async function prepareSharedImages(
   signal?: AbortSignal,
 ): Promise<readonly SharedImage[]> {
   const images: SharedImage[] = [];
-  const files = new Map<string, Uint8Array | undefined>();
+  const files = new Map<string, Awaited<ReturnType<typeof prepareImage>>>();
   let remaining = MAX_BYTES;
   for (const ref of references.slice(0, MAX_IMAGES)) {
     if (!allowed(ref)) continue;
     signal?.throwIfAborted();
     if (!files.has(ref.path)) {
       // A damaged or missing figure should not prevent sharing other images.
-      const bytes = await prepareImage(workspace, ref.path, signal).catch(() => undefined);
+      const image = await prepareImage(workspace, ref.path, signal).catch(() => undefined);
       signal?.throwIfAborted();
-      if (bytes && bytes.length <= remaining) {
-        remaining -= bytes.length;
-        files.set(ref.path, bytes);
+      if (image && image.bytes.length <= remaining) {
+        remaining -= image.bytes.length;
+        files.set(ref.path, image);
       } else files.set(ref.path, undefined);
     }
-    const bytes = files.get(ref.path);
-    if (bytes) images.push({ reference: ref.reference, bytes });
+    const image = files.get(ref.path);
+    if (image) images.push({ reference: ref.reference, ...image });
   }
   return images;
 }
@@ -178,7 +207,7 @@ function encode(images: readonly SharedImage[]) {
   return packet;
 }
 
-function decode(packet: Uint8Array): readonly ExportResource[] {
+function decode(packet: Uint8Array<ArrayBuffer>): readonly ExportResource[] {
   const length = new DataView(packet.buffer, packet.byteOffset, packet.length).getUint32(4);
   let offset = 8 + length;
   if (offset > packet.length || packet.length - offset > MAX_BYTES || length > MAX_PACKET - MAX_BYTES)
@@ -198,7 +227,7 @@ function decode(packet: Uint8Array): readonly ExportResource[] {
       paths.length + resources.size > MAX_IMAGES
     )
       throw new Error(INVALID);
-    const bytes = packet.slice(offset, offset + size);
+    const bytes = packet.subarray(offset, offset + size);
     const content = new Blob([bytes], { type: rasterType(bytes) });
     for (const path of paths) {
       if (
@@ -223,9 +252,15 @@ function decode(packet: Uint8Array): readonly ExportResource[] {
 export class DraftImages {
   private readonly subscribers = new Set<() => void>();
   private resources: readonly ExportResource[] = [];
-  private readonly peers = new Set<DraftChannel>();
+  private readonly peers = new Map<DraftChannel, () => void>();
+  private largestSource = 0;
+  private size = 0;
+  get transferBytes() {
+    return this.size;
+  }
+  private legacyCompatible = true;
   private packet: Uint8Array | undefined;
-  private incoming: { channel: DraftChannel; packet?: Uint8Array; offset: number } | undefined;
+  private incoming: { channel: DraftChannel; packet?: Uint8Array<ArrayBuffer>; offset: number } | undefined;
 
   getSnapshot = () => this.resources;
   subscribe = (callback: () => void) => {
@@ -233,8 +268,9 @@ export class DraftImages {
     return () => this.subscribers.delete(callback);
   };
 
-  private publish(packet: Uint8Array) {
+  private publish(packet: Uint8Array<ArrayBuffer>) {
     this.resources = decode(packet);
+    this.size = packet.length;
     for (const notify of this.subscribers) notify();
   }
 
@@ -243,13 +279,30 @@ export class DraftImages {
     const packet = encode(images);
     this.publish(packet);
     this.packet = packet;
-    for (const peer of this.peers) peer.sendImages(packet);
+    this.largestSource = Math.max(...images.map(({ sourceBytes }) => sourceBytes ?? 0));
+    const total = [...new Set(images.map((image) => image.bytes))].reduce((n, bytes) => n + bytes.length, 0);
+    this.legacyCompatible = images.length <= 32 && total <= LEGACY_BYTES;
+    for (const offer of this.peers.values()) offer();
   }
 
-  send(channel: DraftChannel) {
+  send(channel: DraftChannel, extended = true, onOffer?: (offer: ImageOffer) => void) {
     if (this.peers.has(channel)) return;
-    this.peers.add(channel);
-    if (this.packet) channel.sendImages(this.packet);
+    let sent = false;
+    const offer = () => {
+      const packet = this.packet;
+      if (!packet) return;
+      const send = () => {
+        if (sent || this.peers.get(channel) !== offer) return;
+        sent = true;
+        channel.sendImages(packet);
+      };
+      const compatible = extended || this.legacyCompatible;
+      if (onOffer)
+        onOffer({ bytes: packet.length, largestSource: this.largestSource, send: compatible ? send : undefined });
+      else if (compatible) send();
+    };
+    this.peers.set(channel, offer);
+    offer();
   }
 
   receive(channel: DraftChannel, part: Uint8Array) {
@@ -282,6 +335,7 @@ export class DraftImages {
     this.peers.clear();
     this.packet = this.incoming = undefined;
     this.resources = [];
+    this.size = 0;
     this.subscribers.clear();
   }
 }

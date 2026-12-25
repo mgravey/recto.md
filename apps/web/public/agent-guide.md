@@ -28,8 +28,10 @@ Finish with the [checklist](#10-checklist-before-you-finish).
   history. Only an explicit push publishes the committed changes as one provider commit. The folder agent channel
   is unavailable for browser copies. To work on disk, download the working files as a ZIP or use a native clone.
 - **Write together** shares one source document with up to seven guests. The host forwards edits to each guest,
-  reviews changes and saves to the project. Shared drafts can include static previews of local Markdown images
-  selected before inviting guests. New image paths cannot request other files. Exports during sharing use approved
+  reviews changes and saves to the project. Local Markdown images and saved, visible Quarto figures start selected
+  for sharing as static previews. Direct connections send the selection automatically. Relayed or unconfirmed routes
+  require host approval per guest if any original or the combined preview transfer exceeds 20 MB.
+  New image paths cannot request other files. Exports during sharing use approved
   previews. Export from the normal project for original figures, bibliographies and templates. The folder channel and
   browser tools are suspended during sharing. Avoid external writes until the session ends, since a changed file blocks saving.
 - While a solo document is open, Recto checks it about once a second. If you change it and the person has no unsaved
@@ -346,6 +348,10 @@ Recto fetches the metadata from doi.org, caches it in the browser and uses it in
 identifier is sent. Uncached identifiers are looked up one at a time so doi.org does not rate-limit bursts; pending
 citations are highlighted in amber while being resolved and failed lookups are highlighted in red. The person can turn
 lookups off, so for a citation that must work offline, add a regular `.bib` entry and cite its key instead.
+
+In **Write together**, guests receive display metadata for cited DOI records from the starting document. When
+lookups are enabled, only the host looks up DOI and arXiv identifiers, including ones added by guests. Adding a local
+bibliography key during sharing does not expose a previously uncited project record to guests.
 
 ### Placing the bibliography
 

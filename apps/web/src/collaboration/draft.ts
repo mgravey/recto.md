@@ -2,7 +2,9 @@ import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import type { SourceRange } from '@recto/core';
 import { DraftComments, commentBody, type DraftComment } from './draft-comments.js';
-import { DraftImages } from './draft-images.js';
+import { citationMetadata, guestCitation, type CitationMetadata } from './draft-citations.js';
+import type { CitationRecord } from '@recto/citations';
+import { DraftImages, type ImageOffer } from './draft-images.js';
 import { DraftChannel, IMAGE, UPDATE, VECTOR } from './draft-channel.js';
 import { DraftChanges, type ChangeAuthor } from './draft-changes.js';
 import { deleteDraft, saveDraft, type DraftRecord } from './journal.js';
@@ -43,6 +45,7 @@ export interface DraftSnapshot {
   finished: boolean;
   saved: boolean;
   sourceSaved: boolean;
+  citations: readonly CitationRecord[];
   comments: readonly DraftComment[];
   pendingComments: number;
   canComment: boolean;
@@ -108,7 +111,10 @@ interface Link {
   writer?: Writer;
   attribution?: boolean;
   images?: boolean;
+  extendedImages?: boolean;
+  onImageOffer: ((offer: ImageOffer) => void) | undefined;
   imageBundle?: string;
+  citations?: boolean;
   comments?: boolean;
   commentsSeen?: number;
   replay?: DraftComments;
@@ -132,6 +138,7 @@ export class SharedDraft {
   // One immutable bundle per live host. This id is never journaled. A new
   // session (even recovery of the same draft) always gets a different one.
   private imageBundle: string | undefined;
+  private readonly cited = new Map<string, CitationMetadata>();
   private discussion: DraftComments;
   private readonly subscribers = new Set<() => void>();
   private readonly host: DraftRecord['host'];
@@ -214,6 +221,7 @@ export class SharedDraft {
       finished: false,
       sourceSaved,
       saved: sourceSaved && !this.discussion.pending,
+      citations: [],
       comments: this.discussion.threads,
       pendingComments: this.discussion.pending,
       canComment: Boolean(host && !this.discussion.full),
@@ -379,7 +387,7 @@ export class SharedDraft {
     return 'unknown';
   }
 
-  connect(rtc: RTCDataChannel, slot = this.host ? 1 : 0) {
+  connect(rtc: RTCDataChannel, slot = this.host ? 1 : 0, onImageOffer?: (offer: ImageOffer) => void) {
     if (
       this.disposed ||
       this.snapshot.finished ||
@@ -397,6 +405,7 @@ export class SharedDraft {
     let earlyHello: Record<string, unknown> | undefined;
     const link: Link = {
       slot,
+      onImageOffer,
       sent: 0,
       received: 0,
       pauseSequence: 0,
@@ -423,6 +432,8 @@ export class SharedDraft {
           attribution: 1,
           comments: 1,
           images: 1,
+          extendedImages: 1,
+          citations: 1,
           imageBundle: this.imageBundle,
           host: Boolean(this.host),
           slot: this.host ? slot : undefined,
@@ -443,6 +454,8 @@ export class SharedDraft {
     if (link.writer || m.host !== !this.host || m.version !== 2 || typeof m.name !== 'string') throw new Error(INVALID);
     link.attribution = m.attribution === 1;
     link.images = m.images === 1;
+    link.extendedImages = m.extendedImages === 1;
+    link.citations = m.citations === 1;
     if (this.host) {
       // Old clients and interrupted transfers have no receipt and get the
       // whole bundle. A receipt can only suppress this guest's own transfer.
@@ -508,7 +521,10 @@ export class SharedDraft {
           for (const entry of this.discussion.entries) link.channel.send({ type: 'comment', entry });
           link.channel.send({ type: 'commentsReady' });
         }
-        if (link.images) this.images.send(link.channel);
+        if (link.citations) {
+          for (const record of this.cited.values()) link.channel.send({ type: 'citation', record });
+        }
+        if (link.images) this.images.send(link.channel, link.extendedImages, link.onImageOffer);
         for (const member of this.snapshot.writers) {
           if (member.id === link.slot) continue;
           const state =
@@ -552,6 +568,20 @@ export class SharedDraft {
     this.checkpoint(link.received > 1);
   }
 
+  shareCitations(records: readonly CitationRecord[]) {
+    if (!this.host || this.disposed || this.snapshot.finished) return;
+    for (const item of records) {
+      if (this.cited.size >= 512) break;
+      if (this.cited.has(item.key)) continue;
+      const record = citationMetadata(item);
+      if (!record) continue;
+      this.cited.set(record.key, record);
+      for (const link of this.links.values()) {
+        if (link.sent && link.citations) link.channel.send({ type: 'citation', record });
+      }
+    }
+  }
+
   private control(link: Link, m: Record<string, unknown>) {
     if (link.nextAuthor) throw new Error(INVALID);
     if (m.type === 'hello') {
@@ -565,6 +595,13 @@ export class SharedDraft {
       return;
     }
     if (!link.received || !link.writer) throw new Error(INVALID);
+    if (!this.host && link.citations && m.type === 'citation') {
+      const record = citationMetadata(m.record);
+      if (!record || this.cited.has(record.key) || this.cited.size >= 512) return;
+      this.cited.set(record.key, record);
+      this.patch({ citations: [...this.snapshot.citations, guestCitation(record)] });
+      return;
+    }
     if (link.comments && this.commentControl(link, m)) return;
     if (!this.host && link.attribution && m.type === 'author' && m.update === link.received + 1) {
       // Guests cannot submit an author. Only the host maps a live slot to a

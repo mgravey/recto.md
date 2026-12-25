@@ -321,6 +321,7 @@ function resolveChunkImage(code: string, document: QuartoDocument): DocumentReso
 export function documentResourceReferences(
   snapshot: DocumentSnapshot,
   workspacePaths: readonly string[] = [],
+  options: { chunksOnly?: boolean } = {},
 ): readonly DocumentResourceReference[] {
   const document = prepareQuartoDocument(snapshot, workspacePaths);
   const references = new Map<string, DocumentResourceReference>();
@@ -343,6 +344,7 @@ export function documentResourceReferences(
           references.set(chunk.image.reference, chunk.image);
         continue;
       }
+      if (options.chunksOnly) continue;
       for (const match of block.text.matchAll(IMAGE_REFERENCE)) {
         const reference = match[1]!.replace(/^<([\s\S]*)>$/, '$1');
         if (/^(?:[a-z][\w+.-]*:|#|\/\/)/i.test(reference)) continue;

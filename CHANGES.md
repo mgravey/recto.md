@@ -1,5 +1,10 @@
 # Changes
 
+## Shared figures and citations
+
+- Share larger image previews and saved Quarto figures by default. Show the data size and ask the host before large transfers over a relay or an unconfirmed connection.
+- Show guests resolved DOI citations, including new lookups during editing. Keep bibliography files private.
+
 ## Presenting and pointing
 
 - Present from the host or a guest. Follow a writer from the roster and pause by scrolling or editing.

@@ -4,7 +4,7 @@ import type { RenderArtifact, RenderDependency } from '@recto/rendering';
 import type { RectoSettings } from '@recto/settings';
 import DOMPurify from 'dompurify';
 import { Preview } from '../components/Preview.js';
-import { previewLayout } from '../components/preview-utils.js';
+import { previewLayout, trustedDoiUrl } from '../components/preview-utils.js';
 import type { ScrollState } from '../hooks/scroll-store.js';
 import { mathAttributes, mathTags } from './shared-math.js';
 import type { SharedDraft } from './draft.js';
@@ -26,6 +26,7 @@ export function safePreview(
   const body = DOMPurify.sanitize(html, {
     RETURN_DOM: true,
     ALLOWED_TAGS: [
+      'a',
       'article',
       'aside',
       'header',
@@ -76,6 +77,7 @@ export function safePreview(
       'alt',
       'id',
       'class',
+      'data-doi-url',
       'data-image-source',
       'data-block-id',
       'data-source-offset',
@@ -91,6 +93,20 @@ export function safePreview(
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
   });
+  // Keep the normal explicit Ctrl/Cmd-click action on a citation. No
+  // navigable links or peer-provided resource addresses survive.
+  for (const node of body.querySelectorAll('[data-doi-url]')) {
+    const url = trustedDoiUrl(node.getAttribute('data-doi-url') ?? '');
+    node.removeAttribute('data-doi-url');
+    if (url && node.matches('.citation a') && url.startsWith('https://doi.org/')) {
+      const label = body.ownerDocument.createElement('span');
+      label.dataset.doiUrl = url;
+      label.title = 'Ctrl/Cmd-click to open DOI in a new tab';
+      label.append(...node.childNodes);
+      node.replaceWith(label);
+    }
+  }
+  for (const link of body.querySelectorAll('a')) link.replaceWith(...link.childNodes);
   // No src survives sanitization. Restore only URLs created for this room.
   const allowed = new Map<string, string>();
   for (const { path, objectUrl } of images)

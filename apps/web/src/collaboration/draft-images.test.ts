@@ -72,7 +72,7 @@ it('offers only real local images inside the workspace, including nested and enc
     { reference: '../images/a%20b.svg', path: 'private/images/a b.svg' },
   ]);
   const many = Array.from({ length: 100 }, (_, i) => '![](' + i + '.png)').join(' ');
-  expect(sharedImageReferences(path, many)).toHaveLength(32);
+  expect(sharedImageReferences(path, many)).toHaveLength(100);
 });
 
 function canvasMock() {
@@ -147,14 +147,14 @@ it('reads each approved file once, rasterizes to a bounded preview and never tra
   expect(images.every((image) => image.bytes.length === webp.length)).toBe(true);
 });
 
-it('caps inputs and total preview data, skips broken images and cancels in-progress reads', async () => {
+it('keeps previews beyond 4 MiB, skips broken or oversized sources and cancels in-progress reads', async () => {
   const workspace = new MemoryWorkspace({
     'private/chapters/a.png': 'a',
     'private/chapters/b.png': 'b',
     'private/chapters/bad.png': 'bad',
   });
   const refs = sharedImageReferences(path, '![](too-large.png) ![](bad.png) ![](a.png) ![](b.png)');
-  vi.spyOn(workspace, 'stat').mockResolvedValueOnce({ kind: 'file', path: refs[0]!.path, size: 17 * 1024 * 1024 });
+  vi.spyOn(workspace, 'stat').mockResolvedValueOnce({ kind: 'file', path: refs[0]!.path, size: 129 * 1024 * 1024 });
   const read = vi.spyOn(workspace, 'readBytes');
   const { toBlob, revoke } = canvasMock();
   const large = new Uint8Array(3 * 1024 * 1024);
@@ -164,7 +164,7 @@ it('caps inputs and total preview data, skips broken images and cancels in-progr
     .mockImplementationOnce((done) => done(new Blob(['not a preview'])));
   const images = await prepareSharedImages(workspace, refs);
   expect(read).toHaveBeenCalledTimes(3);
-  expect(images.map((image) => image.reference)).toEqual(['a.png']);
+  expect(images.map((image) => image.reference)).toEqual(['a.png', 'b.png']);
   expect(revoke).toHaveBeenCalledTimes(3);
   const controller = new AbortController();
   read.mockImplementationOnce(async () => {
@@ -272,6 +272,9 @@ it('gives editing traffic priority and refuses extra, oversized, malformed or no
   expect(receipts).toEqual([false, false, false, true]);
   expect(guest.getSnapshot()).toHaveLength(2);
   expect(() => guest.receive(channel, first)).toThrow();
+  guest.disconnect(channel);
+  expect(guest.transferBytes).toBe(host.transferBytes);
+  expect(guest.transferBytes).toBeGreaterThan(0);
   expect(() =>
     new DraftImages().share([{ reference: 'x.png', bytes: new TextEncoder().encode('<svg onload="bad"></svg>') }]),
   ).toThrow();
@@ -282,4 +285,45 @@ it('gives editing traffic priority and refuses extra, oversized, malformed or no
   host.dispose();
   guest.dispose();
   channel.close();
+});
+
+it('offers saved Quarto figure outputs but excludes hidden and unrelated files', () => {
+  const text = [
+    '```{r fig-example}',
+    'knitr::include_graphics("../figures/a.png")',
+    '```',
+    '',
+    '```{r fig-skip, include=F}',
+    'knitr::include_graphics("hidden.png")',
+    '```',
+  ].join('\n');
+  expect(
+    sharedImageReferences(path, text, ['private/figures/a.png', 'private/chapters/hidden.png', 'private/other.svg']),
+  ).toEqual([{ path: 'private/figures/a.png', reference: '../figures/a.png' }]);
+});
+
+it('measures unique preview data once, gates old clients and ignores stale approvals', async () => {
+  const data = new Uint8Array(5 * 1024 * 1024);
+  data.set(png);
+  const host = new DraftImages();
+  const wire = new Wire();
+  const channel = new DraftChannel(wire.rtc(), vi.fn(), vi.fn(), vi.fn(), vi.fn());
+  host.share([
+    { reference: 'a.png', bytes: data },
+    { reference: './a.png', bytes: data },
+  ]);
+  const legacy = vi.fn();
+  host.send(channel, false, legacy);
+  expect(legacy.mock.calls[0]![0].send).toBeUndefined();
+  expect(host.transferBytes).toBeGreaterThan(data.length);
+  expect(host.transferBytes).toBeLessThan(data.length + 100);
+  host.disconnect(channel);
+  const offer = vi.fn();
+  host.send(channel, true, offer);
+  host.disconnect(channel);
+  offer.mock.calls[0]![0].send();
+  await Promise.resolve();
+  expect(wire.images()).toHaveLength(0);
+  channel.close();
+  host.dispose();
 });

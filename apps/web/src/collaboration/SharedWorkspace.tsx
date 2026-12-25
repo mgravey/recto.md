@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { BookOpen, FolderOpen, PanelLeftClose, X } from 'lucide-react';
-import { workspacePath, type SourceRange, type WorkspacePath } from '@recto/core';
+import { resolveWorkspaceReference, workspacePath, type SourceRange, type WorkspacePath } from '@recto/core';
+import { documentStatistics } from '@recto/rendering';
+import { remoteCitationKeys } from '@recto/citations';
+import { useResolvedCitations } from '../hooks/useResolvedCitations.js';
 import { documentBlockAt, DocumentSession } from '@recto/document';
 import { defaultSettings, loadSettings, saveSettings, type RectoSettings } from '@recto/settings';
 import { BuildInfo } from '../components/BuildInfo.js';
@@ -42,6 +45,7 @@ import type { EditorTools } from './editor-tools.js';
 import { useSharedImages } from './shared-image-resources.js';
 import { useDraftComments } from './useDraftComments.js';
 import { DEFAULT_DELAY, PointerMotion } from './pointer-motion.js';
+import { formatBytes } from './draft-images.js';
 import { byCell } from './table-mapping.js';
 import { PresentationProvider, usePresentation } from './Presentation.js';
 import './shared-workspace.css';
@@ -209,7 +213,26 @@ function LiveWorkspace({
   const images = useSharedImages(draft.images);
   const localImages = host?.privateImages ?? empty;
   const displayed = useMemo(() => (localImages.length ? [...images, ...localImages] : images), [images, localImages]);
-  const citations = project?.citations ?? empty;
+  const initialSource = host?.source;
+  // A new key typed by a guest must never retrieve a private project entry.
+  const originalCitations = useMemo(() => {
+    if (!initialSource || !project?.citations.length) return [];
+    const keys = new Set([
+      ...documentStatistics(initialSource).uniqueCitationKeys,
+      ...remoteCitationKeys(initialSource),
+    ]);
+    return project.citations.filter((record) => keys.has(record.key));
+  }, [initialSource, project?.citations]);
+  const resolved = useResolvedCitations({
+    source: state.source,
+    local: project?.citations ?? state.citations,
+    enabled: Boolean(project && !state.finished && settings.resolveRemoteCitations),
+    setNotice,
+  });
+  const { citations, lookedUp } = resolved;
+  useEffect(() => {
+    if (project) draft.shareCitations([...originalCitations, ...lookedUp]);
+  }, [draft, project, originalCitations, lookedUp]);
   // LF positions match Y.Text and CodeMirror, even for a CRLF project.
   const snapshot = useMemo(
     () =>
@@ -230,10 +253,28 @@ function LiveWorkspace({
   const currentLine = useMemo(() => lineAt(snapshot.source, selection.from), [snapshot.source, selection.from]);
   const entries = useMemo(() => project?.entries ?? [{ kind: 'file' as const, path }], [project, path]);
   const paths = useMemo(() => entries.map((entry) => entry.path), [entries]);
+  // Give Quarto only the attached resources, never the project listing.
+  // Synthetic parents let a chapter use ../figures without revealing its path.
+  const figures = useMemo(() => {
+    if (!displayed.length || !snapshot.source.includes('fig-')) return { snapshot, paths: empty, exportPaths: empty };
+    const depth = Math.max(...displayed.map(({ path }) => path.match(/^(?:\.\.\/)+/)?.[0].length ?? 0)) / 3;
+    const path = workspacePath('d/'.repeat(depth) + snapshot.path);
+    const attached = (items: typeof displayed) =>
+      items.flatMap((item) => {
+        try {
+          return [resolveWorkspaceReference(path, item.path)];
+        } catch {
+          return [];
+        }
+      });
+    return { snapshot: { ...snapshot, path }, paths: attached(displayed), exportPaths: attached(images) };
+  }, [displayed, images, snapshot]);
   const { rendered, renderedSnapshot, renderedCurrent } = usePreviewRender({
-    previewSnapshot: snapshot,
+    previewSnapshot: figures.snapshot,
+    workspacePaths: figures.paths,
     workspace: undefined,
     citations,
+    citationStatuses: resolved.statuses,
     sharedImages: displayed,
     allowRemoteResources: false,
     dark,
@@ -242,9 +283,11 @@ function LiveWorkspace({
   });
   const statistics = useDocumentStatistics(snapshot, selection, citations, includeCaptions);
   const exports = useExport({
-    snapshot,
+    snapshot: figures.snapshot,
+    workspacePaths: figures.exportPaths,
     workspace: undefined,
     sharedImages: images,
+    extraBibliography: resolved.bibtex,
     justified: settings.viewerJustified,
     setNotice,
     onWorkspaceChanged: () => {},
@@ -354,6 +397,7 @@ function LiveWorkspace({
       path,
       workspacePaths: paths,
       blocks: snapshot.blocks,
+      citationStatuses: resolved.statuses,
       showTrackChanges: false,
       search: find.search,
       regularExpression: find.regularExpression,
@@ -440,7 +484,7 @@ function LiveWorkspace({
           }
           footer={
             <>
-              {project && (
+              {(project || citations.length > 0) && (
                 <button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}>
                   <BookOpen size={15} /> Citations
                 </button>
@@ -563,9 +607,7 @@ function LiveWorkspace({
               onNavigate={(section) => navigateFromRight(section.blockId, section.from)}
             />
           )}
-          {project && inspector === 'citations' && (
-            <CitationsPanel records={citations} query={query} setQuery={setQuery} />
-          )}
+          {inspector === 'citations' && <CitationsPanel records={citations} query={query} setQuery={setQuery} />}
           {project && inspector === 'git' && (
             <ReadOnlyGitPanel
               status={project.gitStatus}
@@ -579,6 +621,7 @@ function LiveWorkspace({
       )}
       <footer className="status-bar">
         {status}
+        {resolved.failedCount > 0 && <button onClick={resolved.retryFailed}>Retry citation lookup</button>}
         {localImages.length > 0 && (
           <span>
             {localImages.length} private {localImages.length === 1 ? 'image' : 'images'}
@@ -586,7 +629,8 @@ function LiveWorkspace({
         )}
         {images.length > 0 && (
           <span>
-            {images.length} shared {images.length === 1 ? 'image' : 'images'}
+            {images.length} {host ? 'selected' : 'received'} {images.length === 1 ? 'image' : 'images'} ·{' '}
+            {formatBytes(draft.images.transferBytes)}
           </span>
         )}
         <span className="spacer" />

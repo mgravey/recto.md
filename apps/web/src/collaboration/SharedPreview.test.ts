@@ -356,7 +356,7 @@ it('keeps formatting but removes active markup, attributes, and local as well as
   expect(html).toBe('<p><strong>Title</strong>page</p>');
 });
 
-it('shows citations and A4 pages in the standard viewer without fetching images or enabling workspace or DOI links', async () => {
+it('shows citations and A4 pages in the standard viewer with explicit DOI actions and no automatic resource requests', async () => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   const source =
@@ -376,7 +376,17 @@ it('shows citations and A4 pages in the standard viewer without fetching images 
   expect(article().textContent).toContain('Remote image blocked');
   expect(article().textContent).toContain('Image unavailable');
   expect(shadow.querySelector('.citation')?.textContent).toContain('1998');
-  expect(article().querySelector('a, img, iframe, svg, [href], [src], [style], [data-doi-url]')).toBeNull();
+  expect(article().querySelector('a, img, iframe, svg, [href], [src], [style]')).toBeNull();
+  const doi = element(shadow, '.citation [data-doi-url]');
+  expect(doi.dataset.doiUrl).toBe('https://doi.org/10.1234/abc');
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  act(() => {
+    doi.dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true, composed: true }));
+  });
+  expect(open).toHaveBeenCalledWith('https://doi.org/10.1234/abc', '_blank', 'noopener,noreferrer');
+  expect(
+    safePreview('<span class="citation"><a data-doi-url="https://elsewhere.test/10.1234/abc">bad</a></span>'),
+  ).not.toContain('data-doi-url');
   const id = rendered.outline![0]!.id;
   expect(shadow.getElementById(id)?.textContent).toContain('Shared');
   update({ search: 'Shared', anchorTarget: { id, request: 1 } });

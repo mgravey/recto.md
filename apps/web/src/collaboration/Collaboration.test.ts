@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { button, changeValue, click, element, field, mountUi } from '../../test/ui-test-utils.js';
 import Collaboration, { type HostDocument } from './Collaboration.js';
+import { DoiCitationResolver } from '@recto/citations';
 import { CommentStore, commentRevision, locateComments } from '@recto/comments';
 import { RectoError, workspacePath } from '@recto/core';
 import { UndoTree } from '@recto/history';
@@ -219,7 +220,7 @@ it.each([true, false])('keeps a skipped or deselected preview private (All check
   vi.spyOn(workspace, 'stat').mockResolvedValueOnce({
     path: workspacePath('secret/plot.png'),
     kind: 'file',
-    size: 17 * 1024 * 1024,
+    size: 129 * 1024 * 1024,
   });
   const local = vi.spyOn(resources, 'loadPreviewResources').mockResolvedValue([]);
   const { host } = mountUi(
@@ -857,4 +858,150 @@ it('freezes the comment review, saves a reply separately and retries interrupted
   });
   expect(await workspace.readFile(path)).toBe(project.source);
   expect(remote.getSnapshot().saved).toBe(true);
+});
+
+const previewHeader = Uint8Array.of(
+  137,
+  80,
+  78,
+  71,
+  13,
+  10,
+  26,
+  10,
+  0,
+  0,
+  0,
+  13,
+  73,
+  72,
+  68,
+  82,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  1,
+);
+
+it.each([1024, 10_100_000])('checks the combined relay size for two %i-byte previews', async (size) => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:local');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const { host } = await pair();
+  const images = ['a.png', 'b.png'].map((reference) => {
+    const bytes = new Uint8Array(size);
+    bytes.set(previewHeader);
+    return { reference, bytes, sourceBytes: size };
+  });
+  act(() => {
+    peers[0]!.onState({ phase: 'connected', manual: false, route: 'Relayed' });
+    editors.get('Host')!.images.share(images);
+  });
+  const received = () => editors.get('Guest')!.images.getSnapshot().length;
+  if (size === 1024) {
+    await settle(() => received() === 2);
+    expect(host.textContent).not.toContain('Send previews');
+  } else {
+    expect(host.textContent).toContain('20.20 MB of previews');
+    click(button(host, 'Skip'));
+    expect(received()).toBe(0);
+  }
+});
+
+it('automatically shares a large source on direct links but waits for each relay decision', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:local');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const { host } = await pair();
+  const add = async (name: string) => {
+    const start = peers.length;
+    click(button(host, 'Invite writer'));
+    const visitor = mountUi(createElement(Collaboration, { invitation: '#second' })).host;
+    changeValue(field(visitor, 'Display name'), name);
+    click(button(visitor, 'Join'));
+    const a = new Pipe(),
+      b = new Pipe();
+    a.peer = b;
+    b.peer = a;
+    act(() => {
+      for (const [index, pipe] of [a, b].entries()) {
+        peers[start + index]!.onState({
+          phase: 'connected',
+          manual: false,
+          route: 'Relayed',
+          peer: index ? 'Host' : name,
+        });
+        peers[start + index]!.onChannel(pipe as unknown as RTCDataChannel);
+      }
+    });
+    await settle(() => editors.has(name) && [...editors.values()].every((d) => d.getSnapshot().synced));
+  };
+  await add('Kim');
+  const bytes = previewHeader;
+  act(() => editors.get('Host')!.images.share([{ reference: 'plot.png', bytes, sourceBytes: 21_000_000 }]));
+  const count = (name: string) => editors.get(name)!.images.getSnapshot().length;
+  await settle(() => count('Guest') === 1);
+  expect(count('Kim')).toBe(0);
+  expect(host.textContent).toContain('largest original 21.00 MB');
+  await add('Lee');
+  expect(count('Lee')).toBe(0);
+  expect(host.querySelectorAll('.together-pair')).toHaveLength(2);
+  click(button(element(host, '[aria-label="Connection 2"]'), 'Send previews'));
+  await settle(() => count('Kim') === 1);
+  expect(count('Lee')).toBe(0);
+  click(button(host, 'Skip'));
+  expect(host.textContent).not.toContain('Send previews');
+  expect(count('Lee')).toBe(0);
+});
+
+it('shares only cited DOI details, keeping private bibliography files and uncited records on the host', async () => {
+  const source = 'See [@public].';
+  const record = {
+    key: 'public',
+    type: 'article',
+    author: 'Research Group',
+    authors: [{ literal: 'Research Group' }],
+    title: 'Paper',
+    year: '2024',
+    doi: '10.1234/abc',
+    raw: 'private notes',
+    source: workspacePath('private.bib'),
+  };
+  const { edit } = await pair({
+    source,
+    project: {
+      name: 'Private project',
+      entries: [],
+      settings: defaultSettings(),
+      workspace: new MemoryWorkspace({ [project.path]: source }),
+      citations: [record, { ...record, key: 'private', title: 'Unpublished', source: workspacePath('doi.org') }],
+      branch: undefined,
+      gitStatus: [],
+    },
+  });
+  const guest = editors.get('Guest')!;
+  await settle(() => guest.getSnapshot().citations.length === 1);
+  expect(guest.getSnapshot().citations[0]).toMatchObject({
+    key: 'public',
+    doi: record.doi,
+    authors: record.authors,
+    title: 'Paper',
+    year: '2024',
+    raw: '',
+  });
+  const cached = vi
+    .spyOn(DoiCitationResolver.prototype, 'cached')
+    .mockResolvedValue('@article{new,title={New article},author={Lee, Sam},year={2025}}');
+  await edit(' [@private] [@doi:10.1234/second]');
+  await settle(() => guest.getSnapshot().citations.length === 2);
+  expect(cached).toHaveBeenCalledOnce();
+  expect(guest.getSnapshot().citations[1]).toMatchObject({
+    key: 'doi:10.1234/second',
+    doi: '10.1234/second',
+    title: 'New article',
+    raw: '',
+  });
+  expect(JSON.stringify(guest.getSnapshot().citations)).not.toMatch(/private|Unpublished/);
 });

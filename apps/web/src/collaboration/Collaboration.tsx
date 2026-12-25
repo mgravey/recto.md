@@ -9,7 +9,13 @@ import type { UndoTree } from '@recto/history';
 import type { RenderDependency } from '@recto/rendering';
 import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
 import type { RectoSettings } from '@recto/settings';
-import { sharedImageReferences, prepareSharedImages } from './draft-images.js';
+import {
+  formatBytes,
+  RELAY_APPROVAL_BYTES,
+  MAX_IMAGES,
+  sharedImageReferences,
+  prepareSharedImages,
+} from './draft-images.js';
 import { BrandMark } from '../components/BrandMark.js';
 import { requestPersistentStorage } from '../browser-persistence.js';
 import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
@@ -318,6 +324,11 @@ function rememberName(name: string) {
   }
 }
 
+function initialImages(host: HostDocument) {
+  const paths = host.project?.entries.filter((e) => e.kind === 'file').map((e) => e.path);
+  return sharedImageReferences(host.path, host.source, paths);
+}
+
 function ImagePicker({
   references,
   images,
@@ -351,7 +362,7 @@ function ImagePicker({
             </label>
           ))}
         </div>
-        <small>Only selected previews are sent. Up to 32 previews, 4 MiB total.</small>
+        <small>Up to {MAX_IMAGES} previews, 128 MiB total. Relay approval above 20 MB per original or transfer.</small>
       </details>
       <label className="all-images">
         <input
@@ -376,7 +387,7 @@ function Setup({
   onClose,
   start,
 }: Props & { start(alias: string, manual: boolean, record?: DraftRecord, images?: readonly string[]): void }) {
-  const references = useMemo(() => (host?.project ? sharedImageReferences(host.path, host.source) : []), [host]);
+  const references = useMemo(() => (host?.project ? initialImages(host) : []), [host]);
   const [images, setImages] = useState<readonly string[]>(() => references.map((item) => item.reference));
   const defaultName = host ? 'Host' : 'Guest';
   const [initialName] = useState(savedName);
@@ -459,6 +470,10 @@ function Setup({
             <p className="together-note">
               Up to eight writers see names, edits, selections, pointers and new comments. Other project files and
               earlier discussions stay private. The host must stay connected. Only the host can save to the project.
+            </p>
+            <p className="together-note">
+              Guests see cited DOI details. If lookups are on, the host sends DOI and arXiv identifiers to citation
+              services, including identifiers added by guests.
             </p>
             <p className="together-note">
               This browser remembers your name. Saved sessions clear their recovery copies when closed. Hosts keep
@@ -637,8 +652,11 @@ function RoomView({
   // An authenticated channel may still be waiting for its first draft messages.
   // Keep the seat removable even if the other browser stalls at that point.
   const pending = links.filter(
-    ({ pair, slot }) =>
-      pair.phase !== 'connected' || pair.relayAvailable || (props.host && !state.writers.some((w) => w.id === slot)),
+    ({ pair, slot, imageOffer }) =>
+      imageOffer ||
+      pair.phase !== 'connected' ||
+      pair.relayAvailable ||
+      (props.host && !state.writers.some((w) => w.id === slot)),
   );
   const compact = active || links.length > 1;
   const pairing =
@@ -680,7 +698,28 @@ function RoomView({
                 )}
               </div>
             )}
-            {link.pair.phase === 'connected' && !link.pair.relayAvailable && (
+            {link.imageOffer && (
+              <div className="together-actions">
+                {link.imageOffer.send ? (
+                  <>
+                    <span>
+                      {link.pair.route === 'Relayed' ? 'Relay' : 'Route unconfirmed'} ·{' '}
+                      {formatBytes(link.imageOffer.bytes)} of previews
+                      {link.imageOffer.largestSource > RELAY_APPROVAL_BYTES
+                        ? ' · largest original ' + formatBytes(link.imageOffer.largestSource)
+                        : ''}
+                    </span>
+                    <button onClick={() => room.decideImages(link, true)}>Send previews</button>
+                  </>
+                ) : (
+                  <span>Guest needs to update Recto for these previews.</span>
+                )}
+                <button onClick={() => room.decideImages(link, false)}>
+                  {link.imageOffer.send ? 'Skip' : 'Dismiss'}
+                </button>
+              </div>
+            )}
+            {link.pair.phase === 'connected' && !link.pair.relayAvailable && !link.imageOffer && (
               <p role="status">Waiting for the guest to sync…</p>
             )}
             <Pairing
@@ -725,7 +764,7 @@ function usePrivateImages(host: HostDocument | undefined, shared: readonly strin
   const [images, setImages] = useState<readonly RenderDependency[]>([]);
   useEffect(() => {
     if (!active || !host?.project) return;
-    const refs = sharedImageReferences(host.path, host.source).filter((item) => !shared.includes(item.reference));
+    const refs = initialImages(host).filter((item) => !shared.includes(item.reference));
     if (!refs.length) return;
     const controller = new AbortController();
     let release: (() => void) | undefined;
@@ -763,9 +802,7 @@ export default function Collaboration(props: Props) {
     const host = props.host;
     if (!room || !host?.project || !approved.length) return;
     const controller = new AbortController();
-    const references = sharedImageReferences(host.path, host.source).filter((item) =>
-      approved.includes(item.reference),
-    );
+    const references = initialImages(host).filter((item) => approved.includes(item.reference));
     setImagesNotice('Preparing image previews…');
     void prepareSharedImages(host.project.workspace, references, controller.signal)
       .then((images) => {

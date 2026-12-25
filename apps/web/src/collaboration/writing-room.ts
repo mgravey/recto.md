@@ -1,3 +1,4 @@
+import { RELAY_APPROVAL_BYTES, type ImageOffer } from './draft-images.js';
 import { MAX_WRITERS, SharedDraft, writerName } from './draft.js';
 import { PairTransport, type PairState } from './transport.js';
 
@@ -7,6 +8,7 @@ export interface WriterLink {
   readonly transport: PairTransport;
   readonly pair: PairState;
   readonly joined: boolean;
+  readonly imageOffer?: ImageOffer | undefined;
   readonly name: string;
 }
 
@@ -97,14 +99,29 @@ export class WritingRoom {
         if (!link) return;
         const writer = this.draft.getSnapshot().writers.find((w) => w.id === slot);
         if (pair.phase === 'reconnecting' || pair.phase === 'failed') this.draft.disconnect(slot);
-        update({ pair, name: writer?.name ?? (!link.joined && pair.peer ? writerName(pair.peer) : link.name) });
+        let imageOffer = pair.phase === 'connected' ? link.imageOffer : undefined;
+        if (imageOffer?.send && pair.route === 'Direct') {
+          imageOffer.send();
+          imageOffer = undefined;
+        }
+        update({
+          pair,
+          imageOffer,
+          name: writer?.name ?? (!link.joined && pair.peer ? writerName(pair.peer) : link.name),
+        });
       },
       onChannel: (channel) => {
         if (!current() || this.draft.getSnapshot().finished) {
           channel.close();
           return;
         }
-        this.draft.connect(channel, slot);
+        this.draft.connect(channel, slot, (offer) => {
+          const link = current();
+          if (!link || link.pair.phase !== 'connected') return;
+          const large = Math.max(offer.bytes, offer.largestSource) > RELAY_APPROVAL_BYTES;
+          if (offer.send && (link.pair.route === 'Direct' || !large)) offer.send();
+          else update({ imageOffer: offer });
+        });
         update({ joined: true });
         if (!this.snapshot.active) {
           this.patch({ active: true });
@@ -122,6 +139,14 @@ export class WritingRoom {
     };
     this.patch({ links: [...this.snapshot.links, link], notice: '' });
     return transport;
+  }
+
+  decideImages(link: WriterLink, approve: boolean) {
+    if (!link.imageOffer || !this.snapshot.links.includes(link)) return;
+    if (approve) link.imageOffer.send?.();
+    this.patch({
+      links: this.snapshot.links.map((item) => (item === link ? { ...item, imageOffer: undefined } : item)),
+    });
   }
 
   remove(link: WriterLink) {

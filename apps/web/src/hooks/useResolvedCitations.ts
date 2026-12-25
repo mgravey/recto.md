@@ -38,6 +38,8 @@ interface Options {
 export interface ResolvedCitations {
   /** Project records plus looked-up records, for the preview, statistics and Citations panel. */
   readonly citations: readonly CitationRecord[];
+  /** Only the active remote records, without private project entries. */
+  readonly lookedUp: readonly CitationRecord[];
   /** BibTeX of the looked-up records cited in this document, for export. */
   readonly bibtex: string | undefined;
   /** Per-key lookup statuses (`pending` while resolving, `error` on failure) for Preview and SourceEditor. */
@@ -231,9 +233,10 @@ export function useResolvedCitations({
     }
 
     const bibtex = cited.length ? cited.map((key) => resolved.get(key)!).join('\n\n') : undefined;
-    const citations = bibtex ? [...local, ...parseBibTeX(bibtex, RESOLVED_SOURCE)] : local;
+    const lookedUp = bibtex ? parseBibTeX(bibtex, RESOLVED_SOURCE) : [];
     return {
-      citations,
+      citations: lookedUp.length ? [...local, ...lookedUp] : local,
+      lookedUp,
       bibtex,
       statuses: statuses ?? EMPTY_STATUSES,
       pendingCount,
