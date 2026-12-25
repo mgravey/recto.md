@@ -129,6 +129,14 @@ The deployment target is `https://recto.md/`. GitHub Actions checks, builds and 
 
 Commit `.recto/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
 
+## Follow presenter demo
+
+Open [the demo](https://recto.md/follow.html) or visit `/follow.html` on the Vite server. This standalone experiment runs a host and two guests in one tab. It uses a disposable sample document. Reloading discards edits. Live **Write together** rooms keep their existing behavior.
+
+1. Choose a **Presenter** and try **Jump to section**, scrolling, selecting text or typing. Turn on **Add third view** to see two followers at once.
+2. **Automatic** starts everyone following on each handoff. **Click to follow** lets each viewer opt in again when the presenter changes. Scrolling or editing a follower pauses that view. **Resume following** returns to the latest shared position.
+3. Compare Source, Visual and Rendered with different text sizes, pane widths and A4. Each view follows the same passage. Page breaks, tables and equations can shift the exact line. **Pointers** controls mouse sharing separately.
+
 ## Write together
 
 Edit one Markdown or Quarto file with **up to eight people**. The host connects separately to each guest and forwards edits, selections and pointers. Keep the host tab open so everyone can sync.

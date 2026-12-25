@@ -23,6 +23,8 @@ export { MAX_COMMENT_LENGTH, type DraftComment } from './draft-comments.js';
 export { writerName, MAX_WRITERS, type Writer } from './draft-presence.js';
 
 interface Options {
+  /** Disposable local demos must never enter the recovery journal. */
+  memoryOnly?: boolean;
   onDeparture?: (slot: number, error?: string, name?: string) => void;
   alias: string;
   host?: { source: string; workspaceId: string; path: string } | undefined;
@@ -142,6 +144,7 @@ export class SharedDraft {
   private savedDigest = '';
   private savedSource = '';
   private readonly prepared: Promise<void>;
+  private readonly memoryOnly: boolean;
   private disposed = false;
 
   private currentDigest = '';
@@ -153,7 +156,8 @@ export class SharedDraft {
   private writing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor({ host, alias, recovered, onDeparture }: Options) {
+  constructor({ host, alias, recovered, onDeparture, memoryOnly = false }: Options) {
+    this.memoryOnly = memoryOnly;
     this.host = host && { workspaceId: host.workspaceId, path: host.path };
     if (host) this.imageBundle = crypto.randomUUID();
     this.recoveredHost = Boolean(host && recovered);
@@ -805,7 +809,7 @@ export class SharedDraft {
   };
 
   private markDirty() {
-    if (!this.snapshot.ready || this.disposed) return;
+    if (this.memoryOnly || !this.snapshot.ready || this.disposed) return;
     this.localVersion++;
     this.patch({ stored: false });
     this.timer ??= setTimeout(this.onHide, 150);
