@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
-import '@fontsource/manrope/400.css';
-import '@fontsource/manrope/600.css';
-import '@fontsource/source-serif-4/400.css';
-import '@fontsource/source-serif-4/600.css';
-import '@fontsource/ibm-plex-mono/400.css';
-import '../styles.css';
+import { registerServiceWorker } from '../offline.js';
+import '../editor-styles.js';
 import Collaboration from './Collaboration.js';
 
 function takeInvitation() {
@@ -52,3 +48,7 @@ createRoot(document.getElementById('root')!).render(
     <Guest />
   </PaneErrorBoundary>,
 );
+
+// Guests may never have opened the main editor. Cache the same local export
+// assets on first use and make their recovery screen available offline.
+if (import.meta.env.PROD) void registerServiceWorker();

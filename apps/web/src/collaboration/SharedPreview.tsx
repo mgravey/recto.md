@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, type ComponentProps } from 'react';
 import type { DocumentSnapshot } from '@recto/document';
 import type { RenderArtifact, RenderDependency } from '@recto/rendering';
 import type { RectoSettings } from '@recto/settings';
@@ -193,11 +193,37 @@ export function SharedPreview({
     () => images.flatMap(({ objectUrl }) => (objectUrl?.startsWith('blob:') ? [objectUrl] : [])),
     [images],
   );
-  const bindPresence = useMemo(() => {
-    if (!current || !draft) return;
-    const shared = new Set(sharedImages.flatMap(({ objectUrl }) => (objectUrl ? [objectUrl] : [])));
-    return bindRenderedPresence(draft, pointers, shared, pointerStore);
-  }, [current, draft, pointers, sharedImages, pointerStore]);
+  // Keep the pointer tracker and the overlay alive while an edit is rendering.
+  // Only a matching snapshot may translate between DOM and Yjs positions.
+  const surface = useRef<HTMLDivElement>(null);
+  const presence = useRef<ReturnType<typeof bindRenderedPresence> | undefined>(undefined);
+  const shared = useMemo(
+    () => new Set(sharedImages.flatMap(({ objectUrl }) => (objectUrl ? [objectUrl] : []))),
+    [sharedImages],
+  );
+  useEffect(() => {
+    if (!draft || !surface.current) return;
+    const binding = bindRenderedPresence(surface.current, draft, pointers, pointerStore);
+    presence.current = binding;
+    return () => {
+      binding.destroy();
+      presence.current = undefined;
+    };
+  }, [draft, pointers, pointerStore]);
+  useEffect(() => {
+    presence.current?.update(current ? renderedSnapshot?.blocks : undefined, shared);
+  }, [
+    draft,
+    pointers,
+    pointerStore,
+    current,
+    renderedSnapshot,
+    shared,
+    html,
+    settings,
+    viewer.search,
+    viewer.regularExpression,
+  ]);
   const select: Props['onSelect'] = (range) => {
     if (!current) return;
     if (draft) publishSelection(draft, range);
@@ -215,7 +241,7 @@ export function SharedPreview({
       pointerStore={current ? pointerStore : undefined}
       anchorTarget={current ? anchorTarget : undefined}
       comments={current ? comments : undefined}
-      bindPresence={bindPresence}
+      ref={surface}
       onSelect={select}
       selectOnClick
       onNavigate={() => {

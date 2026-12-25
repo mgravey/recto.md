@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { downloadEngines, engineStatus, loadOfflineManifest, removeEngines } from './offline.js';
+import { downloadEngines, engineDownloads, engineStatus, loadOfflineManifest, removeEngines } from './offline.js';
 import { ENGINE_CACHE, PREFETCH_HEADER, type OfflineManifest } from './offline-protocol.js';
 
 // Node environment: Response, Blob and fetch share one realm here (jsdom's Blob does not mix with Node's Response).
@@ -34,18 +34,36 @@ const manifest: OfflineManifest = {
   ],
 };
 
-it('matches precached example modules by their install URL even when the host varies on Origin', async () => {
+it('reports one PDF download until the compiler and every font are stored', () => {
+  const files = [
+    { ...manifest.engines[0]!, cached: true },
+    { ...manifest.engines[1]!, cached: true },
+    { label: 'Typst', url: 'text.ttf', bytes: 20, cached: false },
+    { label: 'Typst', url: 'math.otf', bytes: 30, cached: false },
+  ];
+  expect(engineDownloads(files)).toEqual([
+    { label: 'Pandoc', bytes: 0 },
+    { label: 'Typst', bytes: 50 },
+  ]);
+  expect(engineDownloads(files.map((file) => ({ ...file, cached: true })))[1]?.bytes).toBe(0);
+});
+
+it('matches shell files and cached PDF fonts by URL even when the host varies on Origin', async () => {
   const scope = 'https://example.test/recto/';
   const url = new URL('assets/example.js', scope).href;
+  const font = { url: 'assets/math.otf', label: 'Typst', bytes: 42 };
+  const fontUrl = new URL(font.url, scope).href;
   const cached = new Response('example', { headers: { Vary: 'Origin' } });
   const match = vi.fn(async (key: Request | string) => (key === url ? cached : undefined));
+  const cachedFont = new Response('font', { headers: { Vary: 'Origin' } });
+  const fontMatch = vi.fn(async (key: Request | string) => (key === fontUrl ? cachedFont : undefined));
   const network = vi.fn(async () => {
     throw new Error('offline');
   });
   const worker = new EventTarget();
   vi.stubGlobal('self', Object.assign(worker, { registration: { scope } }));
-  vi.stubGlobal('__RECTO_OFFLINE_MANIFEST__', { ...manifest, shell: ['assets/example.js'] });
-  vi.stubGlobal('caches', { match });
+  vi.stubGlobal('__RECTO_OFFLINE_MANIFEST__', { ...manifest, shell: ['assets/example.js'], engines: [font] });
+  vi.stubGlobal('caches', { match, open: async () => ({ match: fontMatch }) });
   vi.stubGlobal('fetch', network);
   try {
     await import('./service-worker.js');
@@ -53,6 +71,9 @@ it('matches precached example modules by their install URL even when the host va
     const respondWith = vi.fn<(response: Promise<Response>) => void>();
     worker.dispatchEvent(Object.assign(new Event('fetch'), { request, respondWith }));
     await expect(respondWith.mock.calls[0]?.[0]).resolves.toBe(cached);
+    const fontRequest = new Request(fontUrl, { headers: { Origin: new URL(scope).origin } });
+    worker.dispatchEvent(Object.assign(new Event('fetch'), { request: fontRequest, respondWith }));
+    await expect(respondWith.mock.calls[1]?.[0]).resolves.toBe(cachedFont);
     expect(network).not.toHaveBeenCalled();
   } finally {
     vi.unstubAllGlobals();

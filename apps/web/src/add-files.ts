@@ -2,7 +2,7 @@ import { RectoError, workspacePath, type WorkspacePath } from '@recto/core';
 import type { ProjectWorkspace } from '@recto/workspace';
 import { isTextFile } from './workspace-files.js';
 
-export const skippedDirectories = new Set(['.git', '.recto', 'node_modules', '.quarto', '_freeze']);
+export const skippedDirectories = new Set(['.git', '.recto', '.markroot', 'node_modules', '.quarto', '_freeze']);
 
 function newPath(name: string) {
   const path = workspacePath(name);

@@ -32,7 +32,10 @@ export async function createOfflineManifest(outDir: string): Promise<OfflineMani
   for (const file of files) {
     const bytes = (await stat(join(outDir, file))).size;
     hash.update(`${file}\0${bytes}\0`);
-    if (file.endsWith('.wasm')) engines.push({ url: file, bytes, label: engineLabel(file) });
+    // The paper preview uses Source Serif 4 too. Keep it with the interface
+    // fonts so it works offline even before the first PDF export.
+    const pdfOnly = /\.(?:ttf|otf)$/i.test(file) && !file.includes('SourceSerif4-Regular');
+    if (file.endsWith('.wasm') || pdfOnly) engines.push({ url: file, bytes, label: engineLabel(file) });
     else shell.push(file);
   }
   // index.html carries the build timestamp and the hashed entry names, so it versions the whole shell.
@@ -76,7 +79,7 @@ export function offlineServiceWorker(): Plugin {
         },
       });
       config.logger.info(
-        `recto-service-worker: ${manifest.shell.length} shell files precached, ${manifest.engines.length} engines on demand (version ${manifest.version})`,
+        `recto-service-worker: ${manifest.shell.length} shell files precached, ${manifest.engines.length} export files on demand (version ${manifest.version})`,
       );
     },
   };

@@ -14,8 +14,11 @@ vi.mock('@myriaddreamin/typst.ts/contrib/snippet', () => ({
     static withAccessModel() {
       return {};
     }
-    static preloadFontData() {
-      return {};
+    static disableDefaultFontAssets() {
+      return { defaultFonts: false };
+    }
+    static preloadFonts(fonts: Uint8Array[]) {
+      return { fonts };
     }
     use = vi.fn();
     setCompilerInitOptions = vi.fn();
@@ -276,9 +279,7 @@ format:
 
   it('passes Typst template partials to Pandoc beside the flattened template', async () => {
     convert.mockResolvedValue({ stdout: '= Report', stderr: '', warnings: [], files: {}, mediaFiles: {} });
-    const fetchFont = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(new Blob(['font']), { status: 200 }));
+    const fetchFont = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('font'));
     await new BrowserDocumentExporter().export({
       format: 'pdf',
       source: '# Report',
@@ -300,6 +301,18 @@ format:
 
   describe('PDF compiler lifecycle', () => {
     afterEach(() => vi.restoreAllMocks());
+
+    it('reports a missing local font without falling back to remote font downloads', async () => {
+      convert.mockResolvedValue({ stdout: '= Report', warnings: [], files: {} });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+        String(url).includes('NewCMMath-Regular') ? new Response(null, { status: 404 }) : new Response('font'),
+      );
+      vi.resetModules();
+      const { BrowserDocumentExporter: FreshExporter } = await import('./index.js');
+      await expect(new FreshExporter().export({ format: 'pdf', source: '# A', filename: 'a.md' })).rejects.toThrow(
+        'Bundled PDF font could not be loaded (404)',
+      );
+    });
 
     it('retries Typst initialization after a failure and serializes concurrent compiles', async () => {
       convert.mockResolvedValue({ stdout: '= Report', stderr: '', warnings: [], files: {}, mediaFiles: {} });

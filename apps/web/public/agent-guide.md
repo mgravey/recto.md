@@ -122,7 +122,8 @@ Rules:
 PDF export defaults to A4 paper with 20 mm margins and 12 pt Source Serif 4. Override individual defaults with
 top-level YAML keys such as `papersize: us-letter`, `margin: {x: 25mm, y: 25mm}`, `mainfont: Libertinus Serif` or
 `fontsize: 11pt`. A custom Typst template controls its own layout. A4 preview size, spacing, zoom and line numbers
-are display preferences and do not change the PDF or Word file.
+are display preferences and do not change the PDF or Word file. For offline export, use **Settings → Offline**
+to download the engines and bundled PDF fonts, including math fonts. This works on the guest page too.
 
 Recto reads these keys when the referenced local file exists:
 
@@ -406,6 +407,10 @@ replies never need markers in the source.
 Unsent comments, edits and replies stay in the person's tab, separate for each workspace and file. They do not appear in
 sidecars or the `threads` tool. If Recto reports that the saved document changed while adding a comment, check
 the current document state and confirm the intended passage before retrying.
+
+Older projects can contain `.markroot/comments/` or embedded Markroot markers. Leave the originals alone.
+Use Recto to reply or edit. It copies older thread files to `.recto/comments/` on the first change. If a thread
+exists in both places, the Recto copy takes precedence, including deletions.
 
 The person's review comments live in `.recto/comments/`, one folder per thread. They are ordinary files committed
 with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Recto can

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbortError } from '@recto/core';
 import {
   downloadEngines,
+  engineDownloads,
   engineStatus,
   formatMegabytes,
   loadOfflineManifest,
@@ -88,12 +89,10 @@ export function OfflineSettings() {
       {engines && engines.length > 0 && (
         <div className="offline-engines">
           <ul>
-            {engines.map((engine) => (
-              <li key={engine.url}>
-                <span>{engine.label}</span>
-                <span className={engine.cached ? 'cached' : ''}>
-                  {engine.cached ? 'Stored' : formatMegabytes(engine.bytes)}
-                </span>
+            {engineDownloads(engines).map(({ label, bytes }) => (
+              <li key={label}>
+                <span>{label}</span>
+                <span className={bytes ? '' : 'cached'}>{bytes ? formatMegabytes(bytes) : 'Stored'}</span>
               </li>
             ))}
           </ul>
@@ -125,9 +124,7 @@ export function OfflineSettings() {
           )}
         </div>
       )}
-      <p className="microcopy">
-        Export engines are otherwise stored the first time you export. Documents always stay in your folder.
-      </p>
+      <p className="microcopy">Recto also stores each engine and its fonts the first time you use it.</p>
     </>
   );
 }

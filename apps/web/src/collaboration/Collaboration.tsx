@@ -11,6 +11,7 @@ import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../
 import type { RectoSettings } from '@recto/settings';
 import { sharedImageReferences, prepareSharedImages } from './draft-images.js';
 import { BrandMark } from '../components/BrandMark.js';
+import { requestPersistentStorage } from '../browser-persistence.js';
 import { MAX_WRITERS, validateSource, writerName, type DraftSnapshot } from './draft.js';
 import { deleteDraft, listDrafts, type DraftRecord } from './journal.js';
 import { isManualInvite, type PairState, type PairTransport } from './transport.js';
@@ -264,8 +265,15 @@ function Pairing({ pair, transport, active, hosting, compact }: PairingProps & {
           </button>
         </>
       )}
-      {pair.phase === 'failed' && (pair.relayAvailable || (active && !pair.manual)) && (
-        <button onClick={() => transport.retry()}>Retry direct</button>
+      {pair.phase === 'failed' && (pair.retry || pair.relayAvailable || (active && !pair.manual)) && (
+        <button
+          onClick={() => {
+            setAnswer('');
+            transport.retry();
+          }}
+        >
+          {pair.retry === 'replace' ? 'New invitation' : pair.retry === 'pair' && !active ? 'Retry' : 'Retry direct'}
+        </button>
       )}
       {pair.phase === 'failed' && active && pair.manual && (
         <p>Keep both recovery copies, then use a new invitation and select the same draft ID on both devices.</p>
@@ -452,8 +460,8 @@ function Setup({
               earlier discussions stay private. The host must stay connected. Only the host can save to the project.
             </p>
             <p className="together-note">
-              This browser remembers your name. Each browser keeps a recovery copy until a saved session closes or the
-              copy is deleted.
+              This browser remembers your name. Saved sessions clear their recovery copies when closed. Hosts keep
+              recovered drafts and drafts with offline guests until they delete them.
             </p>
             <p className="together-note">
               Direct connections use Cloudflare STUN. The host and each guest may see each other’s IP address. Manual
@@ -709,11 +717,11 @@ function RoomView({
 
 // The host can still view unshared figures from the original manuscript. Keep
 // these leases outside the draft, its journal, exports and every data channel.
-function usePrivateImages(host: HostDocument | undefined, approved: readonly string[], active: boolean) {
+function usePrivateImages(host: HostDocument | undefined, shared: readonly string[], active: boolean) {
   const [images, setImages] = useState<readonly RenderDependency[]>([]);
   useEffect(() => {
     if (!active || !host?.project) return;
-    const refs = sharedImageReferences(host.path, host.source).filter((item) => !approved.includes(item.reference));
+    const refs = sharedImageReferences(host.path, host.source).filter((item) => !shared.includes(item.reference));
     if (!refs.length) return;
     const controller = new AbortController();
     let release: (() => void) | undefined;
@@ -732,7 +740,7 @@ function usePrivateImages(host: HostDocument | undefined, approved: readonly str
       release?.();
       setImages([]);
     };
-  }, [host, approved, active]);
+  }, [host, shared, active]);
   return images;
 }
 
@@ -743,7 +751,10 @@ export default function Collaboration(props: Props) {
   useEffect(() => () => room?.dispose(), [room]);
   const [approved, setApproved] = useState<readonly string[]>([]);
   const [imagesNotice, setImagesNotice] = useState('');
-  const privateImages = usePrivateImages(props.host, approved, Boolean(room));
+  // Exclude selected images while preparing them. Restore skipped ones only
+  // in the host's local preview, without adding them to the shared bundle.
+  const [shared, setShared] = useState<readonly string[]>([]);
+  const privateImages = usePrivateImages(props.host, shared, Boolean(room));
   useEffect(() => {
     const host = props.host;
     if (!room || !host?.project || !approved.length) return;
@@ -756,6 +767,7 @@ export default function Collaboration(props: Props) {
       .then((images) => {
         if (controller.signal.aborted) return;
         room.draft.images.share(images);
+        if (images.length < references.length) setShared(images.map((image) => image.reference));
         setImagesNotice(
           images.length === references.length
             ? ''
@@ -767,7 +779,10 @@ export default function Collaboration(props: Props) {
         );
       })
       .catch(() => {
-        if (!controller.signal.aborted) setImagesNotice('Image previews could not be shared.');
+        if (!controller.signal.aborted) {
+          setShared([]);
+          setImagesNotice('Image previews could not be shared.');
+        }
       });
     return () => controller.abort();
   }, [room, props.host, approved]);
@@ -782,8 +797,10 @@ export default function Collaboration(props: Props) {
       );
       setImagesNotice('');
       setApproved(images);
+      setShared(images);
       if (host) next.invite(manual);
       else next.join(invitation ?? '');
+      requestPersistentStorage();
       setRoom(next);
       setError('');
     } catch (e) {

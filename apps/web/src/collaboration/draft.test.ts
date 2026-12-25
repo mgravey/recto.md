@@ -71,6 +71,22 @@ afterEach(() => {
 });
 
 describe('single document replication', () => {
+  it('delivers every edit immediately and acknowledges the burst together', async () => {
+    const [host, guest] = writers();
+    const [a, b] = connect(host, guest);
+    await synced(host, guest);
+    a.frames.length = b.frames.length = 0;
+    const acks = (link: Link) => link.frames.filter((f) => typeof f === 'string' && JSON.parse(f).type === 'ack');
+    for (let i = 0; i < 10; i++) guest.text.insert(0, String(i));
+    await Promise.resolve();
+    expect(host.source()).toBe('9876543210' + project.source);
+    expect(host.getSnapshot().synced).toBe(false);
+    expect(acks(a)).toHaveLength(0);
+    await synced(host, guest);
+    expect(acks(a)).toHaveLength(1);
+    expect(acks(b)).toHaveLength(1);
+  });
+
   it('initializes exactly once, omits project identity and confirms deletions and pause on both sides', async () => {
     const [host, guest] = writers();
     const [a] = connect(host, guest);

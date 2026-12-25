@@ -174,8 +174,62 @@ it('draws peer selections and named arrows outside the article, even with Source
   updateRoster(draft.awareness, 0, [writer(0, 'A')]);
   vi.advanceTimersByTime(50);
   expect(shadow.querySelector('.writer-caret, .writer-selection')).toBeNull();
-  update({ current: false });
+  update({ draft: undefined });
   expect(shadow.querySelector('.writer-presence')).toBeNull();
+});
+
+it('keeps resting arrows and highlights through an edit and maps subsequent motion to the fresh render', async () => {
+  const source = 'One paragraph.';
+  const draft = liveDraft(source);
+  const { preview, shadow, update, snapshot } = await mount(source, { draft });
+  const line = () => element(shadow, 'p');
+  Object.defineProperty(shadow, 'elementFromPoint', { value: line });
+  const caret = vi.fn(() => ({ offsetNode: line().firstChild, offset: 4 }));
+  Object.defineProperty(document, 'caretPositionFromPoint', { configurable: true, value: caret });
+  const move = () => {
+    preview.dispatchEvent(new PointerEvent('pointermove', { clientX: 5, clientY: 18 }));
+    vi.advanceTimersByTime(50);
+  };
+  const local = () => draft.awareness.getLocalState()?.pointer;
+  const index = () => Y.createAbsolutePositionFromRelativePosition(local(), draft.doc)?.index;
+  const at = (offset: number) => Y.createRelativePositionFromTypeIndex(draft.text, offset);
+  updatePresence(draft.awareness, writer(1, 'Ben'), { anchor: at(4), head: at(13), pointer: at(6) });
+  move();
+  const point = local();
+  const arrow = element(shadow, '.cm-writerPointers > div');
+  const highlight = element(shadow, '.writer-selection');
+  expect(index()).toBe(4);
+  const sent = vi.fn();
+  draft.awareness.on('update', sent);
+  draft.text.insert(0, 'New ');
+  update({ current: false });
+  vi.advanceTimersByTime(250);
+  expect(local()).toBe(point);
+  expect(index()).toBe(8);
+  expect(element(shadow, '.cm-writerPointers > div')).toBe(arrow);
+  expect(element(shadow, '.writer-selection')).toBe(highlight);
+  const renderedSnapshot = new DocumentSession(snapshot.path, draft.text.toString()).snapshot();
+  const rendered = await new BasicDocumentEngine().render({ snapshot: renderedSnapshot, dependencies: [] });
+  update({ current: true, renderedSnapshot, rendered });
+  vi.advanceTimersByTime(50);
+  expect(sent).not.toHaveBeenCalled();
+  expect(local()).toBe(point);
+  expect(element(shadow, '.cm-writerPointers > div')).toBe(arrow);
+  expect(element(shadow, '.writer-selection')).toBeTruthy();
+
+  update({ current: false });
+  caret.mockClear();
+  move();
+  expect(caret).not.toHaveBeenCalled();
+  expect(local()).toBe(point);
+  update({ current: true });
+  expect(index()).toBe(4);
+  expect(sent).toHaveBeenCalledTimes(1);
+  update({ current: false });
+  updatePresence(draft.awareness, writer(1, 'Ben'), {});
+  vi.advanceTimersByTime(3000);
+  expect(local()).toBeNull();
+  expect(shadow.querySelector('.writer-caret, .writer-selection, .cm-writerPointers bdi')).toBeNull();
 });
 
 it('projects pointers onto approved images at the reader’s own size and clears them over private content', async () => {
@@ -185,7 +239,7 @@ it('projects pointers onto approved images at the reader’s own size and clears
     { path: 'plot.png', content: '', objectUrl: 'blob:shared' },
     { path: 'note.png', content: '', objectUrl: 'blob:private' },
   ];
-  const { preview, shadow } = await mount(source, { draft, images, sharedImages: images.slice(0, 1) });
+  const { preview, shadow, update } = await mount(source, { draft, images, sharedImages: images.slice(0, 1) });
   const image = element(shadow, 'img[alt=Shared]');
   const hit = vi.fn(() => image);
   Object.defineProperty(shadow, 'elementFromPoint', { value: hit });
@@ -201,6 +255,17 @@ it('projects pointers onto approved images at the reader’s own size and clears
   updatePresence(draft.awareness, writer(1, 'Guest'), message);
   vi.advanceTimersByTime(50);
   expect(element(shadow, '.cm-writerPointers > div').style.transform).toBe('translate(55px, 80px)');
+  update({ current: false });
+  move();
+  expect(hit).toHaveBeenCalledOnce();
+  update({ current: true, sharedImages: [] });
+  vi.advanceTimersByTime(50);
+  expect(draft.awareness.getLocalState()).toMatchObject({ pointer: null, pointerDetail: null });
+  expect(shadow.querySelector('.cm-writerPointers > div')).toBeNull();
+  update({ sharedImages: images.slice(0, 1) });
+  box.mockReturnValue(new DOMRect(10, 20, 200, 100));
+  move();
+  expect(draft.awareness.getLocalState()?.pointer).toBeTruthy();
   hit.mockReturnValue(element(shadow, 'img[alt=Private]'));
   move();
   expect(draft.awareness.getLocalState()?.pointer).toBeNull();

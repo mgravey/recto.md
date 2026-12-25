@@ -1,5 +1,6 @@
 import { workspacePath } from '@recto/core';
 import { FileSystemAccessWorkspace, type ProjectWorkspace } from '@recto/workspace';
+import { requestPersistentStorage } from '../browser-persistence.js';
 import { parseRemote, remoteUrl, type Provider } from './provider.js';
 import { serverFor, server, type Server } from './server.js';
 
@@ -95,6 +96,7 @@ export async function importBranch(api: Provider, branch: string, progress: (tex
   const files = await api.snapshot(remote, progress);
   api.signal.throwIfAborted();
   progress('Saving a browser copy…');
+  requestPersistentStorage();
   const root = await repositories();
   const id = crypto.randomUUID();
   const directory = await root.getDirectoryHandle(id, { create: true });

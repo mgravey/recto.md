@@ -106,6 +106,7 @@ interface Link {
   writer?: Writer;
   attribution?: boolean;
   images?: boolean;
+  imageBundle?: string;
   comments?: boolean;
   commentsSeen?: number;
   replay?: DraftComments;
@@ -121,10 +122,14 @@ interface Link {
  * its own state-vector exchange, including on reconnect. */
 export class SharedDraft {
   readonly doc = new Y.Doc();
+  readonly recoveredHost: boolean;
   readonly text = this.doc.getText('source');
   readonly awareness: Awareness;
   readonly changes: DraftChanges;
   readonly images = new DraftImages();
+  // One immutable bundle per live host. This id is never journaled. A new
+  // session (even recovery of the same draft) always gets a different one.
+  private imageBundle: string | undefined;
   private discussion: DraftComments;
   private readonly subscribers = new Set<() => void>();
   private readonly host: DraftRecord['host'];
@@ -141,6 +146,7 @@ export class SharedDraft {
 
   private currentDigest = '';
   private validation = 0;
+  private checkpointTimer: ReturnType<typeof setTimeout> | undefined;
   private localVersion = 0;
   private storedVersion = 0;
   private journalVersion = 0;
@@ -149,6 +155,8 @@ export class SharedDraft {
 
   constructor({ host, alias, recovered, onDeparture }: Options) {
     this.host = host && { workspaceId: host.workspaceId, path: host.path };
+    if (host) this.imageBundle = crypto.randomUUID();
+    this.recoveredHost = Boolean(host && recovered);
     this.self = writer(host ? 0 : 1, alias);
     this.onDeparture = onDeparture;
     const id = recovered?.id ?? (host ? crypto.randomUUID() : undefined);
@@ -411,6 +419,7 @@ export class SharedDraft {
           attribution: 1,
           comments: 1,
           images: 1,
+          imageBundle: this.imageBundle,
           host: Boolean(this.host),
           slot: this.host ? slot : undefined,
           name: this.self.name,
@@ -430,6 +439,13 @@ export class SharedDraft {
     if (link.writer || m.host !== !this.host || m.version !== 2 || typeof m.name !== 'string') throw new Error(INVALID);
     link.attribution = m.attribution === 1;
     link.images = m.images === 1;
+    if (this.host) {
+      // Old clients and interrupted transfers have no receipt and get the
+      // whole bundle. A receipt can only suppress this guest's own transfer.
+      if (m.imageBundle === this.imageBundle) link.images = false;
+    } else if (typeof m.imageBundle === 'string' && /^[a-f0-9-]{36}$/.test(m.imageBundle)) {
+      link.imageBundle = m.imageBundle;
+    }
     link.comments = m.comments === 1;
     if (!this.host && link.comments) link.replay = new DraftComments(this.text);
     if (m.id !== undefined) {
@@ -503,7 +519,7 @@ export class SharedDraft {
     if (!link.sent) throw new Error(INVALID);
     if (kind === IMAGE) {
       if (this.host || !link.images || !link.received || link.nextAuthor) throw new Error(INVALID);
-      this.images.receive(link.channel, data);
+      if (this.images.receive(link.channel, data)) this.imageBundle = link.imageBundle;
       return;
     }
     // Two individually valid offline edits can exceed the cap when merged.
@@ -529,7 +545,7 @@ export class SharedDraft {
       this.markDirty();
     }
     // Even a duplicate update with no Yjs change event counts as received.
-    this.checkpoint();
+    this.checkpoint(link.received > 1);
   }
 
   private control(link: Link, m: Record<string, unknown>) {
@@ -627,15 +643,25 @@ export class SharedDraft {
         link.channel.send({ type: 'author', update: link.sent, id: author === 'unknown' ? null : (author?.id ?? 0) });
       link.channel.sendBinary(UPDATE, update);
     }
-    if (!(origin instanceof DraftChannel)) this.checkpoint();
+    if (!(origin instanceof DraftChannel)) this.checkpoint(true);
   };
 
-  private checkpoint() {
-    const version = ++this.validation;
+  private checkpoint(batch = false) {
+    // Invalidate prior checks synchronously. Coalesce only the expensive
+    // digest and acknowledgements, never delivery of edits. The first edit
+    // starts a bounded window so continuous typing cannot postpone it forever.
+    this.validation++;
     this.currentDigest = '';
-    const { source } = this.snapshot;
-    this.patch({ synced: false });
+    if (this.snapshot.synced) this.patch({ synced: false });
     if (!this.links.size) return;
+    if (batch && !this.snapshot.paused) {
+      this.checkpointTimer ??= setTimeout(() => this.checkpoint(), 150);
+      return;
+    }
+    clearTimeout(this.checkpointTimer);
+    this.checkpointTimer = undefined;
+    const version = this.validation;
+    const { source } = this.snapshot;
     void digest(source)
       .then((hash) => {
         if (version !== this.validation || !this.links.size) return;
@@ -751,6 +777,8 @@ export class SharedDraft {
       link.channel.close();
     }
     if (!this.links.size) {
+      clearTimeout(this.checkpointTimer);
+      this.checkpointTimer = undefined;
       this.validation++;
       this.currentDigest = '';
     }
@@ -808,7 +836,9 @@ export class SharedDraft {
   /** Automatic exit cleanup cannot remove unsent changes or another tab's newer draft. */
   async clearSavedCopy(): Promise<void> {
     const { finished, key, saved, stored } = this.snapshot;
-    if (!finished || !key || !saved || !stored || this.disposed) return;
+    // A restored host has no reliable roster from before the reload. Another
+    // guest may still need this exact history to merge their offline edits.
+    if (this.recoveredHost || !finished || !key || !saved || !stored || this.disposed) return;
     await deleteDraft(key, this.journalVersion);
     this.patch({ stored: false });
   }

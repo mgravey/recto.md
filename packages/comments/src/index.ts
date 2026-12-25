@@ -1,8 +1,8 @@
 import type { AuthorIdentity, SourceRange } from '@recto/core';
 export { CommentStore, type BrokenCommentThread, type CommentLoadResult } from './store.js';
 
-const THREAD_BLOCK = /\n?<!-- recto:threads:v1\n([\s\S]*?)\n-->\s*$/;
-const ANCHOR = /<!-- recto:anchor:v1 id=([0-9a-f-]+) edge=(start|end) -->/g;
+const THREAD_BLOCK = /(?:\r?\n)?<!-- (?:recto|markroot):threads:v1\r?\n([\s\S]*?)\r?\n-->\s*$/;
+const ANCHOR = /<!-- (?:recto|markroot):anchor:v1 id=([a-zA-Z0-9_-]+) edge=(start|end) -->/g;
 
 export interface CommentMessage {
   readonly id: string;

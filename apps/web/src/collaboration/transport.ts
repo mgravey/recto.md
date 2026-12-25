@@ -13,6 +13,7 @@ export interface PairState {
   supportsTrust?: boolean;
   trustedName?: string;
   error?: string;
+  retry?: 'pair' | 'replace';
   relayAvailable?: boolean;
   relayPending?: boolean;
   relayChallenge?: string;
@@ -198,7 +199,15 @@ class Attempt {
   start() {
     this.show(this.view.phase);
     this.expiry = setTimeout(
-      () => this.stop('Pairing expired. Start a new invitation.'),
+      () => {
+        // The service also closes an idle room after ten minutes. Either timer
+        // can win. A paired signal alone doesn't prove the other tab responded.
+        // Retry until both sides have exchanged their authenticated handshake.
+        if (this.o.resume && !this.scope) this.unavailable();
+        else if (this.o.resume) this.stop('Reconnection timed out. Retry direct to reconnect.');
+        else if (this.o.role === 'host') this.stop('Invitation expired.', 'replace');
+        else this.stop('Invitation expired. Ask the host for a new link.');
+      },
       Math.min(tenMinutes, this.o.expires - Date.now()),
     );
     if (this.o.manual) {
@@ -229,7 +238,7 @@ class Attempt {
   private unavailable() {
     if (this.disposed) return;
     if (this.o.resume && !this.consent) this.o.reconnect(this.o.renew);
-    else this.stop(pairingError);
+    else this.stop(pairingError, 'pair');
   }
 
   private async packet(raw: unknown) {
@@ -266,8 +275,12 @@ class Attempt {
         if (!this.disposed && this.remoteGrant && this.o.role === 'host') this.connectPeer();
         return;
       case 'error':
-        if (this.o.resume && !this.paired) this.unavailable();
-        else this.stop(typeof frame.message === 'string' ? frame.message.slice(0, 160) : pairingError);
+        if (this.o.resume && !this.scope) this.unavailable();
+        else
+          this.stop(
+            typeof frame.message === 'string' ? frame.message.slice(0, 160) : pairingError,
+            !this.paired && this.o.role === 'host' ? 'replace' : undefined,
+          );
         return;
       default:
         throw new Error();
@@ -420,7 +433,7 @@ class Attempt {
           else if (this.o.manual) this.stop('Manual connection lost. Keep your local copy and use a new invitation.');
           else if (this.view.phase === 'connected') this.o.reconnect(false);
           else if (!this.grant && this.socket && this.view.phase !== 'verify') {
-            void this.send({ type: 'fallback' }).catch(() => this.stop(pairingError));
+            void this.send({ type: 'fallback' }).catch(() => this.stop(pairingError, 'pair'));
             this.fallback();
           } else this.stop('Connection lost. Retry to synchronize your drafts.');
         },
@@ -444,7 +457,7 @@ class Attempt {
 
   retryDirect() {
     if (this.disposed || !this.view.relayAvailable || !this.directFailed || this.grant) return false;
-    void this.send({ type: 'retry' }).catch(() => this.stop(pairingError));
+    void this.send({ type: 'retry' }).catch(() => this.stop(pairingError, 'pair'));
     this.restartDirect();
     return true;
   }
@@ -483,7 +496,7 @@ class Attempt {
       this.show('connecting', { relaySubmitted: true });
       return true;
     } catch {
-      this.stop(pairingError);
+      this.stop(pairingError, 'pair');
       return false;
     }
   }
@@ -497,7 +510,7 @@ class Attempt {
     if (this.consent || !this.relayChallenge || !this.socket) return;
     this.consent = true;
     this.show('connecting', { relayPending: true });
-    void this.send({ type: 'consent' }).catch(() => this.stop(pairingError));
+    void this.send({ type: 'consent' }).catch(() => this.stop(pairingError, 'pair'));
     this.checkRelay();
   }
 
@@ -507,8 +520,8 @@ class Attempt {
     this.peer?.verify(remember);
   }
 
-  private stop(message: string) {
-    if (!this.disposed) this.show('failed', { error: message });
+  private stop(message: string, retry?: PairState['retry']) {
+    if (!this.disposed) this.show('failed', { error: message, ...(retry && { retry }) });
     this.dispose();
   }
 

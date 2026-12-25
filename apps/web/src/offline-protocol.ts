@@ -56,9 +56,9 @@ export function routeRequest(
   return 'network';
 }
 
-/** Human label for a WASM export engine file name. */
+/** All files with the same label form one download in Settings. */
 export function engineLabel(fileName: string): string {
   if (/pandoc/i.test(fileName)) return 'Pandoc (HTML, DOCX and PDF export)';
-  if (/typst/i.test(fileName)) return 'Typst (PDF export)';
+  if (/typst|\.(?:ttf|otf)$/i.test(fileName)) return 'Typst (PDF export)';
   return fileName;
 }
