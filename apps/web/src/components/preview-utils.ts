@@ -1,4 +1,22 @@
+import type { RectoSettings } from '@recto/settings';
+import type { ScrollState } from '../hooks/scroll-store.js';
 import { alignedRenderedToSource, alignedSourceToRendered } from './inline-source-map.js';
+
+export function previewLayout(settings: RectoSettings, position: ScrollState) {
+  return {
+    activeBlock: position.target,
+    scrollTarget: position.origin === 'right' ? undefined : position.target,
+    scrollProgress: position.progress,
+    scrollAlignment: position.alignment,
+    fontFamily: settings.viewerFont,
+    fontSize: settings.viewerA4 ? settings.viewerA4FontSize : settings.viewerFontSize,
+    lineHeight: settings.viewerLineHeight,
+    justified: settings.viewerJustified,
+    paper: settings.viewerA4,
+    paperZoom: settings.viewerA4Zoom,
+    lineNumbers: settings.viewerA4LineNumbers,
+  };
+}
 
 export function mapRenderedOffset(source: string, rendered: string, renderedOffset: number): number {
   return alignedRenderedToSource(source, rendered, renderedOffset);

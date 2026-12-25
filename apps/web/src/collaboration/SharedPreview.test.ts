@@ -1,101 +1,147 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { click, element, mountUi } from '../../test/ui-test-utils.js';
+import { createSelector, locateComments } from '@recto/comments';
+import { workspacePath } from '@recto/core';
+import { DocumentSession } from '@recto/document';
+import { BasicDocumentEngine, type RenderCitation } from '@recto/rendering';
+import { defaultSettings } from '@recto/settings';
+import { element, mountUi } from '../../test/ui-test-utils.js';
+import { ScrollStore } from '../hooks/scroll-store.js';
 import { SharedPreview, safePreview } from './SharedPreview.js';
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers();
+  Object.defineProperties(Range.prototype, {
+    getClientRects: { configurable: true, value: () => [new DOMRect(5, 10, 40, 16)] },
+    getBoundingClientRect: { configurable: true, value: () => new DOMRect(5, 10, 40, 16) },
+  });
 });
 afterEach(() => {
-  document.getSelection()?.removeAllRanges();
+  Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
   Reflect.deleteProperty(document, 'caretPositionFromPoint');
   Reflect.deleteProperty(document, 'caretRangeFromPoint');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+type Props = ComponentProps<typeof SharedPreview>;
+
+async function mount(source: string, initial: Partial<Props> = {}, citations: readonly RenderCitation[] = []) {
+  const snapshot = new DocumentSession(workspacePath('draft.qmd'), source.replaceAll('\r\n', '\n')).snapshot();
+  const rendered = await new BasicDocumentEngine().render({ snapshot, dependencies: initial.images ?? [], citations });
+  const callbacks = { onEdit: vi.fn(), onSelect: vi.fn(), onScroll: vi.fn(), onCommentActivate: vi.fn() };
+  let props: Props = {
+    rendered,
+    renderedSnapshot: snapshot,
+    current: true,
+    images: [],
+    settings: defaultSettings(),
+    position: new ScrollStore().get(),
+    search: '',
+    regularExpression: false,
+    ...callbacks,
+    ...initial,
+  };
+  const ui = mountUi(createElement(SharedPreview, props));
+  const preview = element(ui.host, '.preview');
+  const shadow = preview.shadowRoot!;
+  const article = () => element(shadow, 'article');
+  const update = (patch: Partial<Props>) => {
+    props = { ...props, ...patch };
+    ui.render(createElement(SharedPreview, props));
+  };
+  return { preview, shadow, article, update, snapshot, rendered, ...callbacks };
+}
+
+function click(target: Element) {
+  act(() => {
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+  });
+}
+function finishClick() {
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+}
+function select(range: Range) {
+  // jsdom cannot install native selections in a shadow tree.
+  const selection = window.getSelection()!;
+  vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+  vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+  vi.spyOn(selection, 'getRangeAt').mockReturnValue(range);
+}
 
 it('opens the clicked text in LF coordinates despite hidden front matter and inline markup', async () => {
-  const onEdit = vi.fn();
   const source = '---\r\nformat: html\r\n---\r\n\r\n# Heading\r\n\r\nSee **inside** here.';
-  const { host } = mountUi(createElement(SharedPreview, { source, extension: 'qmd', onEdit }));
-  await advance(20);
-  const strong = element(host, 'strong');
-  const offsetNode = strong.firstChild;
+  const { shadow, onEdit, snapshot } = await mount(source);
+  const strong = element(shadow, 'strong');
   Object.defineProperty(document, 'caretPositionFromPoint', {
     configurable: true,
-    value: () => ({ offsetNode, offset: 3 }),
+    value: () => ({ offsetNode: strong.firstChild, offset: 3 }),
   });
   click(strong);
-  expect(onEdit).toHaveBeenCalledWith(source.replaceAll('\r\n', '\n').indexOf('inside') + 3);
-  expect(host.querySelector('[data-block-id], [data-source-from], [contenteditable]')).toBeNull();
-  expect(safePreview('<p data-block-id="fake"><span data-block-id="fake">text</span></p>')).toBe(
-    '<p><span>text</span></p>',
-  );
+  finishClick();
+  expect(onEdit).toHaveBeenCalledWith(snapshot.source.indexOf('inside') + 3);
+  expect(shadow.querySelector('[contenteditable]')).toBeNull();
+  expect(
+    safePreview(
+      '<p data-block-id="fake"><span data-block-id="fake" data-source-offset="9">text</span></p>',
+      [],
+      snapshot,
+    ),
+  ).toBe('<p><span>text</span></p>');
 });
 
-it('keeps an end-of-paragraph click before the source line break', async () => {
-  const onEdit = vi.fn();
-  const { host } = mountUi(createElement(SharedPreview, { source: 'One.\n\nTwo.', extension: 'md', onEdit }));
-  await advance(20);
-  const paragraph = element(host, 'p');
-  Object.defineProperty(document, 'caretPositionFromPoint', {
-    configurable: true,
-    value: () => ({ offsetNode: paragraph.firstChild, offset: 4 }),
-  });
-  click(paragraph);
-  expect(onEdit).toHaveBeenCalledWith(4);
-});
-
-it('preserves selection for copying, supports legacy caret lookup and ignores stale or locked previews', async () => {
-  const onEdit = vi.fn();
-  const show = (source: string, locked = false) =>
-    createElement(SharedPreview, { source, extension: 'md', onEdit: locked ? undefined : onEdit });
-  const { host, render } = mountUi(show('Old text'));
-  await advance(20);
-  const paragraph = element(host, 'p');
+it('keeps an end-of-paragraph click before the source line break, including with legacy caret lookup', async () => {
+  const { shadow, onEdit } = await mount('One.\n\nTwo.');
+  const paragraph = element(shadow, 'p');
   const range = document.createRange();
-  range.selectNodeContents(paragraph);
-  document.getSelection()!.addRange(range);
-  click(paragraph);
-  expect(onEdit).not.toHaveBeenCalled();
-  document.getSelection()!.removeAllRanges();
   range.setStart(paragraph.firstChild!, 4);
   range.collapse(true);
   Object.defineProperty(document, 'caretRangeFromPoint', { configurable: true, value: () => range });
   click(paragraph);
+  finishClick();
   expect(onEdit).toHaveBeenCalledWith(4);
-  onEdit.mockClear();
-  render(show('New text'));
-  click(element(host, 'p'));
-  await advance(160);
-  click(element(host, 'p'));
+});
+
+it('ignores stale and locked previews including updates during the click delay', async () => {
+  const { preview, shadow, onEdit, update } = await mount('A.\n\n$x$');
+  const formula = element(shadow, 'math');
+  const enter = () => preview.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  click(formula);
+  update({ current: false });
+  finishClick();
+  click(formula);
+  enter();
+  finishClick();
   expect(onEdit).not.toHaveBeenCalled();
-  await advance(20);
-  const paper = element(host, '.shared-paper');
-  const enter = () => paper.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+  update({ current: true });
   enter();
   expect(onEdit).toHaveBeenCalledWith(0);
-  render(show('New text', true));
+  click(formula);
+  update({ onEdit: undefined });
+  finishClick();
   enter();
-  click(element(host, 'p'));
+  click(formula);
+  finishClick();
   expect(onEdit).toHaveBeenCalledTimes(1);
 });
 
 it('renders inline and numbered block equations and navigates to the matching TeX', async () => {
-  const onEdit = vi.fn();
   const source = '# Test\r\n\r\nSee $x^2$ here.\r\n\r\n$$\r\n\\frac{a}{b}\r\n$$ {#eq-fraction}';
-  const { host } = mountUi(createElement(SharedPreview, { source, extension: 'qmd', onEdit }));
-  await advance(20);
-  expect(host.querySelectorAll('math')).toHaveLength(2);
-  expect(host.querySelector('.math-display')?.textContent).toContain('(1)');
-  expect(host.querySelector('[data-source-offset], annotation')).toBeNull();
-  expect(host.textContent).not.toContain('\\frac');
+  const { shadow, article, onEdit, snapshot } = await mount(source);
+  expect(shadow.querySelectorAll('math')).toHaveLength(2);
+  expect(shadow.querySelector('.math-display')?.textContent).toContain('(1)');
+  expect(shadow.querySelector('annotation')).toBeNull();
+  expect(article().textContent).not.toContain('\\frac');
   for (const selector of ['msup', 'math[display="block"] mfrac']) {
-    element(host, selector).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    click(element(shadow, selector));
+    finishClick();
   }
-  const lf = source.replaceAll('\r\n', '\n');
-  expect(onEdit.mock.calls).toEqual([[lf.indexOf('x^2')], [lf.indexOf('$$') + 2]]);
+  expect(onEdit.mock.calls).toEqual([[snapshot.source.indexOf('x^2')], [snapshot.source.indexOf('$$') + 2]]);
 });
 
 it('limits peer MathML to inert notation without links, styles or foreign markup', () => {
@@ -106,22 +152,112 @@ it('limits peer MathML to inert notation without links, styles or foreign markup
   expect(html).toBe('<math><mi>x</mi></math>');
 });
 
-it('maps rendered selections to a comment range without switching panes or using stale text', async () => {
-  const onRange = vi.fn(),
-    onEdit = vi.fn();
-  const show = (source: string) => createElement(SharedPreview, { source, extension: 'md', onEdit, onRange });
-  const { host, render } = mountUi(show('Intro\r\n\r\nFind this section.'));
-  await advance(20);
-  const text = host.querySelectorAll('p')[1]!.firstChild!;
-  const selection = document.createRange();
-  selection.setStart(text, 5);
-  selection.setEnd(text, 9);
-  document.getSelection()!.addRange(selection);
-  const select = () => element(host, '.shared-paper').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  select();
-  expect(onRange).toHaveBeenCalledWith({ from: 12, to: 16 });
+it('keeps formatting but removes active markup, attributes, and local as well as remote URLs', () => {
+  expect(safePreview('<div class="comment-card active mr-hidden">Text</div>')).toBe('<div>Text</div>');
+  const html = safePreview(
+    '<p id="a" onclick="bad()" data-id="b" style="background:url(//x)"><strong>Title</strong><a href="/page">page</a></p><img src="//x"><video src="/project"></video><script>bad()</script><svg onload="bad()"></svg><iframe src="//x"></iframe>',
+  );
+  expect(html).toBe('<p><strong>Title</strong>page</p>');
+});
+
+it('shows citations and A4 pages in the standard viewer without fetching images or enabling workspace or DOI links', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const source =
+    '# Shared\n\n![tracking](https://example.org/pixel)\n\n![secret](../plot.png)\n\n[link](https://example.org/) [other](here.md) [@test]';
+  const { preview, shadow, article, rendered, update, onEdit } = await mount(
+    source,
+    {
+      settings: { ...defaultSettings(), viewerA4: true, viewerA4Zoom: 120, viewerA4FontSize: 14 },
+    },
+    [{ key: 'test', title: 'Example title', author: 'Example', year: '1998', doi: '10.1234/abc' }],
+  );
+  expect(preview.classList.contains('paper')).toBe(true);
+  expect(preview.style.getPropertyValue('--viewer-size')).toBe('14pt');
+  expect(preview.style.getPropertyValue('--paper-zoom')).toBe('1.2');
+  expect(shadow.querySelector('.paper-sheets')).not.toBeNull();
+  expect(shadow.querySelector('h1')?.textContent).toContain('Shared');
+  expect(article().textContent).toContain('Remote image blocked');
+  expect(article().textContent).toContain('Image unavailable');
+  expect(shadow.querySelector('.citation')?.textContent).toContain('1998');
+  expect(article().querySelector('a, img, iframe, svg, [href], [src], [style], [data-doi-url]')).toBeNull();
+  const id = rendered.outline![0]!.id;
+  expect(shadow.getElementById(id)?.textContent).toContain('Shared');
+  update({ search: 'Shared', anchorTarget: { id, request: 1 } });
+  expect(shadow.querySelector('mark')?.textContent).toBe('Shared');
   expect(onEdit).not.toHaveBeenCalled();
-  render(show('New text'));
-  select();
-  expect(onRange).toHaveBeenCalledTimes(1);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('maps rendered selections to a comment range without switching panes or using stale text', async () => {
+  const { shadow, onSelect, onEdit, update } = await mount('Intro\r\n\r\nFind this section.');
+  const text = shadow.querySelectorAll('p')[1]!.firstChild!;
+  const range = document.createRange();
+  range.setStart(text, 5);
+  range.setEnd(text, 9);
+  select(range);
+  click(text.parentElement!);
+  finishClick();
+  expect(onSelect).toHaveBeenCalledWith({ from: 12, to: 16 });
+  expect(onEdit).not.toHaveBeenCalled();
+  update({ current: false });
+  click(text.parentElement!);
+  finishClick();
+  expect(onSelect).toHaveBeenCalledTimes(1);
+});
+
+it('activates the standard rendered comment cards and places cursor comments without opening Visual', async () => {
+  const source = 'Look at this point.';
+  const comments = locateComments(source, [
+    {
+      id: 'shared',
+      selector: createSelector(source, { from: 0, to: 4 }),
+      status: 'open',
+      createdAt: 'now',
+      updatedAt: 'now',
+      messages: [{ id: 'one', author: { actorId: 'b', displayName: 'Ben' }, body: 'Check this', createdAt: 'now' }],
+    },
+  ]);
+  const { shadow, onSelect, onEdit, onCommentActivate, update } = await mount(source, {
+    comments,
+    commenting: true,
+    activeCommentId: 'shared',
+  });
+  click(element(shadow, '.comment-card.active'));
+  expect(onCommentActivate).toHaveBeenCalledExactlyOnceWith('shared');
+  const p = element(shadow, 'p');
+  Object.defineProperty(document, 'caretPositionFromPoint', {
+    configurable: true,
+    value: () => ({ offsetNode: p.firstChild, offset: 8 }),
+  });
+  click(p);
+  finishClick();
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith({ from: 8, to: 8 });
+  expect(onEdit).not.toHaveBeenCalled();
+  update({ privateThreadIds: new Set(['shared']) });
+  expect(element(shadow, '.comment-card').textContent).toContain('Private · Ben');
+  update({ search: 'point' });
+  expect(element(shadow, '.comment-card').getAttribute('aria-label')).toBe('Open private comment by Ben');
+});
+
+it('keeps only approved image URLs in Rendered, including after images arrive or disappear', async () => {
+  const images = [
+    { path: '../images/graph.png', content: '', objectUrl: 'blob:approved' },
+    { path: 'image 2.png', content: '', objectUrl: 'blob:two' },
+    { path: 'untrusted.png', content: '', objectUrl: 'https://example.com/image' },
+  ];
+  const source = [
+    '![Approved](../images/graph.png)',
+    '![Caption](<image 2.png>)',
+    '![Unknown](../images/hidden.png) ![Data](data:image/png;base64,AAAA)',
+    '![Peer](blob:unapproved) ![](https://example.com/image.jpg)',
+  ].join('\n\n');
+  const { shadow, update } = await mount(source, { images });
+  update({ images: [] });
+  expect(shadow.querySelector('img')).toBeNull();
+  update({ images });
+  expect([...shadow.querySelectorAll('img')].map((img) => img.src)).toEqual(['blob:approved', 'blob:two']);
+  expect(shadow.querySelector('[data-image-source], [srcset]')).toBeNull();
+  update({ images: [] });
+  expect(shadow.querySelector('img')).toBeNull();
 });

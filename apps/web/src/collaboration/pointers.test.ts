@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { element, mountUi } from '../../test/ui-test-utils.js';
 import { SharedDraft } from './draft.js';
-import { SharedEditor } from './SharedEditor.js';
+import { SharedEditor } from './editor-test-utils.js';
 
 let draft: SharedDraft;
 

@@ -1,16 +1,20 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
+import { useEffect, useRef, type ComponentProps, type RefObject } from 'react';
+import { search, setSearchQuery, SearchQuery } from '@codemirror/search';
+import type { RectoSettings } from '@recto/settings';
 import type { SourceRange } from '@recto/core';
 import type { RenderDependency } from '@recto/rendering';
 import { useEvent } from '../hooks/useEvent.js';
-import { formatSelection, type EditorTools } from './editor-tools.js';
+import { toggleEmphasis, type EditorTools } from './editor-tools.js';
 import { visualImages } from './visual-images.js';
 import { EditorState, Compartment, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, showPanel, type PanelConstructor } from '@codemirror/view';
-import { markdown } from '@codemirror/lang-markdown';
+import { VisualSurface } from '../components/VisualSurface.js';
 import { yCollab } from 'y-codemirror.next';
 import { UndoManager } from 'yjs';
-import { sourceSetup } from '../components/source-setup.js';
+import { SourceEditor, type SourceBinding } from '../components/SourceEditor.js';
+import { alignEditorScroll, editorInteractions } from '../components/editor-interactions.js';
+import { ScrollIntentGate } from '../components/scroll-sync.js';
+import type { ScrollState } from '../hooks/scroll-store.js';
 import { MAX_SOURCE, type SharedDraft } from './draft.js';
 import { pointerLayer } from './pointers.js';
 import { commentMarks } from './comment-marks.js';
@@ -59,22 +63,44 @@ function guardEdits(draft: SharedDraft) {
   });
 }
 
-// Each pane writes incremental changes to the same Y.Text. A single undo manager
-// tracks both local bindings and lives as long as the source editor.
-function mountEditors(
+type SourceProps = Omit<ComponentProps<typeof SourceEditor>, 'onChange' | 'onSelection' | 'readOnly' | 'binding'>;
+interface Options {
+  tools?: RefObject<EditorTools | null>;
+  onSelection?: (range: SourceRange, line: number) => void;
+  dependencies?: readonly RenderDependency[];
+  hideSource?: boolean;
+  draft: SharedDraft;
+  locked: boolean;
+  pointers?: boolean;
+  showChanges?: boolean;
+  visual?: boolean;
+  visualAnchor?: number | undefined;
+  sourceProps: SourceProps;
+  visualPosition?: ScrollState;
+  onVisualScroll?(id: string, progress: number): void;
+  settings: RectoSettings;
+}
+
+// SourceEditor owns the source view and its lifetime. Both panes bind to one
+// Y.Text and share a writer-local undo manager across viewer mode switches.
+function createBinding(
   draft: SharedDraft,
-  parent: HTMLDivElement,
-  onSelection: (range: SourceRange, line: number) => void,
+  report: (range: SourceRange, line: number) => void,
+  getProps: () => SourceProps,
 ) {
+  let source: EditorView;
+  // Only an explicit local selection can become a comment target. Remote edits
+  // can move that target, but cannot create one at the initial editor caret.
   let active: EditorView | undefined;
-  const images = new Compartment();
-  function report(view: EditorView) {
-    const { from, to, head } = view.state.selection.main;
-    onSelection({ from, to }, view.state.doc.lineAt(head).number);
-  }
-  const undoManager = new UndoManager(draft.text, { trackedOrigins: new Set() });
-  const editing = new Compartment();
   let visual: EditorView | undefined;
+  const visualScroll = new ScrollIntentGate();
+  const images = new Compartment();
+  const editing = new Compartment();
+  const undoManager = new UndoManager(draft.text, { trackedOrigins: new Set() });
+  function select(view: EditorView) {
+    const { from, to, head } = view.state.selection.main;
+    report({ from, to }, view.state.doc.lineAt(head).number);
+  }
   function undo(redo: boolean) {
     if (!readOnly(source.state, draft)) {
       if (redo) undoManager.redo();
@@ -82,73 +108,69 @@ function mountEditors(
     }
     return true;
   }
-  function createPane(root: HTMLDivElement, rich: boolean) {
-    return new EditorView({
-      parent: root,
-      doc: draft.text.toString(),
-      extensions: [
-        editing.of(access(true)),
-        warning,
-        guardEdits(draft),
-        commentMarks(draft),
-        EditorView.contentAttributes.of({ 'aria-label': rich ? 'Shared visual editor' : 'Shared Markdown source' }),
-        EditorView.domEventHandlers({
-          // yCollab's own native history handler writes straight into Yjs.
-          beforeinput: (_, editor) => readOnly(editor.state, draft),
-          blur: () => {
-            undoManager.stopCapturing();
-            draft.awareness.setLocalStateField('cursor', null);
-          },
-        }),
-        keymap.of([
-          { key: 'Mod-z', run: () => undo(false) },
-          { key: 'Mod-Shift-z', run: () => undo(true) },
-          { key: 'Mod-y', run: () => undo(true) },
-        ]),
-        rich ? [visualMarkdown, images.of([]), search(), keymap.of(searchKeymap)] : [sourceSetup, markdown()],
-        EditorView.lineWrapping,
-        EditorView.theme(
-          {
-            '&': { height: '100%' },
-            '.cm-content': { padding: '18px 14px 80px' },
-            '.cm-scroller': { fontFamily: '"IBM Plex Mono", monospace', lineHeight: '1.65' },
-            '.cm-gutters': { background: 'var(--surface)', color: 'var(--muted)', borderColor: 'var(--line)' },
-            '.cm-cursor': { borderColor: 'var(--ink)' },
-            '.cm-activeLine': { background: 'var(--active-line)' },
-          },
-          { dark: document.documentElement.dataset.theme === 'dark' },
-        ),
-        yCollab(draft.text, draft.awareness, { undoManager }),
-        // Follow local typing in the opposite pane without moving its selection.
-        EditorView.updateListener.of(({ view, selectionSet, state, focusChanged, docChanged }) => {
-          if (view.hasFocus) active = view;
-          if ((view.hasFocus || view === active) && (focusChanged || selectionSet || docChanged)) report(view);
-          if (!selectionSet || !view.hasFocus || !visual) return;
-          const other = rich ? source : visual;
-          other.dispatch({ effects: EditorView.scrollIntoView(state.selection.main.head) });
-        }),
-      ],
-    });
+  function emphasize(view: EditorView, marker: '*' | '**') {
+    if (!readOnly(view.state, draft)) {
+      undoManager.stopCapturing();
+      toggleEmphasis(view, marker);
+      undoManager.stopCapturing();
+    }
+    return true;
   }
-  const source = createPane(parent, false);
-  active = source;
+  function extensions(rich: boolean) {
+    return [
+      editing.of([]),
+      warning,
+      guardEdits(draft),
+      commentMarks(draft),
+      EditorView.contentAttributes.of({ 'aria-label': rich ? 'Shared visual editor' : 'Shared Markdown source' }),
+      EditorView.domEventHandlers({
+        // yCollab's own native history handler writes straight into Yjs.
+        beforeinput: (_, editor) => readOnly(editor.state, draft),
+        blur: () => {
+          undoManager.stopCapturing();
+          draft.awareness.setLocalStateField('cursor', null);
+        },
+        keyup: (event, view) => {
+          if (event.key !== 'Shift' || event.isComposing || !view.hasFocus) return;
+          const { from, to } = view.state.selection.main;
+          if (from !== to) getProps().onSelectionComplete?.({ from, to });
+        },
+      }),
+      keymap.of([
+        { key: 'Mod-b', run: (view) => emphasize(view, '**') },
+        { key: 'Mod-i', run: (view) => emphasize(view, '*') },
+        { key: 'Mod-z', run: () => undo(false) },
+        { key: 'Mod-Shift-z', run: () => undo(true) },
+        { key: 'Mod-y', run: () => undo(true) },
+      ]),
+      yCollab(draft.text, draft.awareness, { undoManager }),
+      EditorView.updateListener.of(({ view, selectionSet, state, focusChanged, docChanged, transactions }) => {
+        if (view.hasFocus) active = view;
+        if (transactions.some((tr) => tr.isUserEvent('select.preview') || tr.isUserEvent('select.agent'))) {
+          active ??= view;
+          return;
+        }
+        if (view === active && (focusChanged || selectionSet || docChanged)) select(view);
+        if (!selectionSet || !view.hasFocus || !visual) return;
+        const other = rich ? source : visual;
+        other.dispatch({ effects: EditorView.scrollIntoView(state.selection.main.head) });
+      }),
+    ];
+  }
   const tools: EditorTools = {
-    format(command) {
-      const view = active ?? source;
-      if (readOnly(view.state, draft)) return;
-      undoManager.stopCapturing();
-      formatSelection(view, command);
-      undoManager.stopCapturing();
-    },
-    undo,
-    find() {
-      openSearchPanel(active ?? source);
-    },
     select(range, focus = true) {
-      const view = active ?? source;
-      if (range.from < 0 || range.to > view.state.doc.length || range.from > range.to) return;
-      if (focus) view.focus();
-      view.dispatch({ selection: { anchor: range.from, head: range.to }, scrollIntoView: true });
+      const target = active ?? source;
+      if (range.from < 0 || range.to > target.state.doc.length || range.from > range.to) return;
+      const selection = { anchor: range.from, head: range.to };
+      if (focus) {
+        target.focus();
+        target.dispatch({ selection, scrollIntoView: true });
+      } else {
+        // Navigation from a thread or find bar must not feed back as a local
+        // text selection and steal focus from the control that issued it.
+        for (const pane of [source, visual])
+          pane?.dispatch({ selection, scrollIntoView: true, userEvent: 'select.preview' });
+      }
     },
   };
   const historyKey = (event: KeyboardEvent) => {
@@ -161,22 +183,24 @@ function mountEditors(
     )
       return;
     const key = event.key.toLowerCase();
-    if (key === 'f' && !event.shiftKey && (!parent.hidden || visual)) {
-      event.preventDefault();
-      tools.find();
-    } else if ((key === 'b' || key === 'i') && !event.shiftKey && active?.hasFocus) {
-      event.preventDefault();
-      tools.format(key === 'b' ? 'bold' : 'italic');
-    } else if (key === 'z' || key === 'y') {
+    if (key === 'z' || key === 'y') {
       event.preventDefault();
       undo(key === 'y' || event.shiftKey);
     }
   };
-  window.addEventListener('keydown', historyKey);
   return {
     tools,
+    extensions: extensions(false),
+    value: draft.text.toString(),
+    mount(view: EditorView) {
+      source = view;
+      window.addEventListener('keydown', historyKey);
+    },
     setImages(dependencies: readonly RenderDependency[]) {
       visual?.dispatch({ effects: images.reconfigure(visualImages(dependencies)) });
+    },
+    setSearch(query: string, regexp: boolean) {
+      visual?.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: query, regexp, literal: !regexp })) });
     },
     configure(
       root: HTMLDivElement | null,
@@ -186,13 +210,24 @@ function mountEditors(
       hideSource: boolean,
     ) {
       if (root && !visual) {
-        visual = createPane(root, true);
+        visual = new EditorView({
+          parent: root,
+          doc: draft.text.toString(),
+          extensions: [
+            extensions(true),
+            visualMarkdown,
+            images.of([]),
+            EditorView.lineWrapping,
+            editorInteractions(visualScroll, getProps, (range) => getProps().onSelectionComplete?.(range)),
+            search(),
+          ],
+        });
         visual.dispatch({ effects: EditorView.scrollIntoView(source.state.selection.main.head) });
       } else if (!root && visual) {
         if (active === visual) {
           source.dispatch({ selection: visual.state.selection.main, scrollIntoView: true });
           active = source;
-          report(source);
+          select(source);
         }
         visual.destroy();
         visual = undefined;
@@ -200,34 +235,40 @@ function mountEditors(
       if (hideSource && visual && active === source) {
         active = visual;
         visual.dispatch({ selection: source.state.selection.main, scrollIntoView: true });
-        report(visual);
       }
       for (const pane of [source, visual]) {
         pane?.dispatch({
           effects: editing.reconfigure([
-            access(locked),
+            pane === visual ? access(locked) : [],
             pointers && !locked ? pointerLayer(draft) : [],
             showChanges ? changeMarks(draft) : [],
           ]),
         });
       }
     },
+    follow(position: ScrollState) {
+      if (!visual || position.origin === 'right' || !position.target) return;
+      // Selection updates from either editor use the same source offsets.
+      // Let CodeMirror keep its own caret in view while typing in Visual.
+      if (visual.hasFocus && position.origin === 'source' && position.alignment === 'reveal') return;
+      const block = getProps().blocks.find((block) => block.id === position.target);
+      if (block) alignEditorScroll(visual, visualScroll, block, position.progress, position.alignment);
+    },
     editAt(offset: number) {
       if (!visual || readOnly(visual.state, draft)) return;
-      const anchor = Math.min(offset, visual.state.doc.length);
+      const anchor = Math.max(0, Math.min(offset, visual.state.doc.length));
       visual.focus();
       visual.dispatch({ selection: { anchor }, scrollIntoView: true });
     },
     destroy() {
       window.removeEventListener('keydown', historyKey);
       visual?.destroy();
-      source.destroy();
       undoManager.destroy();
     },
   };
 }
 
-export function SharedEditor({
+export function useSharedEditors({
   draft,
   locked,
   pointers = true,
@@ -238,45 +279,67 @@ export function SharedEditor({
   onSelection,
   dependencies,
   hideSource = false,
-}: {
-  tools?: RefObject<EditorTools | null>;
-  onSelection?: (range: SourceRange, line: number) => void;
-  dependencies?: readonly RenderDependency[];
-  hideSource?: boolean;
-  draft: SharedDraft;
-  locked: boolean;
-  pointers?: boolean;
-  showChanges?: boolean;
-  visual?: boolean;
-  visualAnchor?: number | undefined;
-}) {
-  const report = useEvent((range: SourceRange, line: number) => onSelection?.(range, line));
-  const sourceRoot = useRef<HTMLDivElement>(null);
+  sourceProps,
+  settings,
+  visualPosition,
+  onVisualScroll,
+}: Options) {
   const visualRoot = useRef<HTMLDivElement>(null);
-  const editors = useRef<ReturnType<typeof mountEditors> | undefined>(undefined);
-  useLayoutEffect(() => {
-    const mounted = mountEditors(draft, sourceRoot.current!, report);
-    if (tools) tools.current = mounted.tools;
+  const editors = useRef<ReturnType<typeof createBinding> | undefined>(undefined);
+  const report = useEvent((range: SourceRange, line: number) => onSelection?.(range, line));
+  const getProps = useEvent(() => ({ ...sourceProps, onScroll: onVisualScroll ?? sourceProps.onScroll }));
+  const bind = useEvent((): SourceBinding => {
+    const mounted = createBinding(draft, report, getProps);
     editors.current = mounted;
-    return () => {
-      if (tools) tools.current = null;
-      editors.current = undefined;
-      mounted.destroy();
+    return {
+      value: mounted.value,
+      extensions: mounted.extensions,
+      mount(editor) {
+        mounted.mount(editor);
+        if (tools) tools.current = mounted.tools;
+      },
+      destroy() {
+        if (tools) tools.current = null;
+        editors.current = undefined;
+        mounted.destroy();
+      },
     };
-  }, [draft, tools, report]);
-  useLayoutEffect(() => {
+  });
+  useEffect(() => {
     editors.current?.configure(visualRoot.current, locked, pointers, showChanges, hideSource);
   }, [draft, locked, pointers, visual, showChanges, hideSource]);
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (visual && dependencies) editors.current?.setImages(dependencies);
   }, [draft, dependencies, visual]);
-  useLayoutEffect(() => {
+  useEffect(() => {
+    if (visual) editors.current?.setSearch(sourceProps.search, sourceProps.regularExpression);
+  }, [draft, visual, sourceProps.search, sourceProps.regularExpression]);
+  useEffect(() => {
+    if (visual && visualPosition) editors.current?.follow(visualPosition);
+  }, [draft, visual, visualPosition, sourceProps.blocks]);
+  useEffect(() => {
     if (visual && visualAnchor !== undefined) editors.current?.editAt(visualAnchor);
   }, [draft, visual, visualAnchor]);
-  return (
-    <>
-      <div ref={sourceRoot} className="shared-source" hidden={hideSource} />
-      {visual && <div ref={visualRoot} className="shared-visual" />}
-    </>
-  );
+  return {
+    source: (
+      <SourceEditor
+        key={draft.doc.clientID}
+        {...sourceProps}
+        readOnly={locked}
+        binding={bind}
+        onChange={() => {}}
+        onSelection={() => {}}
+      />
+    ),
+    visual: visual ? (
+      <VisualSurface
+        className="shared-visual"
+        ref={visualRoot}
+        fontFamily={settings.viewerFont}
+        fontSize={settings.viewerFontSize}
+        lineHeight={settings.viewerLineHeight}
+        justified={settings.viewerJustified}
+      />
+    ) : null,
+  };
 }

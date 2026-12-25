@@ -1,80 +1,48 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import {
-  AlignJustify,
-  BarChart3,
-  Bold,
-  BookOpen,
-  Braces,
-  CircleDot,
-  Code,
-  Download,
-  FileCode2,
-  FolderOpen,
-  GitBranch,
-  GitFork,
-  Heading2,
-  Italic,
-  List,
-  ListTree,
-  MessageSquare,
-  Minus,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRight,
-  Plus,
-  Quote,
-  Redo2,
-  Search,
-  Settings2,
-  Sigma,
-  Undo2,
-} from 'lucide-react';
+import { BookOpen, FolderOpen, PanelLeftClose, X } from 'lucide-react';
 import { workspacePath, type SourceRange, type WorkspacePath } from '@recto/core';
-import { DocumentSession } from '@recto/document';
-import type { UndoTree } from '@recto/history';
-import { defaultSettings } from '@recto/settings';
-import { BrandMark } from '../components/BrandMark.js';
-import { fontStack } from '../components/dom-utils.js';
+import { documentBlockAt, DocumentSession } from '@recto/document';
+import { defaultSettings, loadSettings, saveSettings, type RectoSettings } from '@recto/settings';
+import { BuildInfo } from '../components/BuildInfo.js';
 import { PaneErrorBoundary } from '../components/PaneErrorBoundary.js';
-import { PaneResizer } from '../components/PaneResizer.js';
 import { WorkspaceTree } from '../components/WorkspaceTree.js';
+import {
+  EditorPanes,
+  InspectorPane,
+  SourceToggle,
+  ViewerToolbar,
+  WorkspaceHeader,
+  WorkspaceMain,
+  WorkspaceSidebar,
+  type Inspector,
+  type RightMode,
+} from '../components/WorkspaceLayout.js';
+import { blockProgress } from '../components/scroll-sync.js';
+import { PairedPointerStore } from '../hooks/pointer-store.js';
+import { ScrollStore, useScrollState } from '../hooks/scroll-store.js';
+import { useDocumentFind, lineAt } from '../hooks/useDocumentFind.js';
 import { useDocumentStatistics } from '../hooks/useDocumentStatistics.js';
+import { useEvent } from '../hooks/useEvent.js';
 import { useExport } from '../hooks/useExport.js';
+import { usePaneNavigation } from '../hooks/usePaneNavigation.js';
+import { usePreviewRender } from '../hooks/usePreviewRender.js';
+import { useSystemDark } from '../hooks/useSystemDark.js';
 import { CitationsPanel } from '../panels/CitationsPanel.js';
 import { ExportPanel } from '../panels/ExportPanel.js';
+import { ReadOnlyGitPanel } from '../panels/GitPanel.js';
+import { ReadOnlyHistoryPanel } from '../panels/HistoryPanel.js';
+import { DisplaySettings } from '../panels/SettingsPanel.js';
 import { StatisticsPanel } from '../panels/StatisticsPanel.js';
 import type { HostDocument } from './Collaboration.js';
-import { PrivateComments, SharedComments } from './SharedComments.js';
-import { SharedEditor } from './SharedEditor.js';
+import { useSharedEditors } from './SharedEditor.js';
 import { SharedPreview } from './SharedPreview.js';
 import type { DraftSnapshot, SharedDraft } from './draft.js';
-import type { EditorTools, Format } from './editor-tools.js';
+import type { EditorTools } from './editor-tools.js';
 import { useSharedImages } from './shared-image-resources.js';
+import { useDraftComments } from './useDraftComments.js';
 import './shared-workspace.css';
 
 const empty = [] as const;
-const formats = [
-  ['bold', 'Bold', Bold],
-  ['italic', 'Italic', Italic],
-  ['code', 'Inline code', Code],
-  ['heading', 'Heading', Heading2],
-  ['bullet', 'Bullet list', List],
-  ['quote', 'Block quote', Quote],
-  ['inline', 'Inline equation', Sigma],
-  ['display', 'Display equation', Braces],
-] as const;
-type Panel =
-  | 'Comments'
-  | 'Statistics'
-  | 'Export'
-  | 'Settings'
-  | 'Citations'
-  | 'Project file'
-  | 'Document outline'
-  | 'Git'
-  | 'History'
-  | 'Project comments';
-type Pane = { mode: 'source' | 'visual' | 'preview'; anchor?: number };
 interface Props {
   draft: SharedDraft;
   state: DraftSnapshot;
@@ -83,511 +51,518 @@ interface Props {
   showChanges: boolean;
   starting: boolean;
   actions: ReactNode;
-  switches: ReactNode;
+  changeToggle: ReactNode;
   status: ReactNode;
   children: ReactNode;
+  onSave(): void;
 }
 
-// The room owns the live source. Only explicit host actions can read the local project.
-// Keep both editors mounted as inspectors, pane widths and selection controls change.
-export function SharedWorkspace({
+// Keep the connection controls mounted through the first handshake. In particular,
+// a second writer may still have an active verification challenge in this subtree.
+export function SharedWorkspace({ starting, children, ...props }: Props) {
+  const project = props.host?.project;
+  const [inspector, setInspector] = useState<Inspector>();
+  const [settings, setSettings] = useState(() => project?.settings ?? defaultSettings());
+  const [files, setFiles] = useState(() => !matchMedia('(max-width: 680px)').matches);
+  useEffect(() => {
+    // On small screens the sidebar overlays the document. Open it only on request.
+    const narrow = matchMedia('(max-width: 680px)');
+    const adapt = () => setFiles(!narrow.matches);
+    narrow.addEventListener('change', adapt);
+    return () => narrow.removeEventListener('change', adapt);
+  }, []);
+  const [notice, setNotice] = useState<string>();
+  const reportError = useEvent((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)));
+  const ready = useRef(Boolean(project));
+  useEffect(() => {
+    if (project) return;
+    let current = true;
+    void loadSettings()
+      .then((saved) => {
+        if (current && !ready.current) {
+          setSettings(saved);
+          ready.current = true;
+        }
+      })
+      .catch(() => {
+        /* The room can still use in-memory preferences. */
+      });
+    return () => {
+      current = false;
+    };
+  }, [project]);
+  const updateSettings = useEvent((next: RectoSettings, finished = true) => {
+    setSettings(next);
+    if (!finished) return;
+    if (project) project.updateSettings?.(next);
+    else if (ready.current) void saveSettings(next).catch(reportError);
+  });
+  const className = starting
+    ? 'together-landing'
+    : ['app', 'live-workspace', inspector && 'with-inspector', files ? 'files-open' : 'files-closed']
+        .filter(Boolean)
+        .join(' ');
+  return (
+    <div
+      className={className}
+      style={{ '--files-width': (files ? settings.filesPaneWidth : 0) + 'px' } as CSSProperties}
+    >
+      <div className="room-connections">{children}</div>
+      {!starting && (
+        <LiveWorkspace
+          {...props}
+          settings={settings}
+          updateSettings={updateSettings}
+          inspector={inspector}
+          setInspector={setInspector}
+          files={files}
+          setFiles={setFiles}
+          reportError={reportError}
+          setNotice={setNotice}
+        />
+      )}
+      {notice && (
+        <div className="notice" role="status">
+          <span>{notice}</span>
+          <button aria-label="Dismiss notice" onClick={() => setNotice(undefined)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type LiveProps = Omit<Props, 'starting' | 'children'> & {
+  settings: RectoSettings;
+  updateSettings(next: RectoSettings, finished?: boolean): void;
+  inspector: Inspector;
+  setInspector(panel: Inspector): void;
+  files: boolean;
+  setFiles(open: boolean): void;
+  reportError(error: unknown): void;
+  setNotice(message: string | undefined): void;
+};
+
+// The live text, comment and resource adapters feed the same workspace components
+// as a project. No editor or renderer receives a handle to the host's folder.
+function LiveWorkspace({
   draft,
   state,
   host,
+  settings,
+  updateSettings,
+  files,
+  setFiles,
+  inspector,
+  setInspector,
   pointers,
   showChanges,
-  starting,
   actions,
-  switches,
+  changeToggle,
   status,
-  children,
-}: Props) {
+  onSave,
+  setNotice,
+  reportError,
+}: LiveProps) {
   const project = host?.project;
-  const [preferences, setPreferences] = useState(() => project?.settings ?? defaultSettings());
-  const [files, setFiles] = useState(() => Boolean(project && window.innerWidth > 1100));
-  const [panel, setPanel] = useState<Panel>();
   const [file, setFile] = useState<WorkspacePath>();
   const [query, setQuery] = useState('');
-  const [pane, setPane] = useState<Pane>({ mode: 'visual' });
-  const [selection, setSelection] = useState({ from: 0, to: 0 });
-  const [line, setLine] = useState(1);
+  const [rightMode, setMode] = useState<RightMode>(project?.rightMode ?? 'preview');
+  const [visualAnchor, setVisualAnchor] = useState<number>();
+  const [selectedRange, setSelection] = useState<SourceRange>();
+  const selection = selectedRange ?? { from: 0, to: 0 };
+  const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
+  const [sourceSelectionTarget, setSourceSelectionTarget] = useState<SourceRange>();
+  const [previewAnchor, setPreviewAnchor] = useState<{ id: string; request: number }>();
+  const [pairedPointerEnabled, setPairedPointerEnabled] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [includeCaptions, setIncludeCaptions] = useState(true);
-  const [notice, setNotice] = useState<string>();
   const tools = useRef<EditorTools>(null);
-  const panes = useRef<HTMLDivElement>(null);
+  const scroll = useMemo(() => new ScrollStore(), []);
+  const pointerStore = useMemo(() => new PairedPointerStore(), []);
+  const position = useScrollState(scroll);
   const locked = state.paused || state.finished;
+  const { sourceHidden } = settings;
+  const systemDark = useSystemDark();
+  const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [dark]);
   const images = useSharedImages(draft.images);
   const localImages = host?.privateImages ?? empty;
   const displayed = useMemo(() => (localImages.length ? [...images, ...localImages] : images), [images, localImages]);
-  // Parse long manuscripts after typing settles. Opening the outline or exporting
-  // always uses the current text, even during a burst of remote edits.
-  const [settled, setSettled] = useState(state.source);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(state.source), 160);
-    return () => window.clearTimeout(timer);
-  }, [state.source]);
-  const source = panel === 'Export' || panel === 'Document outline' || panel === 'Statistics' ? state.source : settled;
-  const normalized = useMemo(() => source.replaceAll('\r\n', '\n'), [source]);
+  const citations = project?.citations ?? empty;
+  // LF positions match Y.Text and CodeMirror, even for a CRLF project.
   const snapshot = useMemo(
     () =>
-      starting
-        ? undefined
-        : new DocumentSession(workspacePath('shared-draft.' + state.extension), normalized).snapshot(),
-    [normalized, state.extension, starting],
+      new DocumentSession(
+        workspacePath('shared-draft.' + state.extension),
+        state.source.replaceAll('\r\n', '\n'),
+      ).snapshot(),
+    [state.extension, state.source],
   );
-  const statistics = useDocumentStatistics(snapshot, selection, project?.citations ?? empty, includeCaptions);
+  const path = host ? workspacePath(host.path) : snapshot.path;
+  const currentLine = useMemo(() => lineAt(snapshot.source, selection.from), [snapshot.source, selection.from]);
+  const entries = useMemo(() => project?.entries ?? [{ kind: 'file' as const, path }], [project, path]);
+  const paths = useMemo(() => entries.map((entry) => entry.path), [entries]);
+  const { rendered, renderedSnapshot, renderedCurrent } = usePreviewRender({
+    previewSnapshot: snapshot,
+    workspace: undefined,
+    citations,
+    sharedImages: displayed,
+    allowRemoteResources: false,
+    dark,
+    baseSource: undefined,
+    reportError,
+  });
+  const statistics = useDocumentStatistics(snapshot, selection, citations, includeCaptions);
   const exports = useExport({
     snapshot,
     workspace: undefined,
     sharedImages: images,
-    justified: preferences.viewerJustified,
+    justified: settings.viewerJustified,
     setNotice,
     onWorkspaceChanged: () => {},
   });
-  const showPanel = (next: Panel | undefined) => {
-    if (window.innerWidth <= 1100) setFiles(false);
-    setPanel(next);
-  };
-  const toggle = (next: Panel) => showPanel(next === panel ? undefined : next);
-  const select = (range: SourceRange) => {
-    if (preferences.sourceHidden && pane.mode === 'preview') setPane({ mode: 'visual', anchor: range.from });
-    tools.current?.select(range);
-    if (window.innerWidth <= 1100) setPanel(undefined);
-  };
-  const split = pane.mode !== 'source' && !preferences.sourceHidden;
-  const hidden = pane.mode !== 'source' && preferences.sourceHidden;
-  const format = (command: Format) => tools.current?.format(command);
-  const change = (patch: Partial<typeof preferences>) => setPreferences((old) => ({ ...old, ...patch }));
-  const zoom = (step: number) =>
-    change({ viewerFontSize: Math.min(32, Math.max(11, preferences.viewerFontSize + step)) });
-  const icon = (name: Panel, children: ReactNode) => (
-    <button
-      className={panel === name ? 'selected' : ''}
-      title={name}
-      aria-label={name}
-      aria-pressed={panel === name}
-      onClick={() => toggle(name)}
-    >
-      {children}
-    </button>
-  );
+  const setRightMode = useEvent((mode: RightMode, anchor?: number) => {
+    scroll.set({ origin: 'command', alignment: 'reveal' });
+    setMode(mode);
+    setVisualAnchor(anchor);
+    project?.setRightMode?.(mode);
+  });
+  const { selectSource, navigateFromRight, selectFromRight, navigateFromSourceScroll, navigateOutline } =
+    usePaneNavigation({
+      snapshot,
+      review: undefined,
+      reviewPreviewSnapshot: undefined,
+      scroll,
+      pointerStore,
+      setSelection,
+      setSourceCursorTarget,
+      setSourceSelectionTarget,
+      setRightMode,
+      setPreviewAnchor,
+    });
+  const commenting = inspector === 'comments';
+  const comments = useDraftComments({
+    draft,
+    state,
+    selection: selectedRange,
+    privateThreads: project?.threads ?? empty,
+    open: commenting,
+    onOpen: () => setInspector('comments'),
+    reportError,
+    navigate(range) {
+      setSelection(range);
+      setSourceCursorTarget(undefined);
+      setSourceSelectionTarget({ ...range });
+      pointerStore.setSelection({ origin: 'source', range });
+      if (rightMode === 'visual') tools.current?.select(range, false);
+      const block = documentBlockAt(snapshot.blocks, range.from);
+      if (block)
+        scroll.set({
+          origin: 'command',
+          alignment: 'reveal',
+          progress: blockProgress(range.from, block),
+          target: block.id,
+        });
+    },
+  });
+  const find = useDocumentFind({
+    snapshot,
+    scroll,
+    select(range) {
+      setSelection(range);
+      if (rightMode === 'visual') tools.current?.select(range, false);
+    },
+    setSourceCursorTarget,
+    showSource() {
+      if (sourceHidden) updateSettings({ ...settings, sourceHidden: false });
+    },
+  });
+  const { openFind } = find;
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'f' &&
+        !(event.target as Element | null)?.closest?.('dialog')
+      ) {
+        event.preventDefault();
+        openFind();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [openFind]);
+  const handleViewerScroll = useEvent((target: string, progress: number) => {
+    setSourceCursorTarget(undefined);
+    scroll.set({ origin: 'right', target, progress, alignment: 'center' });
+  });
+  const editors = useSharedEditors({
+    visualPosition: position,
+    onVisualScroll: handleViewerScroll,
+    draft,
+    locked,
+    pointers,
+    showChanges,
+    dependencies: displayed,
+    hideSource: sourceHidden,
+    visual: rightMode === 'visual',
+    visualAnchor,
+    settings,
+    tools,
+    onSelection: selectSource,
+    sourceProps: {
+      value: snapshot.source,
+      path,
+      workspacePaths: paths,
+      blocks: snapshot.blocks,
+      showTrackChanges: false,
+      search: find.search,
+      regularExpression: find.regularExpression,
+      dark,
+      fontFamily: settings.sourceFont,
+      fontSize: settings.sourceFontSize,
+      activeBlock: position.target,
+      scrollTarget: position.origin === 'source' ? undefined : position.target,
+      scrollProgress: position.progress,
+      scrollAlignment: position.alignment,
+      cursorTarget: sourceCursorTarget,
+      goToLine: find.goToLine,
+      previewSelectionTarget: sourceSelectionTarget,
+      focusOnPreviewSelection: !sourceHidden && !commenting && rightMode === 'preview',
+      pointerStore,
+      pairedPointerEnabled,
+      onScroll: navigateFromSourceScroll,
+      onSave,
+      onFind: openFind,
+      onSelectionComplete(range) {
+        setSelection(range);
+        comments.completeSelection(range);
+      },
+    },
+  });
   const sourceToggle = (
-    <button
-      className="viewer-option"
-      title={hidden ? 'Show source' : 'Hide source'}
-      aria-label={hidden ? 'Show source' : 'Hide source'}
-      onClick={() => {
-        if (pane.mode === 'source') setPane({ mode: 'visual' });
-        change({ sourceHidden: !hidden });
-      }}
-    >
-      {hidden ? <PanelLeftOpen /> : <PanelLeftClose />}
-    </button>
+    <SourceToggle hidden={sourceHidden} onToggle={() => updateSettings({ ...settings, sourceHidden: !sourceHidden })} />
   );
-  const viewerModes = (
-    <div className="segmented" role="group" aria-label="Viewer mode">
-      <button
-        className={pane.mode === 'visual' ? 'active' : ''}
-        aria-pressed={pane.mode === 'visual'}
-        title="Edit formatted Markdown"
-        onClick={() => setPane({ mode: pane.mode === 'visual' ? 'source' : 'visual' })}
-      >
-        Visual
-      </button>
-      <button
-        className={pane.mode === 'preview' ? 'active' : ''}
-        aria-pressed={pane.mode === 'preview'}
-        aria-label="Preview"
-        title="Rendered preview"
-        onClick={() => setPane({ mode: pane.mode === 'preview' ? 'visual' : 'preview' })}
-      >
-        Rendered
-      </button>
-    </div>
-  );
-  const inactive = locked || (hidden && pane.mode === 'preview');
+  const toggleInspector = (panel: Inspector) => {
+    setInspector(inspector === panel ? undefined : panel);
+    if (window.innerWidth <= 680) setFiles(false);
+  };
   return (
     <>
-      {!starting && (
-        <header className="topbar shared-topbar">
-          <BrandMark className="brand-mark" title="Recto" motion="still" />
-          {project && (
-            <button
-              className="workspace-button"
-              aria-label="Workspace files"
-              title={project.name}
-              aria-expanded={files}
-              onClick={() => {
-                setFiles(!files);
-                if (window.innerWidth <= 1100) setPanel(undefined);
-              }}
-            >
-              <FolderOpen />
-              <span>{project.name}</span>
-            </button>
-          )}
-          <div className="document-title">
-            <FileCode2 />
-            <span title={host?.path}>{host?.path ?? 'Shared draft.' + state.extension}</span>
-            {!state.saved && <CircleDot aria-label="Unsaved" />}
-          </div>
-          <div className="top-actions">
-            <button
-              title="Find (Ctrl/Cmd+F)"
-              aria-label="Find"
-              onClick={() => {
-                if (hidden && pane.mode === 'preview') change({ sourceHidden: false });
-                tools.current?.find();
-              }}
-            >
-              <Search />
-            </button>
-            {icon('Document outline', <ListTree />)}
-            {icon(
-              'Comments',
-              <>
-                <MessageSquare />
-                {state.comments.length > 0 && <small>{state.comments.length}</small>}
-              </>,
-            )}
-            {project?.history && icon('History', <GitFork />)}
-            {project?.branch && icon('Git', <GitBranch />)}
-            {icon('Export', <Download />)}
-            {icon('Statistics', <BarChart3 />)}
-            {icon('Settings', <Settings2 />)}
-          </div>
-          <div className="shared-actions">{actions}</div>
-        </header>
-      )}
-      {!starting && (
-        <div className="shared-tools" role="group" aria-label="Writing tools">
+      <WorkspaceHeader
+        active
+        project={
           <button
-            title="Undo my last edit"
-            aria-label="Undo"
-            disabled={locked}
-            onClick={() => tools.current?.undo(false)}
+            className="workspace-button"
+            aria-label="Workspace files"
+            aria-expanded={files}
+            title={project?.name ?? 'Shared draft'}
+            onClick={() => {
+              if (!files && window.innerWidth <= 680) setInspector(undefined);
+              setFiles(!files);
+            }}
           >
-            <Undo2 />
+            <FolderOpen size={16} />
+            <span>{project?.name ?? 'Shared draft'}</span>
           </button>
-          <button title="Redo my edit" aria-label="Redo" disabled={locked} onClick={() => tools.current?.undo(true)}>
-            <Redo2 />
-          </button>
-          <i />
-          {formats.map(([command, label, Icon]) => (
-            <button key={command} title={label} aria-label={label} disabled={inactive} onClick={() => format(command)}>
-              <Icon />
-              {command === 'inline' ? 'Equation' : command === 'display' ? 'Display' : null}
+        }
+        path={path}
+        dirty={!state.saved}
+        actions={actions}
+        inspector={inspector}
+        toggleInspector={toggleInspector}
+        history={Boolean(project?.history)}
+        git={Boolean(project?.branch)}
+        findOpen={find.findOpen}
+        toggleFind={() => find.setFindOpen((open) => !open)}
+        commentCount={comments.parsed.threads.length}
+      />
+      {find.findBar}
+      {files && (
+        <WorkspaceSidebar
+          settings={settings}
+          outline={rendered?.outline}
+          outlineOpen={outlineOpen}
+          setOutlineOpen={setOutlineOpen}
+          scroll={scroll}
+          navigateOutline={(item) => {
+            navigateOutline(item);
+            if (window.innerWidth <= 680) setFiles(false);
+          }}
+          updateSettings={updateSettings}
+          trailing={
+            <button aria-label="Hide files" title="Hide files" onClick={() => setFiles(false)}>
+              <PanelLeftClose size={14} />
             </button>
-          ))}
-          <i />
-          <button onClick={() => showPanel('Comments')} aria-label="Comment on selection" title="Comment on selection">
-            <MessageSquare />
-            Comment
-          </button>
-          <span className="spacer" />
-          {switches}
-        </div>
-      )}
-      {children}
-      {!starting && (
-        <div
-          className="shared-work"
-          style={
-            {
-              '--files-width': preferences.filesPaneWidth + 'px',
-              '--shared-ratio': preferences.sourcePaneRatio * 100 + '%',
-              '--viewer-size': preferences.viewerFontSize + 'px',
-              '--viewer-font': fontStack(preferences.viewerFont),
-              '--source-size': preferences.sourceFontSize + 'px',
-              '--source-font': fontStack(preferences.sourceFont),
-              '--viewer-leading': preferences.viewerLineHeight || 1.72,
-              '--viewer-align': preferences.viewerJustified ? 'justify' : 'start',
-            } as CSSProperties
+          }
+          resizeFilesPane={(width, finished) =>
+            updateSettings({ ...settings, filesPaneWidth: Math.round(width) }, finished)
+          }
+          footer={
+            <>
+              {project && (
+                <button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}>
+                  <BookOpen size={15} /> Citations
+                </button>
+              )}
+              <span>{project ? 'Private' : 'Shared document'}</span>
+            </>
           }
         >
-          {project && files && (
-            <aside className="files-panel">
-              <div className="panel-heading">
-                <span>Files</span>
-                <div className="panel-heading-actions">
-                  <button title="Hide files" aria-label="Hide files" onClick={() => setFiles(false)}>
-                    <PanelLeftClose />
-                  </button>
-                </div>
-              </div>
-              <WorkspaceTree
-                entries={project.entries}
-                activePath={workspacePath(host.path)}
-                gitStatus={project.gitStatus}
-                onOpen={(path) => {
-                  if (path !== host.path) {
-                    setFile(path);
-                    setPanel('Project file');
-                  } else setPanel(undefined);
-                  if (window.innerWidth <= 1100) setFiles(false);
-                }}
-                onCopy={(path) =>
-                  void navigator.clipboard.writeText(path).catch(() => setNotice('Clipboard unavailable.'))
-                }
-              />
-              <div className="side-footer">
-                <button onClick={() => toggle('Citations')} aria-pressed={panel === 'Citations'}>
-                  <BookOpen />
-                  Citations
-                </button>
-                <span>Private</span>
-              </div>
-              <PaneResizer
-                className="files-resizer"
-                label="Resize workspace tree"
-                value={preferences.filesPaneWidth}
-                min={180}
-                max={420}
-                keyboardStep={12}
-                onChange={(filesPaneWidth) => change({ filesPaneWidth })}
-              />
-            </aside>
-          )}
-          <div ref={panes} className={'together-panes' + (split ? ' split' : '') + (hidden ? ' only-right' : '')}>
-            {!hidden && (
-              <div className="pane-title shared-source-head">
-                {sourceToggle}Source
-                <span className="spacer" />
-                {pane.mode === 'source' && viewerModes}
-                <span>Ln {line}</span>
-              </div>
-            )}
-            {split && (
-              <PaneResizer
-                label="Resize source and viewer panes"
-                value={preferences.sourcePaneRatio}
-                min={0.25}
-                max={0.75}
-                keyboardStep={0.02}
-                pixelsPerUnit={() => panes.current?.clientWidth ?? 1}
-                onChange={(sourcePaneRatio) => change({ sourcePaneRatio })}
-              />
-            )}
-            {pane.mode !== 'source' && (
-              <div className="pane-title viewer-toolbar shared-view-head">
-                {hidden && sourceToggle}
-                {viewerModes}
-                <span className="spacer" />
-                <button
-                  className={preferences.viewerJustified ? 'viewer-option active' : 'viewer-option'}
-                  title="Justify viewer text"
-                  aria-label="Justify viewer text"
-                  aria-pressed={preferences.viewerJustified}
-                  onClick={() => change({ viewerJustified: !preferences.viewerJustified })}
-                >
-                  <AlignJustify />
-                </button>
-                <button
-                  className="viewer-option"
-                  title="Decrease viewer size"
-                  aria-label="Decrease viewer size"
-                  onClick={() => zoom(-1)}
-                >
-                  <Minus />
-                </button>
-                <span>{Math.round((preferences.viewerFontSize * 100) / 17)}%</span>
-                <button
-                  className="viewer-option"
-                  title="Increase viewer size"
-                  aria-label="Increase viewer size"
-                  onClick={() => zoom(1)}
-                >
-                  <Plus />
-                </button>
-              </div>
-            )}
-            <SharedEditor
-              draft={draft}
-              pointers={pointers}
-              showChanges={showChanges}
-              locked={locked}
-              tools={tools}
-              dependencies={displayed}
-              hideSource={hidden}
-              visual={pane.mode === 'visual'}
-              visualAnchor={pane.anchor}
-              onSelection={(range, line) => {
-                setSelection(range);
-                setLine(line);
-              }}
+          <WorkspaceTree
+            entries={entries}
+            activePath={path}
+            gitStatus={project?.gitStatus ?? empty}
+            onOpen={(next) => {
+              setFile(next);
+              setInspector(next === path ? undefined : 'file');
+              if (window.innerWidth <= 680) setFiles(false);
+            }}
+            onCopy={(value) => {
+              void navigator.clipboard.writeText(value).catch(reportError);
+            }}
+          />
+        </WorkspaceSidebar>
+      )}
+      <WorkspaceMain settings={settings}>
+        <EditorPanes
+          settings={settings}
+          sourceToggle={sourceToggle}
+          currentLine={currentLine}
+          trackChangesToggle={changeToggle}
+          source={<PaneErrorBoundary label="Source editor">{editors.source}</PaneErrorBoundary>}
+          resizeSourcePane={(sourcePaneRatio, finished) => updateSettings({ ...settings, sourcePaneRatio }, finished)}
+          toolbar={
+            <ViewerToolbar
+              sourceToggle={
+                sourceHidden && (
+                  <>
+                    {sourceToggle}
+                    {changeToggle}
+                  </>
+                )
+              }
+              rightMode={rightMode}
+              settings={settings}
+              updateSettings={updateSettings}
+              switchRightMode={setRightMode}
+              scroll={scroll}
+              pairedPointerEnabled={pairedPointerEnabled}
+              togglePointer={() => setPairedPointerEnabled(!pairedPointerEnabled)}
+              engine={rendered?.engine}
             />
-            {pane.mode === 'preview' && (
-              <PaneErrorBoundary label="Shared preview">
+          }
+          viewer={
+            <PaneErrorBoundary
+              label={rightMode === 'visual' ? 'Visual editor' : 'Rendered view'}
+              resetKeys={[rightMode]}
+            >
+              {rightMode === 'visual' ? (
+                editors.visual
+              ) : (
                 <SharedPreview
-                  source={state.source}
-                  extension={state.extension}
+                  rendered={rendered}
+                  renderedSnapshot={renderedSnapshot}
+                  current={renderedCurrent}
                   images={displayed}
-                  citations={project?.citations}
-                  onRange={(range) => tools.current?.select(range, false)}
-                  onEdit={locked ? undefined : (anchor) => setPane({ mode: 'visual', anchor })}
+                  settings={settings}
+                  position={position}
+                  search={find.search}
+                  regularExpression={find.regularExpression}
+                  comments={comments.parsed}
+                  commenting={commenting}
+                  privateThreadIds={comments.privateThreadIds}
+                  activeCommentId={comments.activeId}
+                  onCommentActivate={comments.activate}
+                  dark={dark}
+                  anchorTarget={previewAnchor}
+                  pointerStore={pointerStore}
+                  pairedPointerEnabled={pairedPointerEnabled}
+                  onSelect={(range) => {
+                    selectFromRight(range);
+                    comments.completeSelection(range, true);
+                  }}
+                  onEdit={locked ? undefined : (offset) => setRightMode('visual', offset)}
+                  onScroll={handleViewerScroll}
                 />
-              </PaneErrorBoundary>
-            )}
-          </div>
-          <aside className="inspector" hidden={!panel} aria-label={panel}>
-            <div className="inspector-head">
-              <strong>{panel}</strong>
-              <button title="Close panel" aria-label={'Close ' + panel + ' panel'} onClick={() => setPanel(undefined)}>
-                <PanelRight />
-              </button>
+              )}
+            </PaneErrorBoundary>
+          }
+        />
+      </WorkspaceMain>
+      {inspector && (
+        <InspectorPane inspector={inspector} onClose={() => setInspector(undefined)}>
+          {comments.panel}
+          {inspector === 'settings' && (
+            <div className="inspector-body">
+              <DisplaySettings settings={settings} onChange={updateSettings} />
             </div>
-            <div hidden={panel !== 'Comments'} className="shared-comment-slot">
-              <SharedComments
-                open={panel === 'Comments'}
-                draft={draft}
-                state={state}
-                selection={selection}
-                navigate={select}
-                onOpenPrivate={project?.threads?.length ? () => showPanel('Project comments') : undefined}
-              />
-            </div>
-            {project?.threads && panel === 'Project comments' && (
-              <PrivateComments threads={project.threads} onBack={() => showPanel('Comments')} />
-            )}
-            {panel === 'Statistics' && (
-              <StatisticsPanel
-                document={statistics?.document}
-                selection={statistics?.selection}
-                includeCaptions={includeCaptions}
-                pending={!statistics}
-                onIncludeCaptionsChange={setIncludeCaptions}
-                onNavigate={(section) => select({ from: section.from, to: section.from })}
-              />
-            )}
-            {panel === 'Export' && (
-              <ExportPanel
-                sharing
-                disabled={false}
-                progress={exports.progress}
-                busy={exports.busy}
-                onExport={exports.exportDocument}
-                onCancel={exports.cancel}
-              />
-            )}
-            {panel === 'Settings' && (
-              <div className="inspector-body">
-                <p>Display settings for this session</p>
-                {(['source', 'viewer'] as const).map((key) => (
-                  <fieldset key={key} className="shared-type">
-                    <legend>{key === 'source' ? 'Source' : 'Viewer'}</legend>
-                    <label>
-                      Font
-                      <select
-                        value={preferences[`${key}Font`]}
-                        onChange={(e) => change({ [`${key}Font`]: e.target.value })}
-                      >
-                        <option value="mono">Monospace</option>
-                        <option value="serif">Serif</option>
-                        <option value="sans">Sans serif</option>
-                      </select>
-                    </label>
-                    <label>
-                      Size{' '}
-                      <input
-                        type="range"
-                        min="11"
-                        max="32"
-                        value={preferences[`${key}FontSize`]}
-                        onChange={(e) => change({ [`${key}FontSize`]: Number(e.target.value) })}
-                      />
-                      {preferences[`${key}FontSize`]} px
-                    </label>
-                  </fieldset>
-                ))}
-              </div>
-            )}
-            {panel === 'Document outline' && (
-              <div className="inspector-body shared-outline">
-                {snapshot?.blocks.some((block) => block.kind === 'heading') ? (
-                  snapshot.blocks.map(
-                    (block) =>
-                      block.kind === 'heading' && (
-                        <button
-                          key={block.id}
-                          style={{ paddingInlineStart: 8 + (block.level ?? 1) * 10 }}
-                          onClick={() => select({ from: block.from, to: block.from })}
-                        >
-                          {block.text.trim().replace(/^#+\s*/, '')}
-                        </button>
-                      ),
-                  )
-                ) : (
-                  <p>Add a heading to start the outline.</p>
-                )}
-              </div>
-            )}
-            {project && panel === 'Citations' && (
-              <CitationsPanel records={project.citations} query={query} setQuery={setQuery} />
-            )}
-            {project?.history && panel === 'History' && <PrivateHistory tree={project.history} />}
-            {project && panel === 'Git' && (
-              <div className="inspector-body">
-                <strong>{project.branch}</strong>
-                <p>Project status when sharing began. Finish writing together to commit or switch branches.</p>
-                {project.gitStatus
-                  .filter((item) => item.state !== 'unmodified')
-                  .map((item) => (
-                    <p key={item.path}>
-                      {item.state} · {item.path}
-                    </p>
-                  ))}
-              </div>
-            )}
-            {project && panel === 'Project file' && file && <PrivateFile key={file} project={project} path={file} />}
-          </aside>
-        </div>
+          )}
+          {inspector === 'export' && (
+            <ExportPanel
+              sharing
+              disabled={false}
+              progress={exports.progress}
+              busy={exports.busy}
+              onExport={exports.exportDocument}
+              onCancel={exports.cancel}
+            />
+          )}
+          {inspector === 'statistics' && (
+            <StatisticsPanel
+              document={statistics?.document}
+              selection={statistics?.selection}
+              includeCaptions={includeCaptions}
+              pending={!statistics}
+              onIncludeCaptionsChange={setIncludeCaptions}
+              onNavigate={(section) => navigateFromRight(section.blockId, section.from)}
+            />
+          )}
+          {project && inspector === 'citations' && (
+            <CitationsPanel records={citations} query={query} setQuery={setQuery} />
+          )}
+          {project && inspector === 'git' && (
+            <ReadOnlyGitPanel
+              status={project.gitStatus}
+              currentBranch={project.branch}
+              history={project.gitHistory ?? empty}
+            />
+          )}
+          {project && inspector === 'history' && <ReadOnlyHistoryPanel tree={project.history} />}
+          {project && inspector === 'file' && file && <PrivateFile key={file} project={project} path={file} />}
+        </InspectorPane>
       )}
-      {!starting && (
-        <footer className="together-info">
-          {status}
-          {localImages.length > 0 && (
-            <span title={localImages.map((image) => image.path).join('\n')}>
-              {localImages.length} private {localImages.length === 1 ? 'image' : 'images'}
-            </span>
-          )}
-          {images.length > 0 && (
-            <span>
-              {images.length} shared {images.length === 1 ? 'image' : 'images'}
-            </span>
-          )}
-          <button className="device-manager" onClick={() => toggle('Statistics')}>
-            {statistics ? statistics.document.textOnly.words.toLocaleString() + ' words' : 'Counting…'}
-          </button>
-          {notice && (
-            <button className="device-manager" onClick={() => setNotice(undefined)}>
-              {notice} ×
-            </button>
-          )}
-        </footer>
-      )}
+      <footer className="status-bar">
+        {status}
+        {localImages.length > 0 && (
+          <span>
+            {localImages.length} private {localImages.length === 1 ? 'image' : 'images'}
+          </span>
+        )}
+        {images.length > 0 && (
+          <span>
+            {images.length} shared {images.length === 1 ? 'image' : 'images'}
+          </span>
+        )}
+        <span className="spacer" />
+        <button
+          aria-label="Open document statistics"
+          title="Open document statistics"
+          onClick={() => setInspector('statistics')}
+        >
+          {statistics ? statistics.document.textOnly.words.toLocaleString() + ' words' : 'Counting…'}
+        </button>
+        <BuildInfo />
+      </footer>
     </>
-  );
-}
-
-function PrivateHistory({ tree }: { tree: UndoTree }) {
-  const [selected, setSelected] = useState<string>();
-  const versions = tree.allNodes.slice().reverse();
-  // A new save can prune an old checkpoint while this panel is open.
-  const id = versions.find((node) => node.id === selected)?.id ?? tree.currentId;
-  const text = useMemo(() => tree.textAt(id), [tree, id]);
-  return (
-    <div className="inspector-body shared-private">
-      <p>Private · Finish sharing to restore a version.</p>
-      <select aria-label="Document version" value={id} onChange={(event) => setSelected(event.target.value)}>
-        {versions.map((node) => (
-          <option value={node.id} key={node.id}>
-            {node.starred && '★ '}
-            {node.label} · {new Date(node.createdAt).toLocaleString()}
-          </option>
-        ))}
-      </select>
-      <pre>{text}</pre>
-    </div>
   );
 }
 

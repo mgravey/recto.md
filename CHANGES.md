@@ -2,6 +2,7 @@
 
 ## Write together
 
+- Use the same editor layout, viewer controls and Settings panel for solo and shared writing. Live discussions now appear in the usual Comments panel and in the rendered margin. Earlier project threads stay private and read-only for the host.
 - Keep the workspace layout, editor controls, equation rendering, search, statistics and export while writing together. The host can privately consult project files, previous versions, earlier discussions, citations and Git status.
 - Comment on a passage or cursor position and reply together. Review new discussions with the draft and save them in the usual comment files.
 - Choose local image previews to send to verified guests. Original files stay on the host’s device.

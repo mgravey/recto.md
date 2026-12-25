@@ -53,7 +53,10 @@ interface Props {
   comments?: ParsedComments | undefined;
   commenting?: boolean;
   activeCommentId?: string | undefined;
+  privateThreadIds?: ReadonlySet<string> | undefined;
   onNavigate(id: string, sourceOffset?: number): void;
+  /** Open a live editor only for an intentional click, never for a programmatic outline jump. */
+  onEdit?: ((offset: number) => void) | undefined;
   onSelect(range: SourceRange): void;
   onCommentActivate(id: string): void;
   onScroll(id: string, progress: number): void;
@@ -94,7 +97,9 @@ export function Preview({
   comments,
   commenting = false,
   activeCommentId,
+  privateThreadIds,
   onNavigate,
+  onEdit,
   onSelect,
   onCommentActivate,
   onScroll,
@@ -135,6 +140,7 @@ export function Preview({
   const scrollIntent = useRef(new ScrollIntentGate());
   const latestOnScroll = useRef(onScroll);
   const latestOnNavigate = useRef(onNavigate);
+  const latestOnEdit = useRef(onEdit);
   const latestOnSelect = useRef(onSelect);
   const latestOnCommentActivate = useRef(onCommentActivate);
   const latestBlocks = useRef(blocks);
@@ -144,6 +150,7 @@ export function Preview({
   const latestMapToSource = useRef(mapPreviewToSourceOffset);
   latestOnScroll.current = onScroll;
   latestOnNavigate.current = onNavigate;
+  latestOnEdit.current = onEdit;
   latestOnSelect.current = onSelect;
   latestOnCommentActivate.current = onCommentActivate;
   latestBlocks.current = blocks;
@@ -436,7 +443,9 @@ export function Preview({
     const shadow = hostElement?.shadowRoot;
     if (!hostElement || !shadow) return;
     const draw = () =>
-      drawCommentGutter(shadow, comments, blocks, activeCommentId, (id) => latestOnCommentActivate.current(id));
+      drawCommentGutter(shadow, comments, blocks, activeCommentId, privateThreadIds, (id) =>
+        latestOnCommentActivate.current(id),
+      );
     draw();
     const eventWindow = hostElement.ownerDocument.defaultView;
     const ResizeObserverClass = eventWindow?.ResizeObserver;
@@ -463,6 +472,11 @@ export function Preview({
     comments,
     blocks,
     activeCommentId,
+    privateThreadIds,
+    search,
+    regularExpression,
+    warnings,
+    objectUrls,
     fontFamily,
     fontSize,
     lineHeight,
@@ -649,6 +663,19 @@ export function Preview({
     <div
       className={`preview${paper ? ' paper' : ''}${comments?.threads.length ? ' has-comments' : ''}`}
       ref={host}
+      tabIndex={onEdit ? 0 : undefined}
+      title={onEdit && !commenting ? 'Click text or press Enter to edit in Visual' : undefined}
+      onKeyDown={(event) => {
+        if (
+          onEdit &&
+          event.key === 'Enter' &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.composedPath()[0] === host.current
+        ) {
+          event.preventDefault();
+          onEdit(0);
+        }
+      }}
       style={
         {
           '--paper-zoom': paperZoom / 100,
@@ -764,9 +791,19 @@ export function Preview({
         const eventWindow = block.ownerDocument.defaultView ?? window;
         const timer = eventWindow.setTimeout(() => {
           pendingNavigation.current = undefined;
+          // A peer may have changed the document while we waited for a possible double click.
+          if (blocks !== latestBlocks.current) return;
           if (finalizeRenderedSelection()) return;
           if (commenting && sourceOffset !== undefined) {
             latestOnSelect.current({ from: sourceOffset, to: sourceOffset });
+            return;
+          }
+          if (onEdit && sourceBlock && sourceOffset !== undefined) {
+            const text = sourceBlock.text.trimEnd();
+            const local = Math.min(text.length, Math.max(0, sourceOffset - sourceBlock.from));
+            const formula = mapped?.matches('.math-inline, .math-display') && text[local] === '$';
+            const shift = formula ? (text[local + 1] === '$' ? 2 : 1) : 0;
+            latestOnEdit.current?.(sourceBlock.from + local + shift);
             return;
           }
           onNavigate(blockId, sourceOffset);
@@ -1865,6 +1902,7 @@ function drawCommentGutter(
   comments: ParsedComments | undefined,
   blocks: readonly DocumentBlock[],
   activeCommentId: string | undefined,
+  privateThreadIds: ReadonlySet<string> | undefined,
   onActivate: (id: string) => void,
 ): void {
   shadow.querySelector('.comment-gutter')?.remove();
@@ -1908,9 +1946,11 @@ function drawCommentGutter(
     card.type = 'button';
     card.className = `comment-card${thread.status === 'resolved' ? ' resolved' : ''}${thread.id === activeCommentId ? ' active' : ''}`;
     card.dataset.commentId = thread.id;
-    card.setAttribute('aria-label', `Open comment by ${latest?.author.displayName ?? 'Unknown author'}`);
+    const isPrivate = privateThreadIds?.has(thread.id);
+    const authorName = latest?.author.displayName ?? 'Unknown author';
+    card.setAttribute('aria-label', `Open ${isPrivate ? 'private ' : ''}comment by ${authorName}`);
     const author = article.ownerDocument.createElement('strong');
-    author.textContent = latest?.author.displayName ?? 'Unknown author';
+    author.textContent = isPrivate ? `Private · ${authorName}` : authorName;
     const body = article.ownerDocument.createElement('span');
     body.textContent = latest?.body ?? '';
     card.append(author, body);
