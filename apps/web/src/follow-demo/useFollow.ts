@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Y from 'yjs';
-import { documentBlockAt, type DocumentSnapshot } from '@recto/document';
+import type { DocumentSnapshot } from '@recto/document';
 import type { SharedDraft } from '../collaboration/draft.js';
-import { blockProgress } from '../components/scroll-sync.js';
+import { resolveViewport } from '../collaboration/viewport.js';
 import { ScrollStore, useScrollState, type ScrollState } from '../hooks/scroll-store.js';
 import { useEvent } from '../hooks/useEvent.js';
 
 type Viewport = { anchor: Y.RelativePosition; alignment: ScrollState['alignment'] };
 
-// Only the demo shares viewport positions. Ordinary rooms keep their existing wire protocol.
 // A fresh presentation on each handoff prevents delayed scrolls from the previous presenter.
 export class Presentation {
   private listeners = new Set<(point: Viewport) => void>();
@@ -30,13 +29,6 @@ export class Presentation {
       this.listeners.delete(receive);
     };
   }
-}
-
-export function resolveViewport(draft: SharedDraft, snapshot: DocumentSnapshot, anchor: Y.RelativePosition) {
-  const pos = Y.createAbsolutePositionFromRelativePosition(anchor, draft.doc);
-  if (pos?.type !== draft.text || snapshot.source !== draft.text.toString()) return;
-  const block = documentBlockAt(snapshot.blocks, pos.index);
-  if (block) return { target: block.id, progress: blockProgress(pos.index, block) };
 }
 
 export function useFollow(draft: SharedDraft, snapshot: DocumentSnapshot, stage: Presentation, layout: string) {

@@ -458,14 +458,7 @@ it('keeps only approved image URLs in Rendered, including after images arrive or
 
 it('points at each fraction token independently of the local equation size', async () => {
   const source = '$$\\frac{7}{7}$$';
-  vi.stubGlobal('crypto', webcrypto);
-  const draft = new SharedDraft({
-    alias: 'A',
-    host: { source, path: 'doc.md', workspaceId: 'demo' },
-    precisePointers: true,
-    memoryOnly: true,
-  });
-  onTestFinished(() => draft.dispose());
+  const draft = liveDraft(source);
   const { preview, shadow } = await mount(source, { draft });
   const [top, bottom] = shadow.querySelectorAll('mn');
   const hit = vi.fn(() => top);
@@ -482,32 +475,20 @@ it('points at each fraction token independently of the local equation size', asy
   const message = point(50);
   expect(message.pointerDetail).toEqual({ kind: 'math', part: 2, x: 0.5, y: 0.5 });
   rect.mockReturnValue(new DOMRect(80, 60, 30, 40));
-  updatePresence(draft.awareness, writer(1, 'B'), message, true);
+  updatePresence(draft.awareness, writer(1, 'B'), message);
   vi.advanceTimersByTime(50);
   expect(element(shadow, '.cm-writerPointers > div').style.transform).toBe('translate(95px, 80px)');
-  expect(updatePresence(draft.awareness, writer(1, 'B'), message).pointerDetail).toBeNull();
   for (const part of [-1, 0.5, 4097, Infinity, '2']) {
     expect(
-      updatePresence(
-        draft.awareness,
-        writer(1, 'B'),
-        { ...message, pointerDetail: { ...message.pointerDetail, part } },
-        true,
-      ).pointerDetail,
+      updatePresence(draft.awareness, writer(1, 'B'), { ...message, pointerDetail: { ...message.pointerDetail, part } })
+        .pointerDetail,
     ).toBeNull();
   }
 });
 
-it('holds the last demo arrow on layout misses, but clears over a private image or on departure', async () => {
+it('holds the last arrow on layout misses, but clears over a private image or on departure', async () => {
   const source = 'One paragraph.\n\n![Private](note.png)';
-  vi.stubGlobal('crypto', webcrypto);
-  const draft = new SharedDraft({
-    alias: 'A',
-    host: { source, path: 'doc.md', workspaceId: 'demo' },
-    precisePointers: true,
-    memoryOnly: true,
-  });
-  onTestFinished(() => draft.dispose());
+  const draft = liveDraft(source);
   const { preview, shadow, article } = await mount(source, {
     draft,
     images: [{ path: 'note.png', content: '', objectUrl: 'blob:private' }],
@@ -532,7 +513,7 @@ it('holds the last demo arrow on layout misses, but clears over a private image 
   hit.mockReturnValue(element(shadow, 'img'));
   expect(sample()).toBeNull();
   const remote = (pointerDetail: unknown) => {
-    updatePresence(draft.awareness, writer(1, 'B'), { pointer: last, pointerDetail }, true);
+    updatePresence(draft.awareness, writer(1, 'B'), { pointer: last, pointerDetail });
     vi.advanceTimersByTime(50);
   };
   remote({ kind: 'text', x: 0, y: 0 });

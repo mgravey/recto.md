@@ -1,4 +1,4 @@
-import type { PointerBox } from '../collaboration/pointers.js';
+import type { PointerBox } from './pointers.js';
 
 interface Track {
   samples: Sample[];
@@ -56,8 +56,9 @@ export class PointerMotion {
     }
     const now = performance.now();
     const track = this.tracks.get(element);
-    if (!track || Boolean(track.box) !== Boolean(box)) {
-      // The normal shared editor uses a short CSS transition. Never add it
+    if (!track || Boolean(track.box) !== Boolean(box) || track.box?.anchor !== box?.anchor) {
+      this.active.delete(element);
+      // The basic pointer layer uses a short CSS transition. Never add it
       // on top of frame interpolation, including the zero-delay comparison.
       element.style.transition = 'none';
       place(element, x, y, box);

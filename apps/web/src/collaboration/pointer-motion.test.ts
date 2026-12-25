@@ -114,3 +114,14 @@ it('reprojects the buffered path when the table moves or resizes mid-gesture', (
   expect(arrow.style.transform).toBe('translate(500px, 700px)');
   expect(frame).toBeUndefined();
 });
+
+it('starts a new path when crossing tables, without replaying old samples on the next table', () => {
+  const box = { left: 0, top: 0, width: 100, height: 100, anchor: 1 };
+  motion.move(arrow, 10, 20, box);
+  tick(50);
+  motion.move(arrow, 60, 30, box);
+  motion.move(arrow, 70, 80, { ...box, anchor: 23 });
+  tick(175);
+  expect(arrow.style.transform).toBe('translate(70px, 80px)');
+  expect(frame).toBeUndefined();
+});

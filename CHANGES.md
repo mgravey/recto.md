@@ -1,5 +1,11 @@
 # Changes
 
+## Presenting and pointing
+
+- Present from the host or a guest. Follow a writer from the roster and pause by scrolling or editing.
+- Smooth remote pointer paths and keep the last valid position across gaps. Match table cells and equation symbols at different pane widths.
+- Try both following modes, table gestures and adjustable smoothing in the [demo](https://recto.md/follow.html).
+
 ## Collaboration and offline reliability
 
 - Keep recovery copies for restored hosts so guests with offline edits can rejoin later. Retry temporary save failures after checking the current file.

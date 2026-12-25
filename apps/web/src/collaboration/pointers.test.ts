@@ -234,19 +234,8 @@ it('keeps all seven guest labels distinct when pointing at the same text', () =>
   expect(new Set(Array.from(markers, (el) => el.style.getPropertyValue('--label-offset'))).size).toBe(7);
 });
 
-function demoEditor() {
-  draft.dispose();
-  draft = new SharedDraft({
-    alias: 'A',
-    host: { source: 'abcdef', path: 'doc.md', workspaceId: 'demo' },
-    precisePointers: true,
-    memoryOnly: true,
-  });
-  return editor();
-}
-
-it('holds the demo pointer across unmapped editor positions without sending a clear', () => {
-  const { view, move } = demoEditor();
+it('holds the pointer across unmapped editor positions without sending a clear', () => {
+  const { view, move } = editor();
   const locate = vi.spyOn(view, 'posAndSideAtCoords').mockReturnValue({ pos: 1, assoc: 1 });
   const sample = () => {
     move(10);
@@ -268,8 +257,8 @@ it('holds the demo pointer across unmapped editor positions without sending a cl
   expect(draft.awareness.getLocalState()?.pointer).toBeNull();
 });
 
-it('keeps a remote demo arrow during a missing caret measurement and forgets it on clear', () => {
-  const { view } = demoEditor();
+it('keeps a remote arrow during a missing caret measurement and forgets it on clear', () => {
+  const { view } = editor();
   vi.spyOn(view, 'coordsAtPos').mockImplementation((pos) => new DOMRect(pos * 20, 10, 0, 20));
   const remote = (index?: number) => {
     const pointer = index === undefined ? null : Y.createRelativePositionFromTypeIndex(draft.text, index);

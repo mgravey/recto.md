@@ -7,7 +7,8 @@ import { workspacePath } from '@recto/core';
 import { DocumentSession } from '@recto/document';
 import { SharedDraft } from '../collaboration/draft.js';
 import { mountHook } from '../hooks/hook-test-utils.js';
-import { Presentation, resolveViewport, useFollow } from './useFollow.js';
+import { resolveViewport } from '../collaboration/viewport.js';
+import { Presentation, useFollow } from './useFollow.js';
 
 const source = '# One\n\nfirst paragraph\n\n# Two\n\nsecond paragraph';
 const path = workspacePath('demo.md');

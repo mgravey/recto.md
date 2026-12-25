@@ -74,7 +74,7 @@ export function trackPointer(
     deferred = false;
     // An unmapped gap keeps the existing anchor until the next sample or
     // idle timeout. Null is an explicit exit or private target and must clear.
-    if (hit === undefined && draft.precisePointers) return;
+    if (hit === undefined) return;
     if (!hit || !Number.isInteger(hit.pos) || hit.pos < 0 || hit.pos > draft.text.length) return clear();
     const next = Y.createRelativePositionFromTypeIndex(draft.text, hit.pos, hit.assoc);
     const detail = hit.detail;
@@ -121,7 +121,7 @@ export function trackPointer(
 const rows = Array.from({ length: MAX_WRITERS - 1 }, (_, i) => [13 + i * 22, -32 - i * 22]).flat();
 
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
-export type PointerBox = Bounds & { measure?: () => Bounds | undefined };
+export type PointerBox = Bounds & { anchor?: number; measure?: () => Bounds | undefined };
 export type MovePointer = (element: HTMLElement, x: number, y: number, box?: PointerBox) => void;
 
 export class Pointer implements LayerMarker {
@@ -195,7 +195,7 @@ function editorHit(view: EditorView, draft: SharedDraft, point: Point): PointerH
   const target = doc.elementFromPoint?.(point.x, point.y);
   // Pointer capture can deliver motion even after leaving the document.
   if (typeof doc.elementFromPoint === 'function' && !view.contentDOM.contains(target)) return null;
-  if (draft.precisePointers && target) {
+  if (target) {
     const widget = target.closest('.visual-equation');
     const detail = widget && equationDetail(target, point);
     if (widget && detail) return { pos: view.posAtDOM(widget), assoc: 1, detail };
@@ -253,7 +253,7 @@ function editorPoint(view: EditorView, draft: SharedDraft, pos: Y.AbsolutePositi
 
 export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
   let stop: () => void;
-  let previous: Map<number, Pointer> | undefined;
+  let previous = new Map<number, Pointer>();
   return layer({
     above: true,
     class: 'cm-writerPointers',
@@ -265,7 +265,7 @@ export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
     update: (update) => update.viewportChanged || update.transactions.length > 0,
     markers(view) {
       const result: Pointer[] = [];
-      const current = draft.precisePointers ? new Map<number, Pointer>() : undefined;
+      const current = new Map<number, Pointer>();
       const width = view.scrollDOM.clientWidth * view.scaleX;
       const height = view.scrollDOM.scrollHeight * view.scaleY;
       const layout = createPointerLayout(width, height, move);
@@ -280,11 +280,11 @@ export function pointerLayer(draft: SharedDraft, move?: MovePointer) {
         const point = pos && editorPoint(view, draft, pos, pointerDetail);
         // A visible anchor can temporarily have no measurable caret.
         // Rebuild the cache each pass so clears and departures discard it.
-        const last = pointerDetail?.kind !== 'image' ? previous?.get(id) : undefined;
+        const last = pointerDetail?.kind !== 'image' ? previous.get(id) : undefined;
         const marker = point ? layout(user.name, user.color, point.x, point.y) : last;
         if (!marker || marker.name !== user.name || marker.color !== user.color) continue;
         result.push(marker);
-        current?.set(id, marker);
+        current.set(id, marker);
       }
       previous = current;
       return result;

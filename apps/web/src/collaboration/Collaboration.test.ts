@@ -571,6 +571,39 @@ it('reserves one place per invitation, ignores stale connections and keeps other
   expect(host.textContent).toContain('Editing');
 });
 
+it('shares the viewport only while presenting and requires opt-in again after a pause or handoff', async () => {
+  const { host, guest, edit } = await pair();
+  const local = (name: string) => editors.get(name)!.awareness.getLocalState()?.viewport;
+  expect(local('Host')).toBeUndefined();
+  expect(guest.querySelector('[aria-label="Follow Host"]')).toBeNull();
+  click(button(host, 'Present my view'));
+  await settle(() => Boolean(guest.querySelector('[aria-label="Follow Host"]')));
+  const first = local('Host').session;
+  expect(button(guest, 'Follow Host').getAttribute('aria-pressed')).toBe('false');
+  click(button(guest, 'Follow Host'));
+  expect(button(guest, 'Pause following Host').getAttribute('aria-pressed')).toBe('true');
+  expect(local('Guest')).toBeUndefined();
+  await edit(' local edit');
+  expect(button(guest, 'Follow Host').getAttribute('aria-pressed')).toBe('false');
+  click(button(guest, 'Follow Host'));
+  click(button(host, 'Stop presenting'));
+  await settle(() => !guest.querySelector('[aria-label="Pause following Host"]'));
+  expect(local('Host')).toBeNull();
+  click(button(host, 'Present my view'));
+  expect(local('Host').session).not.toBe(first);
+  await settle(() => Boolean(guest.querySelector('[aria-label="Follow Host"]')));
+  click(button(guest, 'Present my view'));
+  await settle(() => Boolean(host.querySelector('[aria-label="Follow Guest"]')));
+  click(button(host, 'Follow Guest'));
+  expect(local('Host')).toBeNull();
+  expect(button(host, 'Pause following Guest').getAttribute('aria-pressed')).toBe('true');
+  click(button(host, 'Pause following Guest'));
+  expect(button(host, 'Follow Guest').getAttribute('aria-pressed')).toBe('false');
+  click(button(host, 'Finish'));
+  await settle(() => !local('Guest'));
+  expect(guest.querySelector('.presentation-control')).toBeNull();
+});
+
 it('shows live membership and per-guest routes and removes only the chosen writer', async () => {
   const { host, guest, edit } = await pair();
   click(button(host, 'Invite writer'));

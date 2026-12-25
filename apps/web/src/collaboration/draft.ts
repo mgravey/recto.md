@@ -25,8 +25,6 @@ export { writerName, MAX_WRITERS, type Writer } from './draft-presence.js';
 interface Options {
   /** Disposable local demos must never enter the recovery journal. */
   memoryOnly?: boolean;
-  /** Both ends of the local demonstration support table and equation geometry. */
-  precisePointers?: boolean;
   onDeparture?: (slot: number, error?: string, name?: string) => void;
   alias: string;
   host?: { source: string; workspaceId: string; path: string } | undefined;
@@ -127,7 +125,6 @@ interface Link {
 export class SharedDraft {
   readonly doc = new Y.Doc();
   readonly recoveredHost: boolean;
-  readonly precisePointers: boolean;
   readonly text = this.doc.getText('source');
   readonly awareness: Awareness;
   readonly changes: DraftChanges;
@@ -159,9 +156,8 @@ export class SharedDraft {
   private writing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor({ host, alias, recovered, onDeparture, memoryOnly = false, precisePointers = false }: Options) {
+  constructor({ host, alias, recovered, onDeparture, memoryOnly = false }: Options) {
     this.memoryOnly = memoryOnly;
-    this.precisePointers = precisePointers;
     this.host = host && { workspaceId: host.workspaceId, path: host.path };
     if (host) this.imageBundle = crypto.randomUUID();
     this.recoveredHost = Boolean(host && recovered);
@@ -587,11 +583,11 @@ export class SharedDraft {
     } else if (m.type === 'cursor') {
       const member = this.host ? link.writer : this.snapshot.writers.find((w) => w.id === m.id);
       if (!member || member.id === this.self.id) throw new Error(INVALID);
-      const state = updatePresence(this.awareness, member, m, this.precisePointers);
+      const state = updatePresence(this.awareness, member, m);
       if (this.host) {
         const message = cursor(member.id, state);
         for (const other of this.links.values()) {
-          if (other !== link && other.sent) other.channel.send(message, true);
+          if (other !== link && other.sent) other.channel.sendPresence(member.id, message);
         }
       }
     } else if (!this.host && m.type === 'roster') {
@@ -740,7 +736,7 @@ export class SharedDraft {
   private presence = (_event: unknown, origin: unknown) => {
     if (origin !== 'local') return;
     const message = cursor(this.self.id, this.awareness.getLocalState());
-    for (const link of this.links.values()) if (link.sent) link.channel.send(message, true);
+    for (const link of this.links.values()) if (link.sent) link.channel.sendPresence(this.self.id, message);
   };
 
   private setWriters(writers: Writer[]) {
@@ -780,6 +776,7 @@ export class SharedDraft {
     for (const [id, link] of this.links) {
       if (slot !== undefined && id !== slot) continue;
       this.links.delete(id);
+      for (const other of this.links.values()) other.channel.forgetPresence(id);
       this.images.disconnect(link.channel);
       link.posting?.reject(new Error('Connection lost. Check the discussion before posting again.'));
       link.channel.close();

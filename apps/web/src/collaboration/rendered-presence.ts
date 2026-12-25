@@ -48,30 +48,32 @@ function hitTest(
   shared: ReadonlySet<string>,
   point: { x: number; y: number },
   tablePointers: TableMapping | undefined,
-  precisePointers: boolean,
 ) {
   const { x, y } = point;
   const target = shadow.elementFromPoint?.(x, y);
-  if (precisePointers && target) {
+  if (target) {
     const formula = target.closest('.math-display[data-source-offset], .math-inline[data-source-offset]');
     const detail = formula && equationDetail(target, point);
     if (formula && detail) return { pos: Number(formula.getAttribute('data-source-offset')), assoc: 1, detail };
   }
-  // The comparison demo also tracks a small margin around its sample
-  // table. In a wide pane the gesture can pass outside the article.
+  // Allow a small margin around each table so a gesture can circle it.
+  // Never pick a nearby table through another block or a private figure.
   if (tablePointers && target && target.localName !== 'img') {
-    const section =
-      target === shadow.host || target.localName === 'article'
-        ? shadow.querySelector<HTMLElement>('.mr-table[data-block-id]')
-        : target.closest<HTMLElement>('.mr-table[data-block-id]');
-    const table = section?.querySelector('table');
-    const rect = table?.getBoundingClientRect();
-    if (section && table && rect?.width && rect.height) {
+    const section = target.closest<HTMLElement>('.mr-table[data-block-id]');
+    const candidates = section
+      ? [section]
+      : target === shadow.host || target.localName === 'article'
+        ? shadow.querySelectorAll<HTMLElement>('.mr-table[data-block-id]')
+        : [];
+    for (const candidate of candidates) {
+      const table = candidate.querySelector('table');
+      const rect = table?.getBoundingClientRect();
+      if (!table || !rect?.width || !rect.height) continue;
       const dx = (x - rect.left) / rect.width;
       const dy = (y - rect.top) / rect.height;
       if (dx >= -0.15 && dx <= 1.15 && dy >= -0.15 && dy <= 1.15) {
         const detail: PointerDetail = { kind: 'table', ...tablePointers.encode(table, dx, dy) };
-        return { pos: Number(section.dataset.sourceFrom), assoc: 1, detail };
+        return { pos: Number(candidate.dataset.sourceFrom), assoc: 1, detail };
       }
     }
   }
@@ -193,7 +195,7 @@ export function bindRenderedPresence(
   shadow.append(style, root);
   const tracker = pointers
     ? trackPointer(draft, host, host.parentElement ?? host, (point) =>
-        blocks ? hitTest(shadow, blocks, shared, point, tablePointers, draft.precisePointers) : 'pending',
+        blocks ? hitTest(shadow, blocks, shared, point, tablePointers) : 'pending',
       )
     : undefined;
   const peers = new Map<number, Peer>();
@@ -247,7 +249,6 @@ export function bindRenderedPresence(
         // Keep this writer's last placement during a transient layout miss.
         // An explicit clear, a hidden image or a new identity must win.
         if (
-          draft.precisePointers &&
           pointers &&
           pointer &&
           pointerDetail?.kind !== 'image' &&
@@ -261,6 +262,7 @@ export function bindRenderedPresence(
       }
       const box = point.box && {
         ...relativeBox(point.box, bounds),
+        anchor: index,
         // A4 can replace the article between two input samples.
         measure: () => {
           const table = point.table?.isConnected

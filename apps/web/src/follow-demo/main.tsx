@@ -11,8 +11,8 @@ import type { SharedDraft } from '../collaboration/draft.js';
 import { usePreviewRender } from '../hooks/usePreviewRender.js';
 import { useEvent } from '../hooks/useEvent.js';
 import { Presentation, useFollow } from './useFollow.js';
-import { DEFAULT_DELAY, MAX_DELAY, PointerMotion } from './pointer-motion.js';
-import { byCell, wholeTable } from './table-mapping.js';
+import { DEFAULT_DELAY, MAX_DELAY, PointerMotion } from '../collaboration/pointer-motion.js';
+import { byCell, wholeTable } from '../collaboration/table-mapping.js';
 import { circleTable } from './table-circle.js';
 import { demoRoom } from './room.js';
 import source from './field-notes.md?raw';
@@ -213,7 +213,7 @@ function Participant({
               draft={draft}
               pointers={pointers}
               movePointer={motion.move}
-              tablePointers={compare ? mapping : undefined}
+              tablePointers={compare ? mapping : byCell}
               settings={settings}
               images={empty}
               position={position}
