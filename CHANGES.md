@@ -18,6 +18,8 @@
 
 ## Write together
 
+- Select all eligible image previews by default. Hosts can exclude individual figures or clear the whole selection before inviting guests.
+
 - Simplify invitations with icon buttons, hover labels and expandable image and privacy details.
 - Keep Rendered open when clicking or selecting text. Show each writer’s selection and named mouse pointer across all three views, including positions on shared figures.
 

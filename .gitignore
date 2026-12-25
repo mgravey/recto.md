@@ -167,6 +167,7 @@ webrtc_internals_dump*.gz
 /lighthouse-report*.html
 /lighthouse-report*.json
 
-# Local Playwright CLI sessions, demo captures and live collaboration pointer traces
+# Local Playwright CLI sessions, image picker captures and pointer traces
+/output/image-picker/
 /.playwright-cli/
 /output/pointer-motion/

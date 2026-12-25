@@ -377,7 +377,7 @@ function Setup({
   start,
 }: Props & { start(alias: string, manual: boolean, record?: DraftRecord, images?: readonly string[]): void }) {
   const references = useMemo(() => (host?.project ? sharedImageReferences(host.path, host.source) : []), [host]);
-  const [images, setImages] = useState<readonly string[]>([]);
+  const [images, setImages] = useState<readonly string[]>(() => references.map((item) => item.reference));
   const defaultName = host ? 'Host' : 'Guest';
   const [initialName] = useState(savedName);
   const [alias, setAlias] = useState(initialName);

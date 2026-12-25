@@ -164,7 +164,7 @@ async function pair(options: Partial<HostDocument> = {}, recoverHost = false) {
   return { host, guest, edit, save, onClose, synced };
 }
 
-it('keeps source, privacy details and individual preview choices collapsed and leaves image sharing off by default', () => {
+it('selects all referenced previews by default and keeps individual choices and other details collapsed', () => {
   const source = '![Plot](plot.png)\n\n![Photo](figures/photo.png)';
   const { host } = mountUi(
     createElement(Collaboration, {
@@ -195,9 +195,8 @@ it('keeps source, privacy details and individual preview choices collapsed and l
   const plot = field<HTMLInputElement>(picker, 'secret/plot.png');
   const photo = field<HTMLInputElement>(picker, 'secret/figures/photo.png');
   expect(all.closest('details')).toBeNull();
-  expect(picker.querySelector(':checked')).toBeNull();
-  expect(summary.textContent).toContain('0 / 2');
-  click(all);
+  expect(all.checked).toBe(true);
+  expect(all.indeterminate).toBe(false);
   expect(plot.checked && photo.checked).toBe(true);
   expect(summary.textContent).toContain('2 / 2');
   click(summary);
@@ -211,9 +210,10 @@ it('keeps source, privacy details and individual preview choices collapsed and l
   click(all);
   expect(all.indeterminate).toBe(false);
   expect(picker.querySelector(':checked')).toBeNull();
+  expect(summary.textContent).toContain('0 / 2');
 });
 
-it('keeps a skipped preview in the private host viewer', async () => {
+it.each([true, false])('keeps a skipped or deselected preview private (All checked = %s)', async (selected) => {
   const source = '![Plot](plot.png)';
   const workspace = new MemoryWorkspace({ [project.path]: source, 'secret/plot.png': 'image' });
   vi.spyOn(workspace, 'stat').mockResolvedValueOnce({
@@ -240,11 +240,11 @@ it('keeps a skipped preview in the private host viewer', async () => {
       },
     }),
   );
-  click(field<HTMLInputElement>(host, 'All referenced images (1)'));
+  if (!selected) click(field<HTMLInputElement>(host, 'All referenced images (1)'));
   click(button(host, 'Create invitation'));
   await settle(() => local.mock.calls.length === 1);
   expect(local.mock.calls[0]![1]).toEqual([{ path: 'secret/plot.png', reference: 'plot.png' }]);
-  expect(workspace.stat).toHaveBeenCalledOnce();
+  expect(workspace.stat).toHaveBeenCalledTimes(selected ? 1 : 0);
 });
 
 it('labels icon actions for keyboard and screen-reader users and shows their names on hover', () => {
